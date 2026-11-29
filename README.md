@@ -128,13 +128,45 @@ With Nix, `nix run github:schotman-development/fonoteca-client` builds and
 starts it on Linux.
 
 On Linux, saving the sign-in needs a Secret Service, such as GNOME Keyring,
-KWallet or KeePassXC. Without one, you sign in again on every start.
+KWallet or KeePassXC. Without one, you sign in again on every start, and a
+ListenBrainz token is used until you quit. See
+[Linux secret store](#linux-secret-store).
 
 On Linux the app needs the PipeWire (0.3.53 or later), ALSA, FFmpeg and
 fontconfig libraries to start (`libpipewire-0.3-0` and `libasound2` among
 them, on Debian and Ubuntu), though not PipeWire itself running. Where it runs, the app lists
 every output PipeWire has, Bluetooth included, beside ALSA's direct ones to
 the hardware; elsewhere, ALSA's outputs.
+
+### Linux secret store
+
+The app keeps the sign-in and the ListenBrainz token only in a Secret Service,
+never in a file. A system that runs none, as a bare window manager does, says
+so at the first step ("Nothing on this computer keeps secrets"): the app works,
+but asks for the sign-in on every start, and a ListenBrainz token is kept in
+memory until you quit.
+
+To have one, run GNOME Keyring, KWallet's Secret Service or KeePassXC.
+
+On NixOS, with GNOME Keyring:
+
+```nix
+services.gnome.gnome-keyring.enable = true;
+# Optional: a window to manage the keyring's passwords.
+programs.seahorse.enable = true;
+```
+
+That also unlocks the keyring at a text login (`login`). For another login
+manager, turn on its PAM service as well, for example
+`security.pam.services.greetd.enableGnomeKeyring = true;` or
+`security.pam.services.sddm.enableGnomeKeyring = true;`. Then rebuild, and log
+in again so the keyring unlocks with your password; its D-Bus service starts
+when the app asks for it.
+
+With KeePassXC instead, turn on Tools, Settings, Secret Service Integration,
+and under Database, Database Settings, Secret Service Integration, expose a
+group of the database, which has to be unlocked. Run only one Secret Service at
+a time.
 
 ### Chromecast and other Cast devices
 
