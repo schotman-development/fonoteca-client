@@ -1388,6 +1388,8 @@ export component AppWindow inherits Window {
     in property <string> signed-in;
     in property <string> listenbrainz-user;
     in property <string> saved-note;
+    // Said where nothing keeps secrets: what is entered is used until the app quits.
+    in property <string> secret-store-note;
     // The history has ListenBrainz's listens only while it is connected.
     callback listenbrainz-changed();
     changed listenbrainz-user => { root.listenbrainz-changed(); }
@@ -3757,6 +3759,10 @@ export component AppWindow inherits Window {
                         max-width: 480px;
                         spacing: 12px;
                         Heading { text: "ListenBrainz"; }
+                        if root.secret-store-note != "": Note {
+                            text: root.secret-store-note;
+                            font-size: Theme.body;
+                        }
                         Text {
                             text: root.listenbrainz-user == "" ? "No token is set." : "A token is set, for " + root.listenbrainz-user + ". It stays when you sign out.";
                             wrap: word-wrap;
@@ -5332,6 +5338,10 @@ export component AppWindow inherits Window {
                         preferred-width: form.column-width;
                         spacing: 12px;
                         Heading { text: "Connect to your music server"; }
+                        if root.secret-store-note != "": Note {
+                            text: root.secret-store-note;
+                            font-size: root.phone ? Theme.body : 0px;
+                        }
                         Note {
                             text: "The address of an OpenSubsonic or Subsonic server, such as Navidrome.";
                             font-size: root.phone ? Theme.body : 0px;
@@ -5367,6 +5377,10 @@ export component AppWindow inherits Window {
                         preferred-width: form.column-width;
                         spacing: 12px;
                         Heading { text: "Sign in"; }
+                        if root.secret-store-note != "": Note {
+                            text: root.secret-store-note;
+                            font-size: root.phone ? Theme.body : 0px;
+                        }
                         Note {
                             text: root.address;
                             font-size: root.phone ? Theme.body : 0px;
@@ -5440,6 +5454,10 @@ export component AppWindow inherits Window {
                         preferred-width: form.column-width;
                         spacing: 12px;
                         Heading { text: "ListenBrainz"; }
+                        if root.secret-store-note != "": Note {
+                            text: root.secret-store-note;
+                            font-size: root.phone ? Theme.body : 0px;
+                        }
                         Note {
                             text: "Optional. With a token, the app shows your ListenBrainz stats, playlists and listens, and keeps your loves in step. What you play reaches ListenBrainz through your server once you link it there. Your user token is on https://listenbrainz.org/settings/";
                             font-size: root.phone ? Theme.body : 0px;

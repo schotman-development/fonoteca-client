@@ -70,6 +70,7 @@ use std::sync::Arc;
 
 use opensubsonic::{Auth, Client, SignIn};
 use serde::{Deserialize, Serialize};
+use store::StoreError;
 
 /// How a seek bar draws its waveform, which the workbench's need too.
 pub use waveform::path as waveform_path;
@@ -178,6 +179,10 @@ fn resume(ui: &AppWindow, browser: &browse::Shared) {
             );
         }
         let Some(account) = account else {
+            // Said at the first step, not after a token has been typed.
+            if !store::is_available().await {
+                ui.set_secret_store_note(store::UNAVAILABLE_NOTE.into());
+            }
             ask_for_login(&ui, store::load_server().await);
             return;
         };
@@ -339,7 +344,7 @@ fn ask_for_login(ui: &AppWindow, server: Option<String>) {
 /// already there, and saves the account without them. The token goes
 /// first, so that a failure in between leaves it in both places and the
 /// next start tries again.
-async fn split_legacy_account(account: &mut Account) -> Result<(), String> {
+async fn split_legacy_account(account: &mut Account) -> Result<(), StoreError> {
     let legacy_token = account.legacy_listenbrainz.take();
     let server_is_apart = store::load_server().await.is_some();
     if legacy_token.is_none() && server_is_apart {
@@ -354,28 +359,41 @@ async fn split_legacy_account(account: &mut Account) -> Result<(), String> {
 }
 
 /// Asks ListenBrainz whether it accepts `token` and, when it does, keeps it.
-async fn connect_listenbrainz(token: String) -> Result<ListenBrainz, String> {
+/// Says whether it will be there at the next start: where no Secret Service
+/// runs it is kept for this session only.
+async fn connect_listenbrainz(token: String) -> Result<(ListenBrainz, bool), String> {
     let client = listenbrainz::Client::new(token.clone()).map_err(|e| e.to_string())?;
     let Some(user) = client.validate_token().await.map_err(|e| e.to_string())? else {
         return Err("ListenBrainz doesn't accept this token.".into());
     };
     let listenbrainz = ListenBrainz { token, user };
-    store::save_listenbrainz(listenbrainz.clone())
-        .await
-        .map_err(|e| {
-            format!(
-                "ListenBrainz accepts this token, but it couldn't be saved in {}: {e}",
-                store::PLACE
-            )
-        })?;
-    Ok(listenbrainz)
+    let remembered = keep_listenbrainz(&listenbrainz).await?;
+    Ok((listenbrainz, remembered))
+}
+
+/// Saves the token in the secret store. Where there is none, a token that
+/// ListenBrainz accepted still connects, for this session, and this says it
+/// was not saved. Any other failure refuses it, as the store may answer
+/// next time.
+async fn keep_listenbrainz(listenbrainz: &ListenBrainz) -> Result<bool, String> {
+    match store::save_listenbrainz(listenbrainz.clone()).await {
+        Ok(()) => Ok(true),
+        Err(StoreError::Unavailable) => {
+            store::keep_listenbrainz_for_the_session(listenbrainz.clone());
+            Ok(false)
+        }
+        Err(e) => Err(format!(
+            "ListenBrainz accepts this token, but it couldn't be saved in {}: {e}",
+            store::PLACE
+        )),
+    }
 }
 
 /// Runs `task` while the screen shows it is busy, then hands its result to
 /// `done`, or shows its error.
-fn run<T: 'static>(
+fn run<T: 'static, E: ToString>(
     ui: &AppWindow,
-    task: impl Future<Output = Result<T, String>> + 'static,
+    task: impl Future<Output = Result<T, E>> + 'static,
     done: impl FnOnce(&AppWindow, T) + 'static,
 ) {
     ui.set_busy(true);
@@ -387,7 +405,7 @@ fn run<T: 'static>(
         ui.set_busy(false);
         match result {
             Ok(value) => done(&ui, value),
-            Err(e) => ui.set_problem(e.into()),
+            Err(e) => ui.set_problem(e.to_string().into()),
         }
     })
     .expect("the event loop is running");
@@ -482,7 +500,7 @@ fn leave(
     let (browser, playing) = (browser.clone(), playing.clone());
     let task = async {
         last_send.await;
-        Ok(())
+        Ok::<_, String>(())
     };
     run(ui, task, move |ui, ()| {
         shows(ui, slint::SharedString::new());
@@ -527,8 +545,11 @@ fn finish(ui: &AppWindow, browser: &browse::Shared, account: Account, client: Cl
     ui.set_saved_note("Saving…".into());
     run(
         ui,
-        async move { Ok(store::save(account).await) },
+        async move { Ok::<_, String>(store::save(account).await) },
         |ui, saved| {
+            if saved == Err(StoreError::Unavailable) {
+                ui.set_secret_store_note(store::UNAVAILABLE_NOTE.into());
+            }
             let note = match saved {
                 Ok(()) => format!("Saved in {}.", store::PLACE),
                 Err(e) => format!("Not saved, so the next start asks again: {e}"),
@@ -718,7 +739,7 @@ fn start() -> Result<AppWindow, slint::PlatformError> {
                     login,
                     legacy_listenbrainz: None,
                 };
-                Ok((name, account, client))
+                Ok::<_, String>((name, account, client))
             };
             run(&ui, task, move |ui, (name, account, client)| {
                 ui.set_server_name(name.into());
@@ -741,13 +762,20 @@ fn start() -> Result<AppWindow, slint::PlatformError> {
             let ui = weak.unwrap();
             let token = ui.get_listenbrainz_token().trim().to_owned();
             let (pending, browser) = (pending.clone(), browser.clone());
-            run(&ui, connect_listenbrainz(token), move |ui, listenbrainz| {
-                ui.set_listenbrainz_user(listenbrainz.user.into());
-                ui.set_listenbrainz_token("".into());
-                if let Some((account, client)) = pending.take() {
-                    finish(ui, &browser, account, client);
-                }
-            });
+            run(
+                &ui,
+                connect_listenbrainz(token),
+                move |ui, (listenbrainz, remembered)| {
+                    if !remembered {
+                        ui.set_secret_store_note(store::UNAVAILABLE_NOTE.into());
+                    }
+                    ui.set_listenbrainz_user(listenbrainz.user.into());
+                    ui.set_listenbrainz_token("".into());
+                    if let Some((account, client)) = pending.take() {
+                        finish(ui, &browser, account, client);
+                    }
+                },
+            );
         }
     });
 
@@ -2410,6 +2438,72 @@ mod tests {
         assert_eq!(name("joe"), Ok("navidrome 0.64.0".to_owned()));
         let wrong = name("ann").unwrap_err();
         assert!(wrong.contains("40"), "{wrong}");
+    }
+
+    fn unavailable() -> keyring_core::Error {
+        let cause = std::io::Error::other("zbus error: org.freedesktop.DBus.Error.ServiceUnknown");
+        keyring_core::Error::PlatformFailure(cause.into())
+    }
+
+    fn token_for_joe() -> ListenBrainz {
+        ListenBrainz {
+            token: "session token".into(),
+            user: "joe".into(),
+        }
+    }
+
+    #[test]
+    fn listenbrainz_connects_for_the_session_where_no_secret_service_runs() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            store::fail_next_listenbrainz_call(unavailable());
+            assert_eq!(keep_listenbrainz(&token_for_joe()).await, Ok(false));
+            let kept = store::load_listenbrainz().await;
+            store::forget_listenbrainz().await.unwrap();
+            assert_eq!(kept.map(|l| l.token), Some("session token".into()));
+            assert!(store::load_listenbrainz().await.is_none());
+        });
+    }
+
+    #[test]
+    fn listenbrainz_is_refused_when_the_store_is_only_locked() {
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        runtime.block_on(async {
+            let cause = std::io::Error::other("the prompt was dismissed");
+            store::fail_next_listenbrainz_call(keyring_core::Error::NoStorageAccess(cause.into()));
+            let refused = keep_listenbrainz(&token_for_joe()).await.unwrap_err();
+            assert!(refused.contains("couldn't be saved"), "{refused}");
+            assert!(!refused.contains("Secret Service"), "{refused}");
+            assert!(store::load_listenbrainz().await.is_none());
+        });
+    }
+
+    #[test]
+    fn the_note_shows_on_each_step_that_takes_a_secret_and_in_settings() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let shows_note = |ui: &AppWindow| {
+            let note = store::UNAVAILABLE_NOTE;
+            let found = ui
+                .root_element()
+                .query_descendants()
+                .match_accessible_role(AccessibleRole::Text)
+                .match_predicate(move |text| text.accessible_label().is_some_and(|l| l == note))
+                .find_first();
+            found.is_some()
+        };
+        for step in [Step::Server, Step::SignIn, Step::Listenbrainz] {
+            ui.set_step(step);
+            assert!(!shows_note(&ui), "{step:?} shows it without a cause");
+            ui.set_secret_store_note(store::UNAVAILABLE_NOTE.into());
+            assert!(shows_note(&ui), "{step:?} lacks the note");
+            ui.set_secret_store_note("".into());
+        }
+        ui.set_step(Step::Done);
+        ui.set_page(Page::Setting);
+        ui.set_shown_id("listenbrainz".into());
+        ui.set_secret_store_note(store::UNAVAILABLE_NOTE.into());
+        assert!(shows_note(&ui), "Settings lacks the note");
     }
 
     /// Ready on its second poll, so the event loop runs other tasks in between.
