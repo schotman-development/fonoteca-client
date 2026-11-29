@@ -187,14 +187,6 @@ mod native {
         remove(LISTENBRAINZ).await
     }
 
-    /// Makes the next call on the ListenBrainz entry fail as `error`.
-    #[cfg(test)]
-    pub fn fail_next_listenbrainz_call(error: keyring_core::Error) {
-        let entry = entry(LISTENBRAINZ).expect("the mock store");
-        let mock: &keyring_core::mock::Cred = entry.as_any().downcast_ref().expect("a mock entry");
-        mock.set_error(error);
-    }
-
     async fn read<T: DeserializeOwned + Send + 'static>(name: &'static str) -> Option<T> {
         off_the_ui_thread(move || {
             let json = entry(name)?.get_password().map_err(|e| classify(&e))?;

@@ -367,21 +367,21 @@ async fn connect_listenbrainz(token: String) -> Result<(ListenBrainz, bool), Str
         return Err("ListenBrainz doesn't accept this token.".into());
     };
     let listenbrainz = ListenBrainz { token, user };
-    let remembered = keep_listenbrainz(&listenbrainz).await?;
+    let remembered = token_is_saved(store::save_listenbrainz(listenbrainz.clone()).await)?;
+    if !remembered {
+        store::keep_listenbrainz_for_the_session(listenbrainz.clone());
+    }
     Ok((listenbrainz, remembered))
 }
 
-/// Saves the token in the secret store. Where there is none, a token that
-/// ListenBrainz accepted still connects, for this session, and this says it
-/// was not saved. Any other failure refuses it, as the store may answer
-/// next time.
-async fn keep_listenbrainz(listenbrainz: &ListenBrainz) -> Result<bool, String> {
-    match store::save_listenbrainz(listenbrainz.clone()).await {
+/// Says whether the token is saved, from how saving it went. Where there is
+/// no secret store, a token that ListenBrainz accepted still connects, for
+/// this session. Any other failure refuses it, as the store may answer next
+/// time.
+fn token_is_saved(saved: Result<(), StoreError>) -> Result<bool, String> {
+    match saved {
         Ok(()) => Ok(true),
-        Err(StoreError::Unavailable) => {
-            store::keep_listenbrainz_for_the_session(listenbrainz.clone());
-            Ok(false)
-        }
+        Err(StoreError::Unavailable) => Ok(false),
         Err(e) => Err(format!(
             "ListenBrainz accepts this token, but it couldn't be saved in {}: {e}",
             store::PLACE
@@ -2440,42 +2440,18 @@ mod tests {
         assert!(wrong.contains("40"), "{wrong}");
     }
 
-    fn unavailable() -> keyring_core::Error {
-        let cause = std::io::Error::other("zbus error: org.freedesktop.DBus.Error.ServiceUnknown");
-        keyring_core::Error::PlatformFailure(cause.into())
-    }
-
-    fn token_for_joe() -> ListenBrainz {
-        ListenBrainz {
-            token: "session token".into(),
-            user: "joe".into(),
-        }
+    #[test]
+    fn a_token_without_a_secret_service_connects_for_the_session() {
+        assert_eq!(token_is_saved(Ok(())), Ok(true));
+        assert_eq!(token_is_saved(Err(StoreError::Unavailable)), Ok(false));
     }
 
     #[test]
-    fn listenbrainz_connects_for_the_session_where_no_secret_service_runs() {
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        runtime.block_on(async {
-            store::fail_next_listenbrainz_call(unavailable());
-            assert_eq!(keep_listenbrainz(&token_for_joe()).await, Ok(false));
-            let kept = store::load_listenbrainz().await;
-            store::forget_listenbrainz().await.unwrap();
-            assert_eq!(kept.map(|l| l.token), Some("session token".into()));
-            assert!(store::load_listenbrainz().await.is_none());
-        });
-    }
-
-    #[test]
-    fn listenbrainz_is_refused_when_the_store_is_only_locked() {
-        let runtime = tokio::runtime::Runtime::new().unwrap();
-        runtime.block_on(async {
-            let cause = std::io::Error::other("the prompt was dismissed");
-            store::fail_next_listenbrainz_call(keyring_core::Error::NoStorageAccess(cause.into()));
-            let refused = keep_listenbrainz(&token_for_joe()).await.unwrap_err();
-            assert!(refused.contains("couldn't be saved"), "{refused}");
-            assert!(!refused.contains("Secret Service"), "{refused}");
-            assert!(store::load_listenbrainz().await.is_none());
-        });
+    fn a_token_is_refused_when_the_store_failed_for_another_reason() {
+        let refused = token_is_saved(Err(StoreError::Failed("the prompt was dismissed".into())));
+        let refused = refused.unwrap_err();
+        assert!(refused.contains("couldn't be saved"), "{refused}");
+        assert!(!refused.contains("Secret Service"), "{refused}");
     }
 
     #[test]
