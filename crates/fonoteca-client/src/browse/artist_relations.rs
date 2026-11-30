@@ -235,6 +235,8 @@ mod tests {
         assert_eq!(years(Some(1966), Some(1968)), "1966-68");
         assert_eq!(years(Some(1999), Some(2003)), "1999-2003");
         assert_eq!(years(Some(1900), Some(1999)), "1900-99");
+        assert_eq!(years(Some(2001), Some(2005)), "2001-05");
+        assert_eq!(years(Some(1908), Some(1909)), "1908-09");
         assert_eq!(years(Some(1966), Some(1966)), "1966");
         assert_eq!(years(Some(1992), None), "since 1992");
         assert_eq!(years(None, Some(1968)), "until 1968");
