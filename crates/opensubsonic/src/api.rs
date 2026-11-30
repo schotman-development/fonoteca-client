@@ -876,8 +876,10 @@ impl Client {
     }
 
     /// The members of a group, or the groups a person was in, with the years
-    /// and roles. The server asks MusicBrainz the first time, which can take
-    /// seconds. Not in the spec: Fonoteca's own call, offered where the client
+    /// and roles, as the server's enrichment stage stored them. Until it has
+    /// described the artist the lists are empty, as for one with no relations,
+    /// so an empty answer is not kept. Not in the spec: Fonoteca's own call,
+    /// offered where the client
     /// [`supports`](Client::supports) [`FONOTECA_ARTIST_RELATIONS`].
     pub async fn get_artist_relations(&self, id: &str) -> Result<ArtistRelations> {
         self.call(
