@@ -1642,6 +1642,35 @@ mod tests {
         assert!(log[1].contains("/rest/getArtistCovers") && log[1].contains("count=10"));
     }
 
+    #[tokio::test]
+    async fn empty_relations_are_asked_again_and_found_ones_kept() {
+        use std::sync::atomic::AtomicU64;
+        static ASKED: AtomicU64 = AtomicU64::new(0);
+        let (server, _log) = serve(|request| {
+            ASKED.fetch_add(1, Relaxed);
+            let groups = if request.contains("id=found") {
+                r#"[{"name":"Cream"}]"#
+            } else {
+                "[]"
+            };
+            json(&format!(
+                r#"{{"subsonic-response":{{"status":"ok","version":"1.16.1","artistRelations":{{"artistId":"x","type":"person","groups":{groups}}}}}}}"#
+            ))
+        });
+        let client = Client::new(&server, Auth::None)
+            .unwrap()
+            .keeping_answers_in(Arc::new(Answers::new(|| 1000)));
+
+        for _ in 0..2 {
+            client.get_artist_relations("empty").await.unwrap();
+        }
+        assert_eq!(ASKED.load(Relaxed), 2, "an empty answer is asked for again");
+        for _ in 0..2 {
+            client.get_artist_relations("found").await.unwrap();
+        }
+        assert_eq!(ASKED.load(Relaxed), 3, "a found one is kept");
+    }
+
     #[test]
     fn artist_kinds_and_bare_answers_parse() {
         let other: ArtistRelations =

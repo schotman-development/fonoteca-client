@@ -438,14 +438,27 @@ pub(crate) fn read_key(call: &str, params: &[(&str, String)]) -> Option<String> 
 
 /// Whether the answer says something that stops being true within the hour
 /// it would be kept for: a scan under way, whose count is a partial one and
-/// which nothing would age when it ends.
+/// which nothing would age when it ends, or no relations of an artist, which
+/// the server answers until it has described the artist, as it does for one
+/// that has none.
 pub(crate) fn is_unsettled(call: &str, answer: &Map<String, Value>) -> bool {
-    call == "getScanStatus"
-        && answer
+    match call {
+        "getScanStatus" => answer
             .get("scanStatus")
             .and_then(|status| status.get("scanning"))
             .and_then(Value::as_bool)
-            .unwrap_or(false)
+            .unwrap_or(false),
+        "getArtistRelations" => {
+            let has_any = |list: &str| {
+                (answer.get("artistRelations"))
+                    .and_then(|relations| relations.get(list))
+                    .and_then(Value::as_array)
+                    .is_some_and(|people| !people.is_empty())
+            };
+            !has_any("members") && !has_any("groups")
+        }
+        _ => false,
+    }
 }
 
 /// Whether an answer that came at `at` is fresh `now`. One from later than
@@ -620,6 +633,23 @@ mod tests {
             answers.keep(read.to_string(), &answer(body), answers.writes());
         }
         answers
+    }
+
+    #[test]
+    fn relations_are_unsettled_until_there_is_one() {
+        let unsettled = |body| is_unsettled("getArtistRelations", &answer(body));
+        assert!(unsettled(
+            r#"{"artistRelations":{"artistId":"a","type":"person","members":[],"groups":[]}}"#
+        ));
+        assert!(unsettled(r#"{"artistRelations":{"artistId":"a"}}"#));
+        assert!(unsettled("{}"));
+        assert!(!unsettled(
+            r#"{"artistRelations":{"artistId":"a","groups":[{"name":"Cream"}]}}"#
+        ));
+        assert!(!unsettled(
+            r#"{"artistRelations":{"artistId":"a","members":[{"name":"Ginger"}]}}"#
+        ));
+        assert!(!is_unsettled("getArtist", &answer("{}")));
     }
 
     #[test]
