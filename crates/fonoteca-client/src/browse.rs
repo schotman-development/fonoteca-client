@@ -44,6 +44,7 @@ use crate::{
 };
 
 mod artist_page;
+mod artist_relations;
 mod booklets;
 pub(crate) mod created_for;
 mod credits;
@@ -4693,6 +4694,7 @@ fn artist(ui: &AppWindow, browser: &Shared, id: String, tab: artist_page::Tab) {
             let offered = offers(&browser.borrow(), ARTIST_BANNER);
             artist_page::show_banner(ui, browser, artist_page::banner_of(&artist.artist, offered));
             artist_page::show_albums(ui, browser, &artist, tab);
+            artist_relations::ask(ui, browser, &artist.artist, tab);
         },
     );
 }

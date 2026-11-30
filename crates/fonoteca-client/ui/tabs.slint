@@ -113,6 +113,12 @@ export component Tabs inherits FocusScope {
 }
 
 // A heading over a grid of covers, for a page's group of releases.
+// A heading over the releases it names, for pages with a grid per group.
+export struct GroupGrid {
+    title: string,
+    tiles: [AlbumTile],
+}
+
 export component TitledGrid inherits VerticalLayout {
     in property <string> title;
     in property <[AlbumTile]> tiles;

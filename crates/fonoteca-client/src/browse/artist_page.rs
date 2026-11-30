@@ -4,9 +4,7 @@
 //! asks only for what it shows.
 //!
 //! Band members, the groups an artist was in, and releases that cover their
-//! songs are not here: they need data the server lacks. The About tab would
-//! take a shelf of them after the biography, the Releases tab one grid each
-//! after the collaborations (see issue #118).
+//! songs are in `artist_relations`, on servers that have them.
 
 use opensubsonic::{ArtistInfo2, ArtistWithAlbumsID3};
 
@@ -49,7 +47,10 @@ const SINGLES: usize = 1;
 const COLLABORATIONS: usize = 2;
 const COMPILATIONS: usize = 3;
 const SIMILAR: usize = 4;
-const SHELVES: usize = 5;
+pub(super) const MEMBERS: usize = 5;
+pub(super) const GROUPS: usize = 6;
+pub(super) const COVERS: usize = 7;
+const SHELVES: usize = 8;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum Tab {
@@ -168,7 +169,11 @@ fn source_of(info: &ArtistInfo2) -> (&'static str, String) {
 
 /// The models the page's shelves and grids show.
 #[derive(Default)]
-pub(super) struct Shelves([Rc<VecModel<AlbumTile>>; SHELVES]);
+pub(super) struct Shelves {
+    places: [Rc<VecModel<AlbumTile>>; SHELVES],
+    /// One grid for each group the artist was in, as many as there are.
+    pub(super) group_grids: Vec<Rc<VecModel<AlbumTile>>>,
+}
 
 /// Empties what the last artist page showed.
 pub(super) fn clear(ui: &AppWindow, browser: &Shared) {
@@ -176,6 +181,8 @@ pub(super) fn clear(ui: &AppWindow, browser: &Shared) {
     for place in 0..SHELVES {
         show_model(ui, place, ModelRc::default());
     }
+    ui.set_artist_group_grids(ModelRc::default());
+    ui.set_artist_covers_title("".into());
     ui.set_artist_banner(Image::default());
     ui.set_artist_banner_shown(false);
     ui.set_artist_playable(false);
@@ -189,32 +196,51 @@ fn show_model(ui: &AppWindow, place: usize, model: ModelRc<AlbumTile>) {
         SINGLES => ui.set_artist_singles(model),
         COLLABORATIONS => ui.set_artist_collaborations(model),
         COMPILATIONS => ui.set_artist_compilations(model),
+        MEMBERS => ui.set_artist_members(model),
+        GROUPS => ui.set_artist_groups(model),
+        COVERS => ui.set_artist_covers(model),
         _ => ui.set_similar_artists(model),
     }
 }
 
 /// Puts `tiles` in the shelf at `PLACE` with the covers seen so far, and
 /// fetches the others.
-fn fill<const PLACE: usize>(
+pub(super) fn fill<const PLACE: usize>(
     ui: &AppWindow,
     browser: &Shared,
-    mut tiles: Vec<(AlbumTile, Option<String>)>,
+    tiles: Vec<(AlbumTile, Option<String>)>,
 ) {
     let size = tile_pixels(ui);
     let wanted = {
         let mut b = browser.borrow_mut();
-        for (tile, _) in &mut tiles {
-            tile.downloaded = b.downloads.is_kept(&tile.link);
-        }
-        let (model, wanted) = seen_covers(&b, tiles, size, false);
+        let (model, wanted) = seen_tiles(&b, tiles, size);
         show_model(ui, PLACE, ModelRc::from(model.clone()));
-        b.artist_page.0[PLACE] = model;
+        b.artist_page.places[PLACE] = model;
         wanted
     };
-    side_covers(browser, |b| &b.artist_page.0[PLACE], wanted, size, false);
+    side_covers(
+        browser,
+        |b| &b.artist_page.places[PLACE],
+        wanted,
+        size,
+        false,
+    );
 }
 
-fn year_tiles(albums: &[&AlbumID3]) -> Vec<(AlbumTile, Option<String>)> {
+/// A model of `tiles` marked as kept and with the covers seen so far, and
+/// the rows and covers still to fetch.
+pub(super) fn seen_tiles(
+    b: &Browser,
+    mut tiles: Vec<(AlbumTile, Option<String>)>,
+    size: u32,
+) -> (Rc<VecModel<AlbumTile>>, Vec<(usize, String)>) {
+    for (tile, _) in &mut tiles {
+        tile.downloaded = b.downloads.is_kept(&tile.link);
+    }
+    seen_covers(b, tiles, size, false)
+}
+
+pub(super) fn year_tiles(albums: &[&AlbumID3]) -> Vec<(AlbumTile, Option<String>)> {
     (albums.iter())
         .map(|album| {
             let year = album.year.map(|year| unlinked(year.to_string()));
@@ -223,7 +249,7 @@ fn year_tiles(albums: &[&AlbumID3]) -> Vec<(AlbumTile, Option<String>)> {
         .collect()
 }
 
-fn artist_named_tiles(albums: &[&AlbumID3]) -> Vec<(AlbumTile, Option<String>)> {
+pub(super) fn artist_named_tiles(albums: &[&AlbumID3]) -> Vec<(AlbumTile, Option<String>)> {
     (albums.iter())
         .map(|album| album_tile(album, album_names(album)))
         .collect()
