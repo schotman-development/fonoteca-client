@@ -1848,7 +1848,7 @@ mod tests {
                 ""
             };
             ok(&format!(
-                r#""openSubsonicExtensions":[{{"name":"songLyrics","versions":[1]}},{motion}{waveform}{compositions}{{"name":"fonotecaGenres","versions":[{genre_versions}]}},{banner}{{"name":"fonotecaRadioCatalogue","versions":[1,2]}}{by_id}{organized}{offset}{indexed}{smart},{{"name":"sonicSimilarity","versions":[1]}},{{"name":"fonotecaBooklets","versions":[1]}}]"#
+                r#""openSubsonicExtensions":[{{"name":"songLyrics","versions":[1]}},{motion}{waveform}{compositions}{{"name":"fonotecaGenres","versions":[{genre_versions}]}},{banner}{{"name":"fonotecaRadioCatalogue","versions":[1,2]}}{by_id}{organized}{offset}{indexed}{smart},{{"name":"sonicSimilarity","versions":[1]}},{{"name":"fonotecaBooklets","versions":[1]}},{{"name":"fonotecaArtistRelations","versions":[1]}}]"#
             ))
         } else if !["u=joe&", "u=eve&"]
             .iter()
@@ -1990,6 +1990,14 @@ mod tests {
                 true => ok(&notes.replace("Recorded", "Remastered")),
                 false => ok(notes),
             }
+        } else if request.contains("/rest/getArtistRelations") {
+            ok(
+                r#""artistRelations":{"artistId":"r1","type":"person","members":[],"groups":[{"id":"r2","name":"Harbour Band","musicBrainzId":"mb-hb","begin":1963,"end":1965,"roles":["vocals","guitar"],"albumIds":["a1","gone"]},{"name":"Nobody Here","musicBrainzId":"mb-nh","begin":1992,"roles":[],"albumIds":[]}]}"#,
+            )
+        } else if request.contains("/rest/getArtistCovers") {
+            ok(
+                r#""artistCovers":{"album":[{"id":"cv1","name":"Mara, Sung by Ove","artist":"Ove Strand","artistId":"r2","songCount":1,"duration":200,"created":"2022-01-01T00:00:00Z","coveredSongIds":["s1"]}]}"#,
+            )
         } else if request.contains("/rest/getArtistInfo2") {
             ok(
                 r#""artistInfo2":{"biography":"<p>Mara Lind sings.</p>","similarArtist":[{"id":"r2","name":"Ove Strand"},{"id":"","name":"Nobody Here"}]}"#,
@@ -4117,6 +4125,9 @@ mod tests {
             assert_eq!(ui.get_about(), "Mara Lind sings.");
             assert_eq!(ui.get_about_short(), "Mara Lind sings.");
             wait_for("her similar artists", || ui.get_similar_artists().row_count() == 2).await;
+            // The Overview asks for no relations, so shows none.
+            assert_eq!(ui.get_artist_groups().row_count(), 0);
+            assert_eq!(ui.get_artist_covers().row_count(), 0);
             let similar: Vec<(String, String)> = ui
                 .get_similar_artists()
                 .iter()
@@ -4153,9 +4164,48 @@ mod tests {
             assert_eq!(ui.get_header_title(), "Mara Lind");
             assert_eq!(ui.get_tracks().row_count(), 0);
             assert_eq!(ui.get_similar_artists().row_count(), 0);
+            // Her groups come in the background, the years and roles under
+            // the name, a link only where the library has the group.
+            wait_for("her groups", || ui.get_artist_groups().row_count() == 2).await;
+            let groups: Vec<(String, String, Vec<String>)> = ui
+                .get_artist_groups()
+                .iter()
+                .map(|tile| {
+                    let lines = tile.names.iter().map(|name| name.label.into()).collect();
+                    (tile.title.into(), tile.link.into(), lines)
+                })
+                .collect();
+            assert_eq!(
+                groups,
+                [
+                    (
+                        "Harbour Band".to_owned(),
+                        "artist:r2".to_owned(),
+                        vec!["1963-65 \u{b7} vocals, guitar".to_owned()]
+                    ),
+                    (
+                        "Nobody Here".to_owned(),
+                        String::new(),
+                        vec!["since 1992".to_owned()]
+                    )
+                ]
+            );
+            assert_eq!(ui.get_artist_members().row_count(), 0);
+            assert_eq!(ui.get_artist_group_grids().row_count(), 0);
             ui.invoke_artist_tab_picked(2);
             wait_for("the Releases tab", || ui.get_artist_albums().row_count() == 1).await;
             assert_eq!(ui.get_artist_tab(), 2);
+            // A grid for the group in the library, with the albums of hers
+            // the library has, and the albums that cover her songs.
+            wait_for("her group's grid", || ui.get_artist_group_grids().row_count() == 1).await;
+            let grid = ui.get_artist_group_grids().row_data(0).unwrap();
+            assert_eq!(grid.title, "With Harbour Band");
+            assert_eq!(grid.tiles.row_count(), 1);
+            assert_eq!(grid.tiles.row_data(0).unwrap().link, "album:a1");
+            wait_for("her covers", || ui.get_artist_covers().row_count() == 1).await;
+            assert_eq!(ui.get_artist_covers_title(), "Covers of Mara Lind\u{2019}s songs");
+            assert_eq!(ui.get_artist_covers().row_data(0).unwrap().link, "album:cv1");
+            assert_eq!(ui.get_artist_groups().row_count(), 0);
             assert_eq!(ui.get_artist_singles().row_count(), 0);
             assert!(!ui.get_artist_no_releases());
             assert_eq!(ui.get_tracks().row_count(), 0);
