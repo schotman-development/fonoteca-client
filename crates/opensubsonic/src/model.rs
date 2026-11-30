@@ -486,6 +486,74 @@ pub enum BookletKind {
     Other,
 }
 
+/// Not in the spec: the people in a band or the bands a person was in, from
+/// Fonoteca's `fonotecaArtistRelations` extension.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistRelations {
+    pub artist_id: String,
+    #[serde(rename = "type", default)]
+    pub kind: ArtistKind,
+    /// For a group, its members.
+    #[serde(default)]
+    pub members: Vec<ArtistRelation>,
+    /// For a person, the groups they were in.
+    #[serde(default)]
+    pub groups: Vec<ArtistRelation>,
+}
+
+/// What MusicBrainz says an artist is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtistKind {
+    Person,
+    Group,
+    /// Orchestras, choirs, characters, and any kind a later server adds.
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+/// Not in the spec: one membership of an [`ArtistRelations`], from Fonoteca's
+/// `fonotecaArtistRelations` extension.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistRelation {
+    /// The library's artist, where there is one.
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub music_brainz_id: String,
+    /// The years the membership began and ended; no end while it goes on.
+    pub begin: Option<i64>,
+    pub end: Option<i64>,
+    /// Instruments and vocals, as MusicBrainz gives them.
+    #[serde(default)]
+    pub roles: Vec<String>,
+    /// For a group in the library, its albums on which the artist is credited.
+    #[serde(default)]
+    pub album_ids: Vec<String>,
+}
+
+/// Not in the spec: the albums of other artists that hold a song the artist
+/// composed, from Fonoteca's `fonotecaArtistRelations` extension.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArtistCovers {
+    /// Most songs first.
+    #[serde(default)]
+    pub album: Vec<CoveredAlbum>,
+}
+
+/// An album with the songs on it that the artist composed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoveredAlbum {
+    #[serde(flatten)]
+    pub album: AlbumID3,
+    #[serde(default)]
+    pub covered_song_ids: Vec<String>,
+}
+
 /// Not in the spec: a song's level over time, from Fonoteca's
 /// `fonotecaWaveform` extension.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

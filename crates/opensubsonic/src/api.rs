@@ -17,6 +17,9 @@ pub const SONIC_SIMILARITY: &str = "sonicSimilarity";
 /// `getBookletPage`.
 pub const FONOTECA_BOOKLETS: &str = "fonotecaBooklets";
 
+/// Fonoteca's extension with `getArtistRelations` and `getArtistCovers`.
+pub const FONOTECA_ARTIST_RELATIONS: &str = "fonotecaArtistRelations";
+
 /// Which albums `getAlbumList` and `getAlbumList2` return.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AlbumListType {
@@ -868,6 +871,31 @@ impl Client {
             "getAlbumBooklets",
             Params::new().req("id", id),
             "albumBooklets",
+        )
+        .await
+    }
+
+    /// The members of a group, or the groups a person was in, with the years
+    /// and roles. The server asks MusicBrainz the first time, which can take
+    /// seconds. Not in the spec: Fonoteca's own call, offered where the client
+    /// [`supports`](Client::supports) [`FONOTECA_ARTIST_RELATIONS`].
+    pub async fn get_artist_relations(&self, id: &str) -> Result<ArtistRelations> {
+        self.call(
+            "getArtistRelations",
+            Params::new().req("id", id),
+            "artistRelations",
+        )
+        .await
+    }
+
+    /// The albums of other artists that hold a song the artist composed, most
+    /// songs first; the server gives 50 where `count` is none. Not in the
+    /// spec: see [`get_artist_relations`](Self::get_artist_relations).
+    pub async fn get_artist_covers(&self, id: &str, count: Option<u32>) -> Result<ArtistCovers> {
+        self.call(
+            "getArtistCovers",
+            Params::new().req("id", id).opt("count", count),
+            "artistCovers",
         )
         .await
     }

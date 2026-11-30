@@ -1608,6 +1608,56 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn artist_relations_and_covers_in_fonotecas_shape() {
+        let (server, log) = serve(|request| {
+            if request.contains("getArtistRelations") {
+                json(
+                    r#"{"subsonic-response":{"status":"ok","version":"1.16.1","artistRelations":{"artistId":"ar-1","type":"person","members":[],"groups":[{"id":"ar-2","name":"Cream","musicBrainzId":"mb-2","begin":1966,"end":1968,"roles":["guitar","vocals"],"albumIds":["al-1","al-2"]},{"name":"Blind Faith","musicBrainzId":"mb-3","begin":1969,"roles":[],"albumIds":[]}]}}}"#,
+                )
+            } else {
+                json(
+                    r#"{"subsonic-response":{"status":"ok","version":"1.16.1","artistCovers":{"album":[{"id":"al-9","name":"Layla Played","artist":"Other","songCount":9,"duration":2000,"created":"2020-01-01T00:00:00Z","coveredSongIds":["s-1","s-2"]}]}}}"#,
+                )
+            }
+        });
+        let client = Client::new(&server, Auth::ApiKey("K".into())).unwrap();
+        let relations = client.get_artist_relations("ar-1").await.unwrap();
+        assert_eq!(relations.artist_id, "ar-1");
+        assert_eq!(relations.kind, ArtistKind::Person);
+        assert!(relations.members.is_empty());
+        let [cream, faith] = &relations.groups[..] else {
+            panic!("two groups")
+        };
+        assert_eq!(cream.id.as_deref(), Some("ar-2"));
+        assert_eq!((cream.begin, cream.end), (Some(1966), Some(1968)));
+        assert_eq!(cream.roles, ["guitar", "vocals"]);
+        assert_eq!(cream.album_ids, ["al-1", "al-2"]);
+        assert_eq!((faith.id.as_deref(), faith.end), (None, None));
+        assert!(faith.roles.is_empty() && faith.album_ids.is_empty());
+        let covers = client.get_artist_covers("ar-1", Some(10)).await.unwrap();
+        assert_eq!(covers.album[0].album.id, "al-9");
+        assert_eq!(covers.album[0].covered_song_ids, ["s-1", "s-2"]);
+        let log = log.lock().unwrap();
+        assert!(log[0].contains("/rest/getArtistRelations") && log[0].contains("id=ar-1"));
+        assert!(log[1].contains("/rest/getArtistCovers") && log[1].contains("count=10"));
+    }
+
+    #[test]
+    fn artist_kinds_and_bare_answers_parse() {
+        let other: ArtistRelations =
+            serde_json::from_str(r#"{"artistId":"a","type":"orchestra"}"#).unwrap();
+        assert_eq!(other.kind, ArtistKind::Other);
+        let group: ArtistRelations = serde_json::from_str(
+            r#"{"artistId":"a","type":"group","members":[{"name":"Ginger Baker","musicBrainzId":"m"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(group.kind, ArtistKind::Group);
+        assert_eq!(group.members[0].begin, None);
+        let none: ArtistCovers = serde_json::from_str("{}").unwrap();
+        assert!(none.album.is_empty());
+    }
+
+    #[tokio::test]
     async fn composers_and_compositions_in_fonotecas_shape() {
         let (server, log) = serve(|request| {
             json(if request.contains("getComposers") {
