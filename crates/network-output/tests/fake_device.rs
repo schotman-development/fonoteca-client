@@ -7,7 +7,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use network_output::{Device, Media, NetworkOutput, OpenPcm, OutputState, OutputStatus, Protocol};
+use network_output::{
+    Device, DeviceVolume, Media, NetworkOutput, OpenPcm, OutputState, OutputStatus, Protocol,
+};
 use rust_cast::message_manager::{CastMessage, CastMessagePayload, MessageManager};
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
@@ -26,6 +28,8 @@ struct Player {
     ends_with: Option<WhenGone>,
     /// Has the broadcast gone out and the media session been dropped.
     gone: Option<WhenGone>,
+    level: f32,
+    muted: bool,
 }
 
 /// What a real receiver may answer about a media session it has dropped.
@@ -66,6 +70,8 @@ impl FakeDevice {
                 idle_reason: None,
                 ends_with: None,
                 gone: None,
+                level: 1.0,
+                muted: false,
             })),
         };
         let (received, hang_up, player) = (
@@ -179,12 +185,20 @@ fn answer_one(
 ) -> Option<(String, String)> {
     match (namespace, kind) {
         (HEARTBEAT, "PING") => Some((HEARTBEAT.into(), r#"{"type":"PONG"}"#.into())),
-        (RECEIVER, "LAUNCH") => Some((
-            RECEIVER.into(),
-            format!(
-                r#"{{"type":"RECEIVER_STATUS","requestId":{request_id},"status":{{"volume":{{"level":1.0,"muted":false}},"applications":[{{"appId":"CC1AD845","sessionId":"session","transportId":"transport","namespaces":[{{"name":"{MEDIA}"}}],"displayName":"Default Media Receiver","statusText":""}}]}}}}"#
-            ),
-        )),
+        (RECEIVER, "LAUNCH") => Some(receiver_status(request_id, player, true)),
+        (RECEIVER, "GET_STATUS") => Some(receiver_status(request_id, player, false)),
+        (RECEIVER, "SET_VOLUME") => {
+            // A request sets the level, the mute, or both.
+            if let Some(level) = field(payload, "level").and_then(|level| level.parse().ok()) {
+                player.level = level;
+            }
+            if payload.contains(r#""muted":true"#) {
+                player.muted = true;
+            } else if payload.contains(r#""muted":false"#) {
+                player.muted = false;
+            }
+            Some(receiver_status(request_id, player, false))
+        }
         (MEDIA, "LOAD") => {
             player.state = if payload.contains(r#""autoplay":false"#) {
                 "PAUSED"
@@ -220,6 +234,25 @@ fn answer_one(
         (MEDIA, "GET_STATUS") => Some(media_status(request_id, player)),
         _ => None,
     }
+}
+
+/// What the receiver says of itself: its volume, and the app it runs once
+/// one is launched.
+fn receiver_status(request_id: &str, player: &Player, with_app: bool) -> (String, String) {
+    let applications = if with_app {
+        format!(
+            r#"{{"appId":"CC1AD845","sessionId":"session","transportId":"transport","namespaces":[{{"name":"{MEDIA}"}}],"displayName":"Default Media Receiver","statusText":""}}"#
+        )
+    } else {
+        String::new()
+    };
+    (
+        RECEIVER.into(),
+        format!(
+            r#"{{"type":"RECEIVER_STATUS","requestId":{request_id},"status":{{"volume":{{"level":{},"muted":{}}},"applications":[{applications}]}}}}"#,
+            player.level, player.muted
+        ),
+    )
 }
 
 fn media_status(request_id: &str, player: &Player) -> (String, String) {
@@ -436,4 +469,43 @@ fn a_song_stopped_by_someone_else_or_paused_is_not_finished_when_its_session_goe
         std::thread::sleep(Duration::from_millis(2500));
         assert_ne!(session.status().unwrap().state, OutputState::Finished);
     }
+}
+
+fn volume_of(status: &OutputStatus) -> Option<(u32, bool)> {
+    status
+        .volume
+        .map(|DeviceVolume { level, muted }| ((level * 100.0).round() as u32, muted))
+}
+
+#[test]
+fn the_volume_and_mute_asked_for_reach_the_device_and_come_back_in_the_status() {
+    let fake = FakeDevice::start();
+    let mut session = fake.device().connect(no_pcm());
+    wait_for(session.as_ref(), |s| volume_of(s) == Some((100, false)));
+
+    session.set_volume(0.4);
+    wait_for(session.as_ref(), |s| volume_of(s) == Some((40, false)));
+    session.set_muted(true);
+    wait_for(session.as_ref(), |s| volume_of(s) == Some((40, true)));
+    session.set_muted(false);
+    wait_for(session.as_ref(), |s| volume_of(s) == Some((40, false)));
+
+    let received = fake.received();
+    assert_eq!(
+        received.iter().filter(|kind| *kind == "SET_VOLUME").count(),
+        3
+    );
+}
+
+#[test]
+fn a_volume_changed_on_the_device_itself_shows_in_the_status() {
+    let fake = FakeDevice::start();
+    let session = fake.device().connect(no_pcm());
+    wait_for(session.as_ref(), |s| volume_of(s) == Some((100, false)));
+    {
+        let mut player = fake.player.lock().unwrap();
+        player.level = 0.25;
+        player.muted = true;
+    }
+    wait_for(session.as_ref(), |s| volume_of(s) == Some((25, true)));
 }

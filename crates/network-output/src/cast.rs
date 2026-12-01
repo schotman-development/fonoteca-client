@@ -19,11 +19,11 @@ use rust_cast::channels::media::{
     IdleReason, LoadOptions, Media as CastMedia, MediaResponse, PlayerState, StatusEntry,
     StreamType,
 };
-use rust_cast::channels::receiver::CastDeviceApp;
+use rust_cast::channels::receiver::{CastDeviceApp, Volume};
 use rust_cast::errors::Error;
 
 use crate::device::{Announcement, Device, Protocol};
-use crate::output::{Media, NetworkOutput, OutputState, OutputStatus, Unavailable};
+use crate::output::{DeviceVolume, Media, NetworkOutput, OutputState, OutputStatus, Unavailable};
 
 const RECEIVER: &str = "receiver-0";
 /// How often the device is asked how it is.
@@ -39,6 +39,8 @@ enum Command {
     Pause(bool),
     Seek(f64),
     Stop,
+    Volume(f32),
+    Muted(bool),
     /// Pauses and lets the device go.
     Leave,
 }
@@ -51,6 +53,7 @@ struct Heard {
     started: Instant,
     loads: u64,
     latest: Option<(Instant, OutputState, f64)>,
+    volume: Option<DeviceVolume>,
     failure: Option<String>,
 }
 
@@ -78,6 +81,7 @@ impl CastSession {
             started: Instant::now(),
             loads: 0,
             latest: None,
+            volume: None,
             failure: None,
         }));
         let (device, shared) = (device.clone(), heard.clone());
@@ -121,12 +125,20 @@ impl NetworkOutput for CastSession {
         self.send(Command::Stop);
     }
 
+    fn set_volume(&mut self, level: f32) {
+        self.send(Command::Volume(level));
+    }
+
+    fn set_muted(&mut self, muted: bool) {
+        self.send(Command::Muted(muted));
+    }
+
     fn status(&self) -> Result<OutputStatus, Unavailable> {
         let heard = self.heard.lock().unwrap();
         if let Some(problem) = &heard.failure {
             return Err(Unavailable(problem.clone()));
         }
-        let loads = heard.loads;
+        let (loads, volume) = (heard.loads, heard.volume);
         match &heard.latest {
             Some((at, state, position)) if at.elapsed() <= SILENT_FOR => {
                 let played = if *state == OutputState::Playing {
@@ -138,12 +150,14 @@ impl NetworkOutput for CastSession {
                     loads,
                     state: state.clone(),
                     position: position + played,
+                    volume,
                 })
             }
             None if heard.started.elapsed() <= SILENT_FOR => Ok(OutputStatus {
                 loads,
                 state: OutputState::Loading,
                 position: 0.0,
+                volume,
             }),
             _ => Err(Unavailable("The device stopped answering.".into())),
         }
@@ -170,6 +184,8 @@ struct Link {
     session_id: String,
     media_session: Option<i32>,
     phase: Phase,
+    /// What the device last said its volume is.
+    volume: Option<DeviceVolume>,
 }
 
 /// How far the loaded song has got, as far as the device has said.
@@ -197,6 +213,7 @@ impl Link {
             session_id: app.session_id,
             media_session: None,
             phase: Phase::Loading,
+            volume: None,
         })
     }
 
@@ -220,9 +237,13 @@ impl Link {
                     false,
                 ),
                 Ok(Command::Stop) => (self.control(|d, to, id| d.media.stop(to, id))?, false),
+                Ok(Command::Volume(level)) => (self.change_volume(level)?, false),
+                Ok(Command::Muted(muted)) => (self.change_volume(muted)?, false),
                 Err(RecvTimeoutError::Timeout) => (self.ask()?, false),
             };
-            heard.lock().unwrap().record(reading, loaded);
+            let mut heard = heard.lock().unwrap();
+            heard.record(reading, loaded);
+            heard.volume = self.volume;
         }
     }
 
@@ -270,10 +291,19 @@ impl Link {
         Ok(Some(self.note(&entry)))
     }
 
+    /// Has the device change its level or its mute, whichever `change` is,
+    /// and keeps the volume it answers with. The media player has nothing to
+    /// say of it.
+    fn change_volume(&mut self, change: impl Into<Volume>) -> Result<Option<Reading>, Error> {
+        self.volume = device_volume(self.device.receiver.set_volume(change)?);
+        Ok(None)
+    }
+
     /// Answers the device's pings, and asks how the player is, unless the
     /// device has just said so itself.
     fn ask(&mut self) -> Result<Option<Reading>, Error> {
         let broadcast = self.exchange_pings()?;
+        self.volume = device_volume(self.device.receiver.get_status()?.volume);
         let Some(session) = self.media_session else {
             return Ok(None);
         };
@@ -342,6 +372,14 @@ impl Link {
         }
         Ok(())
     }
+}
+
+/// What a device says of its volume, once it says both parts.
+fn device_volume(volume: Volume) -> Option<DeviceVolume> {
+    Some(DeviceVolume {
+        level: volume.level?,
+        muted: volume.muted?,
+    })
 }
 
 fn cast_media(media: &Media) -> CastMedia {

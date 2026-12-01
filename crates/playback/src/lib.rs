@@ -220,6 +220,10 @@ pub struct Status {
     /// The device asked for, by cpal id: outside Android, once found, the
     /// one found in place of one that wasn't there.
     pub output: Option<String>,
+    /// How loud a device on the network says it is, which also moves by
+    /// its own remote or knob; none for a sound device, whose volume is
+    /// the player's own.
+    pub device_volume: Option<Volume>,
 }
 
 /// Fetches a track from the given seconds into it: starts its download and
@@ -481,6 +485,7 @@ impl Player {
             stopped: ring.stopped,
             requeues: ring.requeues,
             output: ring.wanted.clone(),
+            device_volume: None,
         }
     }
 }

@@ -15,4 +15,6 @@ mod output;
 pub use device::{Device, Protocol};
 pub use discovery::Discovery;
 pub use file_server::{FileServer, Hosted};
-pub use output::{Media, NetworkOutput, OpenPcm, OutputState, OutputStatus, Unavailable};
+pub use output::{
+    DeviceVolume, Media, NetworkOutput, OpenPcm, OutputState, OutputStatus, Unavailable,
+};

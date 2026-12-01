@@ -37,6 +37,14 @@ pub enum OutputState {
     Failed(String),
 }
 
+/// How loud a device says it plays: a level from 0 to 1, and whether it is
+/// muted, which leaves the level as it is.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DeviceVolume {
+    pub level: f32,
+    pub muted: bool,
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub struct OutputStatus {
     /// How many [`NetworkOutput::load`]s the device has answered. A state
@@ -46,6 +54,9 @@ pub struct OutputStatus {
     pub state: OutputState,
     /// Seconds into the file.
     pub position: f64,
+    /// How loud the device says it is, for one that says; it follows a
+    /// remote control or the device's own knob as well as this app.
+    pub volume: Option<DeviceVolume>,
 }
 
 /// The device stopped answering or closed the connection.
@@ -66,5 +77,10 @@ pub trait NetworkOutput: Send {
     fn seek(&mut self, seconds: f64);
     /// Ends what plays, for the device to be used by something else.
     fn stop(&mut self);
+    /// Sets how loud the device plays, from 0 to 1. A device whose volume
+    /// can't be set from here ignores it.
+    fn set_volume(&mut self, _level: f32) {}
+    /// Mutes or unmutes the device, which keeps the level it was at.
+    fn set_muted(&mut self, _muted: bool) {}
     fn status(&self) -> Result<OutputStatus, Unavailable>;
 }

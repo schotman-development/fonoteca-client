@@ -104,12 +104,12 @@ impl Active {
     }
 
     /// Sets how loud it is: the player scales the samples it sends to this
-    /// device's sound output.
+    /// device's sound output, and a device on the network is told its level.
     #[cfg(not(target_family = "wasm"))]
     pub fn set_volume(&self, volume: playback::Volume) {
         match self {
             Active::Local(player) => player.set_volume(volume),
-            Active::Network(_) => {}
+            Active::Network(player) => player.set_volume(volume),
         }
     }
 

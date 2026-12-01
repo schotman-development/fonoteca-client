@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use network_output::{FileServer, Media, NetworkOutput, OutputState};
-use playback::{Fetch, RESTART_AFTER, Repeat, Status, Track};
+use playback::{Fetch, RESTART_AFTER, Repeat, Status, Track, Volume};
 
 /// How often the device is asked how it is.
 const TICK: Duration = Duration::from_millis(250);
@@ -37,6 +37,7 @@ enum Command {
     Seek(f64),
     Repeat(Repeat),
     Paused(bool),
+    Volume(Volume),
     Stop,
 }
 
@@ -77,6 +78,7 @@ impl NetworkPlayer {
             queue: Vec::new(),
             repeat: Repeat::Off,
             paused: false,
+            volume: Volume::default(),
             pending: None,
             loads: 0,
             unavailable: false,
@@ -133,6 +135,11 @@ impl NetworkPlayer {
         self.send(Command::Paused(paused));
     }
 
+    /// Sets how loud the device plays: it keeps the level and the mute.
+    pub fn set_volume(&self, volume: Volume) {
+        self.send(Command::Volume(volume));
+    }
+
     /// Ends what plays on the device, for another app or output to use it.
     pub fn stop(&self) {
         self.send(Command::Stop);
@@ -182,6 +189,9 @@ struct Worker {
     queue: Vec<Track>,
     repeat: Repeat,
     paused: bool,
+    /// What the listener set, for a device that comes back to be given it
+    /// again.
+    volume: Volume,
     /// The track to load, and from where, once the commands waiting are
     /// taken: loading is slow, and the last of several asks is the one that
     /// counts.
@@ -249,8 +259,15 @@ impl Worker {
             Command::Seek(seconds) => self.seek(seconds.max(0.0)),
             Command::Repeat(repeat) => self.repeat = repeat,
             Command::Paused(paused) => self.set_paused(paused),
+            Command::Volume(volume) => self.set_volume(volume),
             Command::Stop => self.stop(),
         }
+    }
+
+    fn set_volume(&mut self, volume: Volume) {
+        self.volume = volume;
+        self.output.set_volume(volume.level);
+        self.output.set_muted(volume.muted);
     }
 
     fn start(&mut self, index: usize, seconds: f64) {
@@ -289,6 +306,7 @@ impl Worker {
     /// from where it was heard.
     fn reconnect(&mut self) {
         self.output = (self.connect)();
+        self.set_volume(self.volume);
         self.unavailable = false;
         self.loads = 0;
         self.paused = false;
@@ -393,6 +411,11 @@ impl Worker {
             Ok(status) => status,
             Err(_) => return self.lose(),
         };
+        let heard = status.volume.map(|heard| Volume {
+            level: heard.level,
+            muted: heard.muted,
+        });
+        self.show(|shown| shown.device_volume = heard);
         // What the device says belongs to a track before the last one loaded.
         if status.loads < self.loads {
             return;
@@ -475,7 +498,7 @@ fn after(index: usize, length: usize, repeat: Repeat) -> Option<usize> {
 
 #[cfg(test)]
 mod tests {
-    use network_output::{OutputStatus, Unavailable};
+    use network_output::{DeviceVolume, OutputStatus, Unavailable};
     use playback::Gain;
 
     use super::*;
@@ -487,6 +510,10 @@ mod tests {
         paused: Vec<bool>,
         seeks: Vec<f64>,
         stops: u32,
+        levels: Vec<f32>,
+        mutes: Vec<bool>,
+        /// The volume the device says it has.
+        heard: Option<DeviceVolume>,
         answer: Option<Result<OutputStatus, Unavailable>>,
     }
 
@@ -498,6 +525,7 @@ mod tests {
                 loads: self.loads.len() as u64,
                 state,
                 position,
+                volume: self.heard,
             }));
         }
     }
@@ -521,12 +549,21 @@ mod tests {
             self.0.lock().unwrap().stops += 1;
         }
 
+        fn set_volume(&mut self, level: f32) {
+            self.0.lock().unwrap().levels.push(level);
+        }
+
+        fn set_muted(&mut self, muted: bool) {
+            self.0.lock().unwrap().mutes.push(muted);
+        }
+
         fn status(&self) -> Result<OutputStatus, Unavailable> {
             let told = self.0.lock().unwrap();
             told.answer.clone().unwrap_or(Ok(OutputStatus {
                 loads: told.loads.len() as u64,
                 state: OutputState::Loading,
                 position: 0.0,
+                volume: told.heard,
             }))
         }
     }
@@ -586,6 +623,7 @@ mod tests {
                 queue: Vec::new(),
                 repeat: Repeat::Off,
                 paused: false,
+                volume: Volume::default(),
                 pending: None,
                 loads: 0,
                 unavailable: false,
@@ -647,6 +685,41 @@ mod tests {
     }
 
     #[test]
+    fn the_volume_asked_for_reaches_the_device_and_a_device_that_comes_back_is_given_it_again() {
+        let mut setup = Setup::new();
+        let volume = Volume {
+            level: 0.4,
+            muted: true,
+        };
+        setup.run(Command::Volume(volume));
+        setup.worker.lose();
+        setup.worker.reconnect();
+        let told = setup.told.lock().unwrap();
+        assert_eq!(
+            (&told.levels[..], &told.mutes[..]),
+            (&[0.4, 0.4][..], &[true, true][..])
+        );
+    }
+
+    #[test]
+    fn the_volume_the_device_says_it_has_shows_in_the_status() {
+        let mut setup = Setup::new();
+        assert_eq!(setup.status().device_volume, None);
+        setup.told.lock().unwrap().heard = Some(DeviceVolume {
+            level: 0.3,
+            muted: false,
+        });
+        setup.worker.tick();
+        assert_eq!(
+            setup.status().device_volume,
+            Some(Volume {
+                level: 0.3,
+                muted: false
+            })
+        );
+    }
+
+    #[test]
     fn a_pause_asked_before_the_track_loads_loads_it_paused() {
         let mut setup = Setup::new();
         setup.worker.handle(Command::Play(tracks(&["a"]), 0, 0.0));
@@ -674,6 +747,7 @@ mod tests {
             loads: 1,
             state: OutputState::Finished,
             position: 0.0,
+            volume: None,
         }));
         setup.worker.tick();
         assert_eq!(setup.loads(), 2);

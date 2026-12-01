@@ -57,6 +57,15 @@ pub fn mute_toggled(volume: Volume) -> Volume {
     }
 }
 
+/// Whether the listener moved a device's volume on the device itself: it
+/// says something other than it said before, and other than what the slider
+/// shows. What it says first is only where it was left, and what it still
+/// says right after the slider moved is the old.
+pub fn moved_on_device(before: Option<Volume>, heard: Volume, shown: Volume) -> bool {
+    let same = |a: Volume, b: Volume| a.percent() == b.percent() && a.muted == b.muted;
+    before.is_some_and(|before| !same(before, heard)) && !same(heard, shown)
+}
+
 fn level_of(percent: u8) -> f32 {
     f32::from(percent) / f32::from(FULL_PERCENT)
 }
@@ -67,6 +76,35 @@ mod tests {
 
     const SPEAKER: &str = "alsa:default";
     const CAST: &str = "network:cast:9f8e";
+
+    #[test]
+    fn a_device_is_followed_only_when_it_says_something_new_that_the_slider_does_not_show() {
+        let at = |percent: u8, muted: bool| Volume {
+            level: f32::from(percent) / 100.0,
+            muted,
+        };
+        let shown = at(40, false);
+        assert!(
+            !moved_on_device(None, at(70, false), shown),
+            "its first word"
+        );
+        assert!(
+            !moved_on_device(Some(at(70, false)), at(70, false), shown),
+            "the old, still"
+        );
+        assert!(
+            moved_on_device(Some(at(40, false)), at(25, false), shown),
+            "its knob"
+        );
+        assert!(
+            moved_on_device(Some(at(40, false)), at(40, true), shown),
+            "its mute"
+        );
+        assert!(
+            !moved_on_device(Some(at(70, false)), at(40, false), shown),
+            "what was asked"
+        );
+    }
 
     #[test]
     fn an_output_starts_full_or_half_on_the_network_the_first_time() {

@@ -110,6 +110,7 @@ impl NetworkOutput for AirPlaySession {
                 loads: heard.loads,
                 state: heard.state.clone(),
                 position: heard.position,
+                volume: None,
             }),
         }
     }

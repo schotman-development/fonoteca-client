@@ -114,6 +114,10 @@ pub struct Playing {
     volume: playback::Volume,
     #[cfg(not(target_family = "wasm"))]
     volume_key: Option<String>,
+    /// What the device on the network last said its volume is, to see it
+    /// move on the device itself.
+    #[cfg(not(target_family = "wasm"))]
+    device_volume: Option<playback::Volume>,
     /// The device the player last said it plays on, by cpal id.
     #[cfg(not(target_family = "wasm"))]
     output: Option<String>,
@@ -1110,12 +1114,31 @@ fn change_volume(
     let mut p = playing.borrow_mut();
     p.volume = change(p.volume);
     show_volume(ui, p.volume);
-    if let Some(key) = &p.volume_key {
+    keep_volume(&p);
+    apply_volume(&p);
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn keep_volume(playing: &Playing) {
+    if let Some(key) = &playing.volume_key {
         let mut saved = prefs::load();
-        volume::keep(&mut saved, key, p.volume);
+        volume::keep(&mut saved, key, playing.volume);
         prefs::save(&saved);
     }
-    apply_volume(&p);
+}
+
+/// Has the slider follow a device on the network whose volume was moved on
+/// the device, by its remote or its knob, and keeps what it says.
+#[cfg(not(target_family = "wasm"))]
+fn follow_device_volume(ui: &AppWindow, playing: &mut Playing, heard: Option<playback::Volume>) {
+    let Some(heard) = heard else { return };
+    let before = playing.device_volume.replace(heard);
+    if !volume::moved_on_device(before, heard, playing.volume) {
+        return;
+    }
+    playing.volume = heard;
+    show_volume(ui, heard);
+    keep_volume(playing);
 }
 
 /// Has the sound processing follow the `chosen` device as it becomes the
@@ -1405,7 +1428,11 @@ fn begin(
     playing.borrow_mut().player = None;
     let player = song_output(ui, browser, playing, client);
     #[cfg(not(target_family = "wasm"))]
-    player.set_volume(playing.borrow().volume);
+    {
+        let mut p = playing.borrow_mut();
+        p.device_volume = None;
+        player.set_volume(p.volume);
+    }
     player.set_leveling(LEVELING[ui.get_leveling().clamp(0, 2) as usize]);
     player.set_repeat(REPEAT[ui.get_repeat().clamp(0, 2) as usize]);
     player.play(tracks(&queue), start, seconds);
@@ -1770,6 +1797,8 @@ fn show(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
             state.1,
         );
     }
+    #[cfg(not(target_family = "wasm"))]
+    follow_device_volume(ui, &mut p, status.device_volume);
     let last = p.saved;
     #[cfg(target_os = "android")]
     if last.map(|(index, paused, _)| (index, paused)) != Some(state) {
