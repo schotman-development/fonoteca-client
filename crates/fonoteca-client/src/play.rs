@@ -41,6 +41,10 @@ const LEVELING: [Leveling; 3] = [Leveling::Off, Leveling::Track, Leveling::Album
 const REPEAT: [Repeat; 3] = [Repeat::Off, Repeat::All, Repeat::One];
 /// How often the bar catches up with the player.
 const TICK: Duration = Duration::from_millis(250);
+/// How long after the slider moved a device on the network is taken to still
+/// be catching up with it, in which what it says is not the listener's knob.
+#[cfg(not(target_family = "wasm"))]
+const DEVICE_CATCHES_UP: Duration = Duration::from_millis(1500);
 /// How many seconds play between saves of where the queue is, so the next
 /// start picks up close to where this one stopped.
 const SAVE_EVERY: f64 = 15.0;
@@ -118,6 +122,9 @@ pub struct Playing {
     /// move on the device itself.
     #[cfg(not(target_family = "wasm"))]
     device_volume: Option<playback::Volume>,
+    /// When the slider or the mute button last changed the volume.
+    #[cfg(not(target_family = "wasm"))]
+    volume_changed_at: Option<std::time::Instant>,
     /// The device the player last said it plays on, by cpal id.
     #[cfg(not(target_family = "wasm"))]
     output: Option<String>,
@@ -1113,6 +1120,7 @@ fn change_volume(
 ) {
     let mut p = playing.borrow_mut();
     p.volume = change(p.volume);
+    p.volume_changed_at = Some(std::time::Instant::now());
     show_volume(ui, p.volume);
     keep_volume(&p);
     apply_volume(&p);
@@ -1133,7 +1141,10 @@ fn keep_volume(playing: &Playing) {
 fn follow_device_volume(ui: &AppWindow, playing: &mut Playing, heard: Option<playback::Volume>) {
     let Some(heard) = heard else { return };
     let before = playing.device_volume.replace(heard);
-    if !volume::moved_on_device(before, heard, playing.volume) {
+    let catching_up = playing
+        .volume_changed_at
+        .is_some_and(|at| at.elapsed() < DEVICE_CATCHES_UP);
+    if catching_up || !volume::moved_on_device(before, heard, playing.volume) {
         return;
     }
     playing.volume = heard;

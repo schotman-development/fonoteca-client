@@ -114,6 +114,11 @@ fn scale(format: SampleFormat, bytes: &mut [u8], gain: f32, dither: &mut Dither)
 }
 
 fn scale_integer(value: f64, gain: f32, dither: &mut Dither, min: f64, max: f64) -> f64 {
+    // Dither would make silence noise, and keep a DAC that mutes on digital
+    // zero from doing so.
+    if gain == 0.0 {
+        return 0.0;
+    }
     (value * f64::from(gain) + dither.next())
         .round()
         .clamp(min, max)
@@ -256,6 +261,13 @@ mod tests {
         fader_at(0.9999).apply(SampleFormat::I24, 2, 44_100, &mut twenty_four);
         let heard = i32s(&twenty_four);
         assert!(heard[0] <= 8_388_607 && heard[1] >= -8_388_608);
+    }
+
+    #[test]
+    fn a_gain_of_zero_is_digital_silence() {
+        let mut played: Vec<u8> = (0..400u16).map(|n| (n * 7) as u8).collect();
+        fader_at(0.0).apply(SampleFormat::I16, 2, 44_100, &mut played);
+        assert!(played.iter().all(|byte| *byte == 0));
     }
 
     #[test]

@@ -5089,8 +5089,6 @@ component NowPlayingDetails inherits VerticalLayout {
     }
 }
 
-// The sound device in use, its kind's icon on the button that opens the menu
-// of the outputs to play on, and named beside it where there is room.
 // A slider from 0 to 100 percent. The wheel moves it by one, the arrows by
 // five, Home and End go to 0 and 100, and a press or drag puts it where it
 // is.
@@ -5229,6 +5227,8 @@ export component VolumeControl inherits HorizontalLayout {
     }
 }
 
+// The sound device in use, its kind's icon on the button that opens the menu
+// of the outputs to play on, and named beside it where there is room.
 export component OutputPicker inherits HorizontalLayout {
     in property <[MenuEntry]> output-devices;
     in property <string> output-name;
