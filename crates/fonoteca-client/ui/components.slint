@@ -149,6 +149,10 @@ export global Icons {
     out property <string> chevron-up: "M6 15l6-6 6 6";
     out property <string> forward: "M9 5l7 7-7 7";
     out property <string> speaker: "M4 9.5v5h4l5 4v-13l-5 4z M16.5 9.5a3.5 3.5 0 0 1 0 5 M19 7a7 7 0 0 1 0 10";
+    // The speaker that mutes, with more waves the louder it is.
+    out property <string> volume-off: "M4 9.5v5h4l5 4v-13l-5 4z M16.5 9.5l5 5 M21.5 9.5l-5 5";
+    out property <string> volume-low: "M4 9.5v5h4l5 4v-13l-5 4z M16.5 9.5a3.5 3.5 0 0 1 0 5";
+    out property <string> volume-high: "M4 9.5v5h4l5 4v-13l-5 4z M16.5 9.5a3.5 3.5 0 0 1 0 5 M19 7a7 7 0 0 1 0 10";
     out property <string> sound: "M6 4v16 M12 4v16 M18 4v16 M3.5 14h5 M9.5 8h5 M15.5 16h5";
     // Sound devices by what they are; `speaker` stands for one the system
     // says nothing of.
@@ -5087,6 +5091,144 @@ component NowPlayingDetails inherits VerticalLayout {
 
 // The sound device in use, its kind's icon on the button that opens the menu
 // of the outputs to play on, and named beside it where there is room.
+// A slider from 0 to 100 percent. The wheel moves it by one, the arrows by
+// five, Home and End go to 0 and 100, and a press or drag puts it where it
+// is.
+component VolumeSlider {
+    in property <int> percent;
+    in property <bool> muted;
+    callback set-volume(percent: int);
+    // A muted volume is drawn at 0 but keeps the percent it has, which the
+    // label says.
+    property <float> fraction: root.muted ? 0 : clamp(root.percent / 100, 0, 1);
+    property <int> arrow-step: 5;
+
+    min-width: 64px;
+    height: Screen.phone ? Theme.phone-target : 28px;
+    forward-focus: focus;
+    accessible-role: slider;
+    accessible-label: "Volume " + root.percent + " %";
+    accessible-value: root.percent;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-value-step: root.arrow-step;
+    accessible-action-increment => { root.set-volume(min(root.percent + root.arrow-step, 100)); }
+    accessible-action-decrement => { root.set-volume(max(root.percent - root.arrow-step, 0)); }
+
+    Rectangle {
+        x: -3px;
+        y: (parent.height - 22px) / 2;
+        width: parent.width + 6px;
+        height: 22px;
+        border-radius: 11px;
+        border-width: focus.has-focus ? 2px : 0;
+        border-color: Theme.accent;
+    }
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.hover;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.fraction;
+            border-radius: 2px;
+            background: Theme.accent;
+        }
+    }
+    Rectangle {
+        x: (root.width - self.width) * root.fraction;
+        y: (parent.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: touch.has-hover || touch.pressed || focus.has-focus ? Theme.accent : Theme.text;
+    }
+    focus := FocusScope {
+        enabled: !Input.modal;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.RightArrow || event.text == Key.UpArrow {
+                root.set-volume(min(root.percent + root.arrow-step, 100));
+                return accept;
+            }
+            if event.text == Key.LeftArrow || event.text == Key.DownArrow {
+                root.set-volume(max(root.percent - root.arrow-step, 0));
+                return accept;
+            }
+            if event.text == Key.Home {
+                root.set-volume(0);
+                return accept;
+            }
+            if event.text == Key.End {
+                root.set-volume(100);
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.set-volume(root.at-pointer());
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.set-volume(root.at-pointer());
+            }
+        }
+        scroll-event(event) => {
+            if event.delta-y == 0 {
+                return reject;
+            }
+            root.set-volume(clamp(root.percent + (event.delta-y > 0 ? 1 : -1), 0, 100));
+            accept
+        }
+    }
+
+    function at-pointer() -> int {
+        return round(clamp(touch.mouse-x / root.width, 0, 1) * 100);
+    }
+}
+
+// The volume of the output in use: a speaker that mutes, its waves fewer as
+// it gets quieter, and the slider.
+export component VolumeControl inherits HorizontalLayout {
+    in property <int> percent;
+    in property <bool> muted;
+    // The slider's width, or its least where `wide`, which has it take
+    // what room there is.
+    in property <length> slider-width: 96px;
+    in property <bool> wide;
+    callback set-volume(percent: int);
+    callback toggle-mute();
+    spacing: 4px;
+    alignment: center;
+
+    IconButton {
+        cross-axis-self-alignment: center;
+        icon: root.muted || root.percent == 0 ? Icons.volume-off : root.percent < 50 ? Icons.volume-low : Icons.volume-high;
+        // Drawn in outline: filled, the speaker's box would be solid.
+        filled: false;
+        label: root.muted ? "Unmute" : "Mute";
+        accessible-checkable: true;
+        accessible-checked: root.muted;
+        clicked => { root.toggle-mute(); }
+    }
+    VolumeSlider {
+        cross-axis-self-alignment: center;
+        horizontal-stretch: root.wide ? 1 : 0;
+        min-width: root.slider-width;
+        preferred-width: root.slider-width;
+        max-width: root.wide ? 100000px : root.slider-width;
+        percent: root.percent;
+        muted: root.muted;
+        set-volume(percent) => { root.set-volume(percent); }
+    }
+}
+
 export component OutputPicker inherits HorizontalLayout {
     in property <[MenuEntry]> output-devices;
     in property <string> output-name;
@@ -5287,6 +5429,8 @@ export component PlayerBar inherits Rectangle {
     in property <string> output-name;
     in property <string> output-icon;
     in property <string> output-kind;
+    in property <int> volume-percent: 100;
+    in property <bool> volume-muted;
     // Whether what plays is heard, with a sound device and settings for it:
     // not in the browser, which only shows what would play.
     in property <bool> has-sound;
@@ -5323,6 +5467,8 @@ export component PlayerBar inherits Rectangle {
     callback start-radio();
     callback list-devices();
     callback choose-output(index: int);
+    callback set-volume(percent: int);
+    callback toggle-mute();
     callback sound-settings();
     callback lyrics();
     callback toggle-queue();
@@ -5606,46 +5752,57 @@ export component PlayerBar inherits Rectangle {
                 seek(seconds) => { root.seek(seconds); }
             }
         }
-        // In two rows of three where the window is narrow, else in one.
-        VerticalLayout {
+        // The volume, and the buttons in two rows of three where the window is
+        // narrow, else in one.
+        HorizontalLayout {
             horizontal-stretch: 0;
-            alignment: center;
-            FlexboxLayout {
-                width: root.compact ? 3 * 32px + 2 * self.spacing : self.preferred-width;
-                flex-wrap: root.compact ? FlexboxLayoutWrap.wrap : FlexboxLayoutWrap.no-wrap;
-                spacing: 4px;
-                cross-axis-alignment: center;
-                if root.has-sound: OutputPicker {
-                    named: root.roomy;
-                    output-devices: root.output-devices;
-                    output-name: root.output-name;
-                    output-icon: root.output-icon;
-                    output-kind: root.output-kind;
-                    list-devices => { root.list-devices(); }
-                    choose-output(index) => { root.choose-output(index); }
-                }
-                if root.has-sound: IconButton {
-                    icon: Icons.sound;
-                    label: "Sound processing";
-                    clicked => { root.sound-settings(); }
-                }
-                if !root.live: IconButton {
-                    icon: Icons.lyrics;
-                    label: "Lyrics";
-                    clicked => { root.lyrics(); }
-                }
-                if !root.live: IconButton {
-                    icon: Icons.queue;
-                    label: "Queue";
-                    accessible-checkable: true;
-                    accessible-checked: root.queue-open;
-                    color: root.queue-open ? Theme.accent : Theme.text;
-                    clicked => { root.toggle-queue(); }
-                }
-                IconButton {
-                    icon: root.page-open ? Icons.chevron-down : Icons.chevron-up;
-                    label: root.page-open ? "Close now playing" : "Open now playing";
-                    clicked => { root.open-playing(); }
+            spacing: 8px;
+            if root.has-sound: VolumeControl {
+                slider-width: root.compact ? 64px : 96px;
+                percent: root.volume-percent;
+                muted: root.volume-muted;
+                set-volume(percent) => { root.set-volume(percent); }
+                toggle-mute => { root.toggle-mute(); }
+            }
+            VerticalLayout {
+                alignment: center;
+                FlexboxLayout {
+                    width: root.compact ? 3 * 32px + 2 * self.spacing : self.preferred-width;
+                    flex-wrap: root.compact ? FlexboxLayoutWrap.wrap : FlexboxLayoutWrap.no-wrap;
+                    spacing: 4px;
+                    cross-axis-alignment: center;
+                    if root.has-sound: OutputPicker {
+                        named: root.roomy;
+                        output-devices: root.output-devices;
+                        output-name: root.output-name;
+                        output-icon: root.output-icon;
+                        output-kind: root.output-kind;
+                        list-devices => { root.list-devices(); }
+                        choose-output(index) => { root.choose-output(index); }
+                    }
+                    if root.has-sound: IconButton {
+                        icon: Icons.sound;
+                        label: "Sound processing";
+                        clicked => { root.sound-settings(); }
+                    }
+                    if !root.live: IconButton {
+                        icon: Icons.lyrics;
+                        label: "Lyrics";
+                        clicked => { root.lyrics(); }
+                    }
+                    if !root.live: IconButton {
+                        icon: Icons.queue;
+                        label: "Queue";
+                        accessible-checkable: true;
+                        accessible-checked: root.queue-open;
+                        color: root.queue-open ? Theme.accent : Theme.text;
+                        clicked => { root.toggle-queue(); }
+                    }
+                    IconButton {
+                        icon: root.page-open ? Icons.chevron-down : Icons.chevron-up;
+                        label: root.page-open ? "Close now playing" : "Open now playing";
+                        clicked => { root.open-playing(); }
+                    }
                 }
             }
         }

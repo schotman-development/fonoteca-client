@@ -3717,6 +3717,22 @@ mod tests {
             click(&ui, "Delete preset");
             assert!(prefs::load().sound_presets.is_empty());
             assert!(prefs::load().device_presets.is_empty());
+            // Each output keeps its own volume and mute, and has them back
+            // when it is chosen again; a device first used starts at full.
+            ui.invoke_choose_output(0);
+            ui.invoke_set_volume(40);
+            assert_eq!((ui.get_volume_percent(), ui.get_volume_muted()), (40, false));
+            ui.invoke_choose_output(1);
+            assert_eq!(ui.get_volume_percent(), 100, "the DAC was never turned down");
+            ui.invoke_set_volume(70);
+            ui.invoke_toggle_mute();
+            assert_eq!((ui.get_volume_percent(), ui.get_volume_muted()), (70, true));
+            ui.invoke_choose_output(0);
+            assert_eq!((ui.get_volume_percent(), ui.get_volume_muted()), (40, false));
+            ui.invoke_choose_output(1);
+            assert_eq!((ui.get_volume_percent(), ui.get_volume_muted()), (70, true));
+            assert_eq!(prefs::load().volumes.len(), 2);
+            ui.invoke_choose_output(0);
             ui.invoke_back();
             assert_eq!(ui.get_page(), Page::Settings);
             click(&ui, "Library");
@@ -7621,6 +7637,23 @@ mod tests {
             again.set_can_play(true);
             again.set_playing(true);
             again.set_playing_duration(200.0);
+            // The volume slider says its volume, and an arrow's step is five.
+            again.set_has_sound(true);
+            let volumes = Rc::new(RefCell::new(Vec::new()));
+            again.on_set_volume({
+                let volumes = volumes.clone();
+                move |percent| volumes.borrow_mut().push(percent)
+            });
+            again.set_volume_percent(40);
+            again
+                .root_element()
+                .query_descendants()
+                .match_accessible_role(AccessibleRole::Slider)
+                .match_predicate(|slider| slider.accessible_label().is_some_and(|l| l == "Volume 40 %"))
+                .find_first()
+                .expect("the bar's slider says its volume")
+                .invoke_accessible_increment_action();
+            assert_eq!(*volumes.borrow(), [45]);
             let seek_bar = || {
                 again
                     .root_element()

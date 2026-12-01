@@ -1,7 +1,7 @@
 import "../data/fonts/Inter-VariableFont.ttf";
 import { Palette, ScrollView, TextEdit } from "std-widgets.slint";
 import { GroupGrid, Tabs, TitledGrid } from "tabs.slint";
-import { AccentChoice, AlbumTile, KindTint, KindTints, Artwork, BottomBar, Button, CheckBox, Choice, CoverGrid, CoverShelf, Drag, EqBandLine, EqBandRow, DownloadButton, EqGraph, EqGridLine, EqPoint, FingerSpeed, FocusBand, FocusMenuEntry, FocusRow, FocusSection, FocusSheet, FocusState, FocusValue, Fling, GenreBanner, GenreGrid, GhostButton, IconButton, LineEdit, Icons, Input, Landing, Link, LyricLine, Links, ListRow, ListeningStats, LyricsView, MenuEntry, MoreMenu, Name, NavEntry, NowPlaying, OutputPicker, PageHeader, PathStep, PlayButton, PlayerBar, LevelPicker, PlayerControls, QueueLine, QueueReorder, QueueSelection, Pressable, RankedList, Screen, SelectionBar, SettingsRow, Sidebar, SignalPathLight, SmartRuleLine, SmartRuleRow, Switch, AccentSwatches, Theme, TopBar, TrackColumn, TrackHeader, TrackLine, TrackLineRow, Spinner, StarRating, TrackMenu, TrackRow, QualityPicker, Waveform } from "components.slint";
+import { AccentChoice, AlbumTile, KindTint, KindTints, Artwork, BottomBar, Button, CheckBox, Choice, CoverGrid, CoverShelf, Drag, EqBandLine, EqBandRow, DownloadButton, EqGraph, EqGridLine, EqPoint, FingerSpeed, FocusBand, FocusMenuEntry, FocusRow, FocusSection, FocusSheet, FocusState, FocusValue, Fling, GenreBanner, GenreGrid, GhostButton, IconButton, LineEdit, Icons, Input, Landing, Link, LyricLine, Links, ListRow, ListeningStats, LyricsView, MenuEntry, MoreMenu, Name, NavEntry, NowPlaying, OutputPicker, PageHeader, PathStep, PlayButton, PlayerBar, LevelPicker, PlayerControls, QueueLine, QueueReorder, QueueSelection, Pressable, RankedList, Screen, SelectionBar, SettingsRow, Sidebar, SignalPathLight, SmartRuleLine, SmartRuleRow, Switch, AccentSwatches, Theme, TopBar, TrackColumn, TrackHeader, TrackLine, TrackLineRow, Spinner, StarRating, TrackMenu, TrackRow, QualityPicker, VolumeControl, Waveform } from "components.slint";
 
 export { AccentChoice, AlbumTile, Drag, FocusBand, FocusMenuEntry, FocusRow, FocusState, FocusValue, GroupGrid, Icons, Input, LyricLine, MenuEntry, Name, NavEntry, QueueSelection, SmartRuleRow, TrackColumn, TrackLine, Waveform }
 
@@ -1708,6 +1708,9 @@ export component AppWindow inherits Window {
     // muted.
     in property <int> volume-percent: 100;
     in property <bool> volume-muted;
+    // Whether the output is a device on the network, which a phone's own
+    // volume keys do not reach.
+    in property <bool> output-remote;
     in-out property <int> leveling;
     // The Appearance page's entries: the color scheme (the system's, light
     // or dark), the accent color (the system's, then the colors of
@@ -4659,6 +4662,8 @@ export component AppWindow inherits Window {
                     output-name: root.output-name;
                     output-icon: root.output-icon;
                     output-kind: root.output-kind;
+                    volume-percent: root.volume-percent;
+                    volume-muted: root.volume-muted;
                     page-open: root.now-playing-open;
                     queue-open: root.queue-open;
                     paused: root.playing-paused;
@@ -4684,6 +4689,8 @@ export component AppWindow inherits Window {
                     start-radio => { root.start-playing-radio(); }
                     list-devices => { root.list-devices(); }
                     choose-output(index) => { root.choose-output(index); }
+                    set-volume(percent) => { root.set-volume(percent); }
+                    toggle-mute => { root.toggle-mute(); }
                     sound-settings => { root.open-from-now-playing("setting:sound"); }
                     lyrics => { root.toggle-now-playing(); }
                     toggle-queue => { root.toggle-queue(); }
@@ -5078,6 +5085,16 @@ export component AppWindow inherits Window {
                                         seek(seconds) => { root.seek(seconds); }
                                         toggle-shuffle => { root.toggle-shuffle(); }
                                         cycle-repeat => { root.cycle-repeat(); }
+                                    }
+                                    // A phone's keys set its own volume, not a device on
+                                    // the network's.
+                                    if root.has-sound && (!Screen.phone || root.output-remote): VolumeControl {
+                                        wide: true;
+                                        slider-width: 120px;
+                                        percent: root.volume-percent;
+                                        muted: root.volume-muted;
+                                        set-volume(percent) => { root.set-volume(percent); }
+                                        toggle-mute => { root.toggle-mute(); }
                                     }
                                     // How what plays reaches the speakers.
                                     if root.has-sound: HorizontalLayout {

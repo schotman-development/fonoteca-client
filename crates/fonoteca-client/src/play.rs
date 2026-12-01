@@ -1081,6 +1081,7 @@ fn follow_volume(ui: &AppWindow, playing: &mut Playing, chosen: usize) {
         return;
     };
     playing.volume = volume::of_output(&prefs::load(), &key);
+    ui.set_output_remote(network_outputs::is_network(&key));
     playing.volume_key = Some(key);
     show_volume(ui, playing.volume);
 }
