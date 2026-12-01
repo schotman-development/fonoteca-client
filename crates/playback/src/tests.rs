@@ -998,7 +998,7 @@ fn the_signal_path_says_who_carries_the_audio() {
         channels: 2,
         sample: I16,
     };
-    let steps = |route| device_steps(&dac, route, open);
+    let steps = |route| device_steps(&dac, route, open, Volume::default());
     let [bit_perfect] = &steps(Route::BitPerfect)[..] else {
         panic!("one step");
     };
@@ -1028,7 +1028,7 @@ fn the_signal_path_says_exclusive_only_for_a_device_the_stream_holds() {
         exclusive: true,
         ..Default::default()
     };
-    let [exclusive] = &device_steps(&held, Route::Direct, open)[..] else {
+    let [exclusive] = &device_steps(&held, Route::Direct, open, Volume::default())[..] else {
         panic!("one step");
     };
     assert_eq!(
@@ -1042,7 +1042,8 @@ fn the_signal_path_says_exclusive_only_for_a_device_the_stream_holds() {
         exclusive_note: Some("Exclusive mode wasn't available: in use by another app".into()),
         ..Default::default()
     };
-    let [shared, note] = &device_steps(&declined, Route::Direct, open)[..] else {
+    let [shared, note] = &device_steps(&declined, Route::Direct, open, Volume::default())[..]
+    else {
         panic!("two steps");
     };
     assert_eq!(
@@ -1054,6 +1055,54 @@ fn the_signal_path_says_exclusive_only_for_a_device_the_stream_holds() {
         "Exclusive mode wasn't available: in use by another app"
     );
     assert_eq!(shared.quality, Quality::High);
+}
+
+#[test]
+fn a_volume_below_full_is_in_the_signal_path_and_the_audio_is_no_longer_lossless() {
+    let open = Format {
+        rate: 96_000,
+        channels: 2,
+        sample: F32,
+    };
+    let quieter = Volume {
+        level: 0.6,
+        muted: false,
+    };
+    let muted = Volume {
+        level: 1.0,
+        muted: true,
+    };
+    let held = output::Device {
+        name: "DAC".into(),
+        exclusive: true,
+        ..Default::default()
+    };
+    for (route, volume, text) in [
+        (
+            Route::Direct,
+            quieter,
+            "Exclusive: DAC (96000 Hz 32-bit float, 2 channels) (volume 60 %)",
+        ),
+        (
+            Route::Direct,
+            muted,
+            "Exclusive: DAC (96000 Hz 32-bit float, 2 channels) (muted)",
+        ),
+        (
+            Route::BitPerfect,
+            quieter,
+            "Bit-perfect: DAC (96000 Hz 32-bit float, 2 channels) (volume 60 %)",
+        ),
+    ] {
+        let [step] = &device_steps(&held, route, open, volume)[..] else {
+            panic!("one step");
+        };
+        assert_eq!(step.text, text);
+        assert_eq!(step.quality, Quality::High);
+    }
+    let full = &device_steps(&held, Route::Direct, open, Volume::default())[0];
+    assert_eq!(full.quality, Quality::Lossless);
+    assert!(!full.text.contains("volume"));
 }
 
 #[test]

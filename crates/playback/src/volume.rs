@@ -36,6 +36,18 @@ impl Volume {
         self.gain() == 1.0
     }
 
+    /// What the signal path says of it, none while the samples go through as
+    /// they are.
+    pub fn note(self) -> Option<String> {
+        if self.is_unchanged() {
+            None
+        } else if self.muted {
+            Some("muted".to_owned())
+        } else {
+            Some(format!("volume {} %", self.percent()))
+        }
+    }
+
     /// The level in whole percent, as the slider shows it.
     pub fn percent(self) -> u8 {
         (self.level.clamp(0.0, 1.0) * 100.0).round() as u8

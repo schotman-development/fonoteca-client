@@ -465,7 +465,7 @@ impl Player {
         // still plays the last one's.
         let open = front.and_then(|front| ring.open.filter(|&open| open == front.format));
         if let (Some(device), Some(open)) = (&ring.device, open) {
-            path.extend(device_steps(device, ring.route, open));
+            path.extend(device_steps(device, ring.route, open, ring.volume));
         }
         let quality = open.and_then(|_| path.iter().map(|step| step.quality).min());
         let heard = ring.heard();
@@ -488,7 +488,7 @@ impl Player {
 /// The steps from the audio, as the device is opened in `open`, to the
 /// sound: the device, and the system's mixer if it takes it first.
 #[cfg(not(target_family = "wasm"))]
-fn device_steps(device: &output::Device, route: Route, open: Format) -> Vec<Step> {
+fn device_steps(device: &output::Device, route: Route, open: Format, volume: Volume) -> Vec<Step> {
     let (how, quality) = if route == Route::BitPerfect {
         ("Bit-perfect", Quality::Lossless)
     } else if device.exclusive {
@@ -496,8 +496,13 @@ fn device_steps(device: &output::Device, route: Route, open: Format) -> Vec<Step
     } else {
         ("Shared", Quality::High)
     };
+    // The samples are no longer the file's once they are scaled.
+    let (note, quality) = match volume.note() {
+        Some(note) => (format!(" ({note})"), quality.min(Quality::High)),
+        None => (String::new(), quality),
+    };
     let mut steps = vec![Step {
-        text: format!("{how}: {} ({open})", device.name),
+        text: format!("{how}: {} ({open}){note}", device.name),
         quality,
     }];
     if let Some(note) = &device.exclusive_note {
