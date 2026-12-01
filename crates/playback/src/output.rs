@@ -12,10 +12,11 @@ use cpal::{
 };
 
 use crate::exclusive::{self, Exclusive, ExclusiveOffer};
+use crate::fader::Fader;
 use crate::outputs::{self, Found, OutputDevice};
 #[cfg(target_os = "linux")]
 use crate::pipewire_default::default_sink;
-use crate::{Format, Step, switches};
+use crate::{Format, Step, Volume, switches};
 
 /// What holds a Mac's device for exclusive mode; where there is no Core Audio,
 /// nothing.
@@ -124,6 +125,9 @@ pub(crate) struct Ring {
     /// until it is let go too.
     pub streams_let_go: u64,
     pub quit: bool,
+    /// What the listener set, and the gain the samples are being taken to it.
+    pub volume: Volume,
+    pub fader: Fader,
     /// Bumped to make the output thread find the device again.
     pub generation: u64,
     /// How many of the queue's changes the decoder has made.
@@ -324,6 +328,9 @@ fn fill(shared: &Shared, format: Format, out: &mut [u8], latency: Duration) {
     }
     out[filled..].fill(0);
     if filled > 0 {
+        let channels = usize::from(format.channels);
+        ring.fader
+            .apply(format.sample, channels, format.rate, &mut out[..filled]);
         let frames = (filled / frame) as f64 / f64::from(format.rate);
         ring.sounding_until = Some(now + latency + Duration::from_secs_f64(frames));
     }
@@ -1122,6 +1129,70 @@ mod tests {
         assert_eq!(bit_perfect(48_000, 2, Kind::Int(16), false, &offered), None);
         assert_eq!(bit_perfect(44_100, 1, Kind::Int(16), false, &offered), None);
         assert_eq!(bit_perfect(44_100, 2, Kind::Int(16), false, &[]), None);
+    }
+
+    /// What the device is handed by one call of `fill` for a track of `samples`.
+    fn played(samples: &[i16], volume: Volume, audible: bool) -> Vec<i16> {
+        let format = Format {
+            rate: 44_100,
+            channels: 2,
+            sample: SampleFormat::I16,
+        };
+        let shared = Shared::default();
+        {
+            let mut ring = shared.ring.lock().unwrap();
+            ring.volume = volume;
+            ring.fader.set(volume, audible);
+            ring.segments.push_back(Segment {
+                track: 0,
+                format,
+                data: samples
+                    .iter()
+                    .flat_map(|sample| sample.to_ne_bytes())
+                    .collect(),
+                ended: true,
+                start: 0,
+                played: 0,
+                path: Vec::new(),
+            });
+        }
+        let mut out = vec![0u8; samples.len() * 2];
+        fill(&shared, format, &mut out, Duration::ZERO);
+        out.as_chunks::<2>()
+            .0
+            .iter()
+            .map(|bytes| i16::from_ne_bytes(*bytes))
+            .collect()
+    }
+
+    #[test]
+    fn the_device_is_handed_the_samples_scaled_by_the_volume() {
+        let track: Vec<i16> = (0..2_000)
+            .map(|at| if at % 2 == 0 { 20_000 } else { -20_000 })
+            .collect();
+        assert_eq!(played(&track, Volume::default(), false), track);
+
+        let half_range = Volume {
+            level: 0.5,
+            muted: false,
+        };
+        let quiet = played(&track, half_range, false);
+        let expected = 20_000.0 * f64::from(crate::gain_for(0.5));
+        assert!(
+            quiet
+                .iter()
+                .all(|&sample| (f64::from(sample.abs()) - expected).abs() <= 1.5)
+        );
+
+        let muted = Volume {
+            level: 1.0,
+            muted: true,
+        };
+        assert!(
+            played(&track, muted, false)
+                .iter()
+                .all(|sample| sample.abs() <= 1)
+        );
     }
 
     fn dac_format(rate: u32) -> Format {

@@ -23,6 +23,8 @@ mod dsp;
 #[cfg(not(target_family = "wasm"))]
 mod exclusive;
 #[cfg(not(target_family = "wasm"))]
+mod fader;
+#[cfg(not(target_family = "wasm"))]
 mod output;
 #[cfg(not(target_family = "wasm"))]
 mod outputs;
@@ -36,6 +38,7 @@ mod silent;
 mod switches;
 #[cfg(any(target_os = "macos", test))]
 mod transport;
+mod volume;
 
 #[cfg(not(target_family = "wasm"))]
 use std::collections::{BTreeSet, VecDeque};
@@ -48,7 +51,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 #[cfg(not(target_family = "wasm"))]
 use std::sync::mpsc::{Receiver, Sender, channel};
 #[cfg(not(target_family = "wasm"))]
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(not(target_family = "wasm"))]
 pub use cpal::SampleFormat;
@@ -64,6 +67,7 @@ pub use output::{SystemMixer, devices, system_output};
 pub use outputs::{NetworkProtocol, OutputDevice, OutputKind};
 #[cfg(not(target_family = "wasm"))]
 pub use pcm::{Pcm, open as open_pcm};
+pub use volume::{Volume, gain_for};
 
 #[cfg(not(target_family = "wasm"))]
 use decode::{Decoding, Stop};
@@ -417,6 +421,18 @@ impl Player {
         }
         self.shared.changed.notify_all();
         self.send(Command::Reopen);
+    }
+
+    /// Sets the volume the samples are scaled to on their way to the device:
+    /// within a few milliseconds while something plays, before the first
+    /// sound otherwise.
+    pub fn set_volume(&self, volume: Volume) {
+        let mut ring = self.shared.ring.lock().unwrap();
+        let audible = ring
+            .sounding_until
+            .is_some_and(|until| until > Instant::now());
+        ring.volume = volume;
+        ring.fader.set(volume, audible);
     }
 
     /// Takes the devices, by cpal id, that exclusive mode is on for. Where
