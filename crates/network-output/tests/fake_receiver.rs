@@ -541,3 +541,35 @@ fn dropping_the_session_tears_the_stream_down() {
         Some("TEARDOWN")
     );
 }
+
+/// What the receiver was last told its volume is, once it has been told
+/// `times` times.
+fn volume_set(receiver: &FakeReceiver, times: usize) -> String {
+    until("the volume", || {
+        receiver
+            .requests()
+            .iter()
+            .filter(|m| *m == "SET_PARAMETER")
+            .count()
+            >= times
+    });
+    receiver.request("SET_PARAMETER").body
+}
+
+#[test]
+fn the_receiver_starts_at_half_and_is_told_the_level_and_the_mute_asked_for() {
+    let receiver = FakeReceiver::start();
+    let mut output = receiver.device().connect(decoder(RATE as u64 * 30));
+    assert_eq!(volume_set(&receiver, 1), "volume: -15.000000\r\n");
+
+    output.set_volume(0.8);
+    assert_eq!(volume_set(&receiver, 2), "volume: -6.000000\r\n");
+    output.set_muted(true);
+    assert_eq!(volume_set(&receiver, 3), "volume: -144.000000\r\n");
+    output.set_muted(false);
+    assert_eq!(volume_set(&receiver, 4), "volume: -6.000000\r\n");
+    output.set_volume(0.0);
+    assert_eq!(volume_set(&receiver, 5), "volume: -144.000000\r\n");
+    output.set_volume(1.0);
+    assert_eq!(volume_set(&receiver, 6), "volume: 0.000000\r\n");
+}

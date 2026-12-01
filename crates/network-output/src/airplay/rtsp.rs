@@ -12,6 +12,16 @@ const USER_AGENT: &str = "Fonoteca";
 pub const LOUDEST: f32 = 0.0;
 pub const QUIETEST: f32 = -30.0;
 pub const MUTED: f32 = -144.0;
+
+/// The volume in dB for a slider `level` from 0 to 1: a straight line in dB
+/// from [`QUIETEST`] to [`LOUDEST`], which is how a receiver's own steps and
+/// the ear both run. Silence at 0 and when muted.
+pub fn decibels_for(level: f32, muted: bool) -> f32 {
+    if muted || level.is_nan() || level <= 0.0 {
+        return MUTED;
+    }
+    LOUDEST + QUIETEST * (1.0 - level.min(1.0))
+}
 /// The longest reply head or body taken in, as it comes from the network.
 const MAX_HEAD: usize = 16 * 1024;
 const MAX_BODY: usize = 64 * 1024;
@@ -324,6 +334,26 @@ mod tests {
         let flush = text(requests.flush(3, 9));
         assert!(flush.starts_with("FLUSH "));
         assert!(flush.contains("RTP-Info: seq=3;rtptime=9\r\n"));
+    }
+
+    #[test]
+    fn a_level_is_a_straight_line_in_decibels_with_silence_at_zero_and_when_muted() {
+        assert_eq!(decibels_for(1.0, false), 0.0);
+        assert_eq!(decibels_for(0.5, false), -15.0);
+        assert_eq!(decibels_for(0.0, false), MUTED);
+        assert_eq!(decibels_for(f32::NAN, false), MUTED);
+        assert_eq!(decibels_for(0.8, true), MUTED);
+        assert_eq!(decibels_for(1.5, false), 0.0, "above full is full");
+        assert!(
+            decibels_for(0.01, false) >= QUIETEST,
+            "the quietest step is audible"
+        );
+        let levels = (0..=100).map(|percent| decibels_for(percent as f32 / 100.0, false));
+        let levels: Vec<f32> = levels.collect();
+        assert!(
+            levels[1..].windows(2).all(|pair| pair[0] < pair[1]),
+            "louder as it goes up"
+        );
     }
 
     #[test]

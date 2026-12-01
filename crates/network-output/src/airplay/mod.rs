@@ -29,6 +29,8 @@ enum Command {
     Pause(bool),
     Seek(f64),
     Stop,
+    Volume(f32),
+    Muted(bool),
     /// Lets the receiver go.
     Leave,
 }
@@ -100,6 +102,14 @@ impl NetworkOutput for AirPlaySession {
 
     fn stop(&mut self) {
         self.send(Command::Stop);
+    }
+
+    fn set_volume(&mut self, level: f32) {
+        self.send(Command::Volume(level));
+    }
+
+    fn set_muted(&mut self, muted: bool) {
+        self.send(Command::Muted(muted));
     }
 
     fn status(&self) -> Result<OutputStatus, Unavailable> {

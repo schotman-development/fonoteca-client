@@ -13,7 +13,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use super::alac::{self, FRAMES_PER_PACKET, SAMPLES_PER_PACKET};
 use super::rtp::{self, Backlog, LATENCY_FRAMES, Ntp, SAMPLE_RATE, Stream};
-use super::rtsp::{Malformed, Ports, Reply, Requests};
+use super::rtsp::{Malformed, Ports, Reply, Requests, decibels_for};
 use super::{Command, Heard};
 use crate::device::Device;
 use crate::output::{OpenPcm, OutputState};
@@ -26,9 +26,9 @@ const TICK: Duration = Duration::from_millis(10);
 const SYNC_EVERY: Duration = Duration::from_secs(1);
 /// A receiver drops a connection that is quiet for too long.
 const KEEP_ALIVE_EVERY: Duration = Duration::from_secs(15);
-/// The volume a session starts at, in dB: a receiver keeps what the sender
-/// before it left, which may be the loudest.
-const START_VOLUME: f32 = -15.0;
+/// The level a session starts at until the player says one: a receiver keeps
+/// what the sender before it left, which may be the loudest. Half is -15 dB.
+const FIRST_LEVEL: f32 = 0.5;
 
 #[derive(Debug)]
 pub(super) enum Error {
@@ -131,6 +131,9 @@ pub(super) struct Link {
     loads: u64,
     mode: Mode,
     last_contact: Instant,
+    /// What the receiver was last told its volume is.
+    level: f32,
+    muted: bool,
 }
 
 impl Link {
@@ -161,7 +164,11 @@ impl Link {
         let ports = reply.ports()?;
         let record = requests.record(stream.sequence(), stream.timestamp());
         exchange(&mut rtsp, &record, "RECORD")?;
-        exchange(&mut rtsp, &requests.volume(START_VOLUME), "SET_PARAMETER")?;
+        exchange(
+            &mut rtsp,
+            &requests.volume(decibels_for(FIRST_LEVEL, false)),
+            "SET_PARAMETER",
+        )?;
         Ok(Link {
             rtsp,
             requests,
@@ -177,6 +184,8 @@ impl Link {
             loads: 0,
             mode: Mode::Waiting,
             last_contact: Instant::now(),
+            level: FIRST_LEVEL,
+            muted: false,
         })
     }
 
@@ -244,8 +253,23 @@ impl Link {
                 self.track = None;
                 self.mode = Mode::Paused { at: 0.0 };
             }
+            Command::Volume(level) => {
+                self.level = level;
+                self.send_volume()?;
+            }
+            Command::Muted(muted) => {
+                self.muted = muted;
+                self.send_volume()?;
+            }
             Command::Leave => unreachable!("Leave ends the loop before it is handled"),
         }
+        Ok(())
+    }
+
+    fn send_volume(&mut self) -> Result<(), Error> {
+        let request = self.requests.volume(decibels_for(self.level, self.muted));
+        exchange(&mut self.rtsp, &request, "SET_PARAMETER")?;
+        self.last_contact = Instant::now();
         Ok(())
     }
 
