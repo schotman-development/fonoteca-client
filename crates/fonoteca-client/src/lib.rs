@@ -61,6 +61,8 @@ mod sound_presets;
 mod store;
 #[cfg(not(target_family = "wasm"))]
 mod transcode;
+#[cfg(not(target_family = "wasm"))]
+mod volume;
 mod waveform;
 mod zone;
 

@@ -33,7 +33,7 @@ use crate::{
     queue_drag, waveform,
 };
 #[cfg(not(target_family = "wasm"))]
-use crate::{Icons, MenuEntry, network_outputs, quality, scrobble, sound, transcode};
+use crate::{Icons, MenuEntry, network_outputs, quality, scrobble, sound, transcode, volume};
 
 /// The settings' volume leveling entries, in their order.
 const LEVELING: [Leveling; 3] = [Leveling::Off, Leveling::Track, Leveling::Album];
@@ -109,6 +109,11 @@ pub struct Playing {
     /// menu and in the settings is for.
     #[cfg(not(target_family = "wasm"))]
     chosen_device: Option<usize>,
+    /// The volume of the output chosen, and the key it is kept under.
+    #[cfg(not(target_family = "wasm"))]
+    volume: playback::Volume,
+    #[cfg(not(target_family = "wasm"))]
+    volume_key: Option<String>,
     /// The device the player last said it plays on, by cpal id.
     #[cfg(not(target_family = "wasm"))]
     output: Option<String>,
@@ -391,6 +396,16 @@ pub fn wire(ui: &AppWindow, browser: &browse::Shared) -> Shared {
     ui.on_choose_output({
         let (weak, browser, playing) = (ui.as_weak(), browser.clone(), playing.clone());
         move |index| choose_output(&weak.unwrap(), &browser, &playing, index as usize)
+    });
+    #[cfg(not(target_family = "wasm"))]
+    ui.on_set_volume({
+        let (weak, playing) = (ui.as_weak(), playing.clone());
+        move |percent| change_volume(&weak.unwrap(), &playing, |_| volume::moved_to(percent))
+    });
+    #[cfg(not(target_family = "wasm"))]
+    ui.on_toggle_mute({
+        let (weak, playing) = (ui.as_weak(), playing.clone());
+        move || change_volume(&weak.unwrap(), &playing, volume::mute_toggled)
     });
     #[cfg(not(target_family = "wasm"))]
     ui.on_choose_exclusive({
@@ -947,6 +962,8 @@ fn show_devices(
     show_exclusive(ui, &p);
     if let Some(chosen) = chosen.filter(|_| playing_to_at.is_none()) {
         follow_device(ui, &p, chosen);
+        follow_volume(ui, &mut p, chosen);
+        apply_volume(&p);
     }
 }
 
@@ -1040,8 +1057,12 @@ fn choose_output(ui: &AppWindow, browser: &browse::Shared, playing: &Shared, ind
         follow_device(ui, &p, index);
     }
     let changes_player = (was_remote || p.network_target.is_some()) && p.station.is_none();
+    // The device's own volume first, so that the first sound on it is at
+    // its level. A new player is given it once it exists, in `begin`.
+    follow_volume(ui, &mut p, index);
     let Some(player) = &p.player else { return };
     if !changes_player {
+        player.set_volume(p.volume);
         return player.set_device(device);
     }
     let heard = player.status();
@@ -1050,6 +1071,50 @@ fn choose_output(ui: &AppWindow, browser: &browse::Shared, playing: &Shared, ind
     drop(p);
     let at = (heard.index.unwrap_or(0), heard.position);
     begin(ui, browser, playing, queue, at, heard.paused || heard.ended);
+}
+
+/// Shows the volume the `chosen` output was left at, and has it be the one
+/// the controls change.
+#[cfg(not(target_family = "wasm"))]
+fn follow_volume(ui: &AppWindow, playing: &mut Playing, chosen: usize) {
+    let Some(key) = playing.device_keys.get(chosen).cloned() else {
+        return;
+    };
+    playing.volume = volume::of_output(&prefs::load(), &key);
+    playing.volume_key = Some(key);
+    show_volume(ui, playing.volume);
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn show_volume(ui: &AppWindow, volume: playback::Volume) {
+    ui.set_volume_percent(i32::from(volume.percent()));
+    ui.set_volume_muted(volume.muted);
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn apply_volume(playing: &Playing) {
+    if let Some(player) = &playing.player {
+        player.set_volume(playing.volume);
+    }
+}
+
+/// Changes the volume of the output chosen as `change` says, shows it, keeps
+/// it for that output and has the player use it.
+#[cfg(not(target_family = "wasm"))]
+fn change_volume(
+    ui: &AppWindow,
+    playing: &Shared,
+    change: impl FnOnce(playback::Volume) -> playback::Volume,
+) {
+    let mut p = playing.borrow_mut();
+    p.volume = change(p.volume);
+    show_volume(ui, p.volume);
+    if let Some(key) = &p.volume_key {
+        let mut saved = prefs::load();
+        volume::keep(&mut saved, key, p.volume);
+        prefs::save(&saved);
+    }
+    apply_volume(&p);
 }
 
 /// Has the sound processing follow the `chosen` device as it becomes the
@@ -1338,6 +1403,8 @@ fn begin(
     // be open once.
     playing.borrow_mut().player = None;
     let player = song_output(ui, browser, playing, client);
+    #[cfg(not(target_family = "wasm"))]
+    player.set_volume(playing.borrow().volume);
     player.set_leveling(LEVELING[ui.get_leveling().clamp(0, 2) as usize]);
     player.set_repeat(REPEAT[ui.get_repeat().clamp(0, 2) as usize]);
     player.play(tracks(&queue), start, seconds);

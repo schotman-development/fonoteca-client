@@ -1704,6 +1704,10 @@ export component AppWindow inherits Window {
     in property <string> output-name;
     in property <string> output-icon: Icons.speaker;
     in property <string> output-kind;
+    // The volume of the output in use, in whole percent, and whether it is
+    // muted.
+    in property <int> volume-percent: 100;
+    in property <bool> volume-muted;
     in-out property <int> leveling;
     // The Appearance page's entries: the color scheme (the system's, light
     // or dark), the accent color (the system's, then the colors of
@@ -2029,6 +2033,9 @@ export component AppWindow inherits Window {
     // A sound device or volume leveling chosen in the settings, by its
     // index in the list.
     callback choose-output(index: int);
+    // The volume slider moved to a percent, or the mute button was pressed.
+    callback set-volume(percent: int);
+    callback toggle-mute();
     // Looks for the sound devices there are now, such as one just plugged in.
     callback list-devices();
     // The sound processing changed in the settings. Pasting AutoEQ's

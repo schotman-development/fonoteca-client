@@ -56,6 +56,10 @@ pub struct Prefs {
     /// The sound devices, by cpal id, that exclusive mode is on for. Only a
     /// Mac offers it; no device is in it until it is turned on.
     pub exclusive_devices: BTreeSet<String>,
+    /// The volume each output was left at, by the output's key: a sound
+    /// device's or a device on the network's. One not here has not been
+    /// turned up or down yet.
+    pub volumes: BTreeMap<String, SavedVolume>,
     /// Volume leveling's entry in the settings: off, by track or by album.
     pub leveling: i32,
     /// The format and bitrate to stream in, on wifi and on mobile data.
@@ -127,6 +131,14 @@ pub struct FocusPage {
 pub struct SavedFilter {
     pub name: String,
     pub filters: Focus,
+}
+
+/// An output's volume in whole percent, and whether it is muted, which keeps
+/// the level it had.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedVolume {
+    pub percent: u8,
+    pub muted: bool,
 }
 
 /// A streaming format's entry in the settings, and its bitrate's; the first
