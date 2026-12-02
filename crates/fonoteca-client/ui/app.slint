@@ -3381,6 +3381,7 @@ export component AppWindow inherits Window {
                     if root.page == Page.album && root.booklets.length > 0: CoverShelf {
                         title: "Booklets";
                         tiles: root.booklets;
+                        whole: true;
                         open(link) => { root.open-booklet(link); }
                     }
                     // A person who is not an artist has no link, and their

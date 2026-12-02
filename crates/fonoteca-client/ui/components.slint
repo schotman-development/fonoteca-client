@@ -571,6 +571,9 @@ export component Artwork inherits Rectangle {
     in property <bool> highlighted;
     // Shows all of the picture, as a logo needs, rather than filling the square.
     in property <bool> logo;
+    // Shows all of it too, without a logo's plate and room: a booklet's page,
+    // wide as a spread or a scanned strip.
+    in property <bool> whole;
     // Whether a logo sits on a dark plate rather than a light one: white ink
     // on dark, dark ink on light, and a logo with a background of its own on
     // the plate of that background, so either reads in light and dark mode.
@@ -602,7 +605,7 @@ export component Artwork inherits Rectangle {
         width: parent.width - 2 * root.inset;
         height: parent.height - 2 * root.inset;
         source: root.source;
-        image-fit: root.logo ? contain : cover;
+        image-fit: root.logo || root.whole ? contain : cover;
     }
     Rectangle {
         background: root.highlighted ? #00000026 : transparent;
@@ -1153,6 +1156,7 @@ export component CoverTile inherits Pressable {
     in property <bool> round;
     in property <bool> folder;
     in property <bool> smart;
+    in property <bool> whole;
     in property <bool> logo;
     in property <bool> dark-plate;
     // A catalogue station already saved: it shows a check and its menu is
@@ -1195,6 +1199,7 @@ export component CoverTile inherits Pressable {
             round: root.round;
             folder: root.folder;
             smart: root.smart;
+            whole: root.whole;
             logo: root.logo;
             dark-plate: root.dark-plate;
             source: root.cover;
@@ -2547,6 +2552,8 @@ export component CoverShelf {
     in property <[AlbumTile]> tiles;
     in property <length> min-size: 200px;
     in property <bool> round;
+    // Each tile shows all of its picture rather than filling the square.
+    in property <bool> whole;
     // Wide tiles, two to one, each a banner with its title over it.
     in property <bool> wide;
     in property <bool> selecting;
@@ -2809,6 +2816,7 @@ export component CoverShelf {
                             height: root.tile-height;
                             size: root.size;
                             round: root.round;
+                            whole: root.whole;
                             enabled: tile.link != "";
                             logo: tile.logo;
                             dark-plate: tile.dark-plate;
