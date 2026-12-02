@@ -565,6 +565,22 @@ fn what_the_server_would_refuse_is_refused() {
 }
 
 #[test]
+fn in_the_last_reaches_ten_years_back_in_any_unit() {
+    for (unit, most) in [
+        (Unit::Days, 3650),
+        (Unit::Weeks, 521),
+        (Unit::Months, 121),
+        (Unit::Years, 10),
+    ] {
+        for operator in [Operator::InTheLast, Operator::NotInTheLast] {
+            let rule = |amount| within(Field::Added, operator, amount, unit);
+            assert!(rule(1).check().is_ok() && rule(most).check().is_ok());
+            assert!(rule(most + 1).check().is_err(), "{} {unit:?}", most + 1);
+        }
+    }
+}
+
+#[test]
 fn civil_dates_come_back_from_day_numbers() {
     for date in [
         "1970-01-01",

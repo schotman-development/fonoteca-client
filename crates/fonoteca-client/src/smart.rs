@@ -19,7 +19,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::browse::matching::fold_words as fold;
 pub use crate::rules::{Entry, Group, Matching, Now, Operator, TagNames, Value};
-use crate::rules::{FieldValue, MOST_DEPTH, day_number, moment_number, passes};
+use crate::rules::{FieldValue, MOST_DEPTH, Unit, day_number, moment_number, passes};
 
 /// What the server keeps when no limit is sent.
 pub const DEFAULT_LIMIT: u32 = 500;
@@ -27,6 +27,8 @@ pub const DEFAULT_LIMIT: u32 = 500;
 pub const MOST_LIMIT: u32 = 5000;
 /// The most rules in all that the second version of the wire format takes.
 pub const MOST_RULES: usize = 50;
+/// The furthest back "in the last" reaches on the server: ten years, in days.
+const MOST_DAYS: u32 = 3650;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -172,7 +174,7 @@ impl Rule {
             (Operator::GreaterThan | Operator::LessThan, _, Some(Value::Number(_))) => true,
             (Operator::Between, _, Some(Value::Range([from, to]))) => from <= to,
             (Operator::InTheLast | Operator::NotInTheLast, _, Some(Value::Within(span))) => {
-                span.amount > 0
+                (1..=most_of(span.unit)).contains(&span.amount)
             }
             (Operator::Before | Operator::After, _, Some(Value::Text(date))) => {
                 date.len() == 10 && day_number(date).is_some()
@@ -186,6 +188,16 @@ impl Rule {
                 words::field_label(self.field)
             )),
         }
+    }
+}
+
+/// The most of a unit "in the last" takes, divided down as the server does.
+fn most_of(unit: Unit) -> u32 {
+    match unit {
+        Unit::Days => MOST_DAYS,
+        Unit::Weeks => MOST_DAYS / 7,
+        Unit::Months => MOST_DAYS / 30,
+        Unit::Years => MOST_DAYS / 365,
     }
 }
 
