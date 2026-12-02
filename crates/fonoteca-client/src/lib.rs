@@ -1250,6 +1250,16 @@ mod tests {
             .count()
     }
 
+    /// How often a page of the booklet `id` was asked for.
+    fn times_asked_for_page(id: &str) -> usize {
+        let id = format!("id={id}&");
+        let asked = ASKED.lock().unwrap();
+        asked
+            .iter()
+            .filter(|request| request.contains("getBookletPage") && request.contains(&id))
+            .count()
+    }
+
     /// Whether the server was asked for `method` after the last `write`.
     fn asked_after(write: &str, method: &str) -> bool {
         let (write, method) = (format!("{write} "), format!("{method} "));
@@ -1971,9 +1981,9 @@ mod tests {
                 )
             }
         } else if request.contains("/rest/getAlbumBooklets") {
-            // Night Harbour comes with a three-page libretto and a picture.
+            // Night Harbour comes with a three-page libretto and two scans.
             ok(if id == Some("a1") {
-                r#""albumBooklets":{"albumId":"a1","item":[{"id":"bk-1","name":"Libretto","kind":"libretto","contentType":"application/pdf","size":1000,"pages":3},{"id":"bk-2","name":"Back cover","kind":"artwork","contentType":"image/jpeg","size":500}]}"#
+                r#""albumBooklets":{"albumId":"a1","item":[{"id":"bk-1","name":"Libretto","kind":"libretto","contentType":"application/pdf","size":1000,"pages":3},{"id":"bk-2","name":"Back cover","kind":"artwork","contentType":"image/jpeg","size":500},{"id":"bk-3","name":"Inlay","kind":"artwork","contentType":"image/png","size":500}]}"#
             } else {
                 r#""albumBooklets":{"albumId":"x"}"#
             })
@@ -4883,8 +4893,9 @@ mod tests {
             wait_for("the booklets", || ui.get_booklets().row_count() == 2).await;
             let libretto = ui.get_booklets().row_data(0).unwrap();
             assert_eq!(libretto.names.row_data(0).unwrap().label, "Libretto · 3 pages");
-            let picture = ui.get_booklets().row_data(1).unwrap();
-            assert_eq!(picture.names.row_data(0).unwrap().label, "Artwork");
+            let scans = ui.get_booklets().row_data(1).unwrap();
+            assert_eq!(scans.title, "Scans");
+            assert_eq!(scans.names.row_data(0).unwrap().label, "2 pages");
             wait_for("the first pages", || {
                 ui.get_booklets().iter().all(|tile| tile.cover.size().width > 0)
             })
@@ -4938,8 +4949,13 @@ mod tests {
             assert_eq!(ui.get_booklet_position(), "2 of 3", "opened again where it was left");
             press(&ui, slint::platform::Key::Escape);
             ui.invoke_open_booklet("booklet:1".into());
-            wait_for("the picture", || ui.get_booklet_page().size().width > 0).await;
-            assert_eq!(ui.get_booklet_position(), "", "a picture has no page counter");
+            wait_for("the first scan", || ui.get_booklet_page().size().width > 0).await;
+            assert_eq!(ui.get_booklet_position(), "1 of 2");
+            press(&ui, slint::platform::Key::RightArrow);
+            wait_for("the second scan", || !ui.get_booklet_loading()).await;
+            assert_eq!(ui.get_booklet_position(), "2 of 2");
+            assert_eq!(ui.get_booklet_notice(), "");
+            assert!(times_asked_for_page("bk-3") > 0);
             press(&ui, slint::platform::Key::Escape);
             let at =usize::try_from(ui.get_section()).unwrap();
             assert_eq!(ui.get_sections().row_data(at).unwrap(), "Albums", "an album is among the albums");

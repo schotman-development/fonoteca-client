@@ -3,9 +3,12 @@
 
 use std::collections::{HashMap, VecDeque};
 
-use opensubsonic::{Booklet, BookletKind, Error, FONOTECA_BOOKLETS};
+use opensubsonic::{Booklet, Error, FONOTECA_BOOKLETS};
 
+use self::entry::Entry;
 use super::*;
+
+mod entry;
 
 /// How many full-size pages are kept decoded, the one on screen and its
 /// neighbours: a page at window size comes to several megabytes.
@@ -28,13 +31,14 @@ const COULD_NOT_LOAD: &str = "This page could not be loaded.";
 /// The album on screen's booklets, and the one being read.
 #[derive(Default)]
 pub(super) struct Booklets {
-    items: Vec<Booklet>,
+    entries: Vec<Rc<Entry>>,
     tiles: Rc<VecModel<AlbumTile>>,
     /// First pages for the tiles, by booklet and size.
     thumbnails: HashMap<(String, u32), Image>,
     pages: PageCache,
     viewing: Option<Viewing>,
-    /// The page each booklet was left on, kept for the session.
+    /// The page each entry was left on, by its first booklet, kept for the
+    /// session.
     left_on: HashMap<String, u32>,
     /// Counts the pages asked for, so that the answer to one that is no
     /// longer the page on screen is dropped.
@@ -42,7 +46,7 @@ pub(super) struct Booklets {
 }
 
 struct Viewing {
-    item: usize,
+    entry: Rc<Entry>,
     page: u32,
     /// The last page, once the server has said where a document it could
     /// not count ends.
@@ -50,8 +54,8 @@ struct Viewing {
 }
 
 impl Viewing {
-    fn count(&self, item: &Booklet) -> Option<u32> {
-        page_count(item).or(self.last)
+    fn count(&self) -> Option<u32> {
+        self.entry.page_count().or(self.last)
     }
 }
 
@@ -73,38 +77,6 @@ impl PageCache {
         while self.0.len() > PAGES_KEPT {
             self.0.pop_front();
         }
-    }
-}
-
-fn kind_label(kind: BookletKind) -> &'static str {
-    match kind {
-        BookletKind::Booklet => "Booklet",
-        BookletKind::Libretto => "Libretto",
-        BookletKind::Artwork => "Artwork",
-        BookletKind::Other => "File",
-    }
-}
-
-/// What a tile says under the title: the kind, and the pages of a document.
-fn caption(item: &Booklet) -> String {
-    let kind = kind_label(item.kind);
-    match item.pages {
-        Some(1) => format!("{kind} · 1 page"),
-        Some(pages) => format!("{kind} · {pages} pages"),
-        None => kind.to_owned(),
-    }
-}
-
-/// How many pages there are to turn: a picture is one. A document the
-/// server could not count has no count, and is turned until the server says
-/// there is no such page.
-fn page_count(item: &Booklet) -> Option<u32> {
-    match item.pages {
-        Some(pages) => Some(pages.max(1)),
-        None if item.kind == BookletKind::Artwork || item.content_type.starts_with("image/") => {
-            Some(1)
-        }
-        None => None,
     }
 }
 
@@ -189,13 +161,14 @@ pub(super) fn clear(ui: &AppWindow, browser: &Shared) {
 }
 
 fn shelve(ui: &AppWindow, browser: &Shared, items: Vec<Booklet>) {
-    let tiles: Vec<AlbumTile> = items
+    let entries: Vec<Rc<Entry>> = entry::shelf(items).into_iter().map(Rc::new).collect();
+    let tiles: Vec<AlbumTile> = entries
         .iter()
         .enumerate()
-        .map(|(index, item)| AlbumTile {
-            title: item.name.as_str().into(),
+        .map(|(index, entry)| AlbumTile {
+            title: entry.title().into(),
             names: names(vec![Name {
-                label: caption(item).into(),
+                label: entry.caption().into(),
                 link: "".into(),
             }]),
             link: link(index).into(),
@@ -203,15 +176,15 @@ fn shelve(ui: &AppWindow, browser: &Shared, items: Vec<Booklet>) {
         })
         .collect();
     let pixels = tile_pixels(ui);
-    let wanted: Vec<(usize, String)> = items
+    let wanted: Vec<(usize, String)> = entries
         .iter()
         .enumerate()
-        .map(|(index, item)| (index, item.id.clone()))
+        .map(|(index, entry)| (index, entry.source(1).0.to_owned()))
         .collect();
     let model = Rc::new(VecModel::from(tiles));
     {
         let mut b = browser.borrow_mut();
-        b.booklets.items = items;
+        b.booklets.entries = entries;
         b.booklets.tiles = model.clone();
     }
     ui.set_booklets(ModelRc::from(model));
@@ -278,15 +251,14 @@ async fn page_image(browser: &Shared, id: &str, page: u32, pixels: u32) -> Resul
 
 fn open(ui: &AppWindow, browser: &Shared, link: &str) {
     let mut b = browser.borrow_mut();
-    let Some(item) = index_of(link).filter(|&item| item < b.booklets.items.len()) else {
+    let Some(entry) = index_of(link).and_then(|at| b.booklets.entries.get(at).cloned()) else {
         return;
     };
-    let booklet = &b.booklets.items[item];
-    let page = (b.booklets.left_on.get(&booklet.id))
-        .map_or(1, |&page| turned(page, page_count(booklet), 0));
-    ui.set_booklet_title(booklet.name.as_str().into());
+    let page = (b.booklets.left_on.get(entry.source(1).0))
+        .map_or(1, |&page| turned(page, entry.page_count(), 0));
+    ui.set_booklet_title(entry.title().into());
     b.booklets.viewing = Some(Viewing {
-        item,
+        entry,
         page,
         last: None,
     });
@@ -299,12 +271,10 @@ fn open(ui: &AppWindow, browser: &Shared, link: &str) {
 fn turn(ui: &AppWindow, browser: &Shared, by: i32) {
     {
         let mut b = browser.borrow_mut();
-        let booklets = &mut b.booklets;
-        let Some(viewing) = &mut booklets.viewing else {
+        let Some(viewing) = &mut b.booklets.viewing else {
             return;
         };
-        let count = viewing.count(&booklets.items[viewing.item]);
-        let page = turned(viewing.page, count, by);
+        let page = turned(viewing.page, viewing.count(), by);
         if page == viewing.page {
             return;
         }
@@ -316,7 +286,7 @@ fn turn(ui: &AppWindow, browser: &Shared, by: i32) {
 fn close(ui: &AppWindow, browser: &Shared) {
     let mut b = browser.borrow_mut();
     if let Some(viewing) = b.booklets.viewing.take() {
-        let id = b.booklets.items[viewing.item].id.clone();
+        let id = viewing.entry.source(1).0.to_owned();
         b.booklets.left_on.insert(id, viewing.page);
     }
     b.booklets.asked += 1;
@@ -327,16 +297,17 @@ fn close(ui: &AppWindow, browser: &Shared) {
 /// Shows the page the viewer is on: its counter at once, its picture when
 /// it comes.
 fn show_page(ui: &AppWindow, browser: &Shared) {
-    let (id, page, count, ticket) = {
+    let (id, drawn, page, count, ticket) = {
         let mut b = browser.borrow_mut();
         let booklets = &mut b.booklets;
         let Some(viewing) = &booklets.viewing else {
             return;
         };
-        let item = &booklets.items[viewing.item];
-        let (id, page, count) = (item.id.clone(), viewing.page, viewing.count(item));
+        let (page, count) = (viewing.page, viewing.count());
+        let (id, drawn) = viewing.entry.source(page);
+        let id = id.to_owned();
         booklets.asked += 1;
-        (id, page, count, booklets.asked)
+        (id, drawn, page, count, booklets.asked)
     };
     ui.set_booklet_position(position(page, count).into());
     ui.set_booklet_can_go_back(page > 1);
@@ -346,7 +317,7 @@ fn show_page(ui: &AppWindow, browser: &Shared) {
     let (weak, browser) = (ui.as_weak(), browser.clone());
     let pixels = window_pixels(ui);
     slint::spawn_local(async move {
-        let result = page_image(&browser, &id, page, pixels).await;
+        let result = page_image(&browser, &id, drawn, pixels).await;
         let Some(ui) = weak.upgrade() else { return };
         if browser.borrow().booklets.asked != ticket {
             return;
@@ -373,11 +344,10 @@ fn show_page(ui: &AppWindow, browser: &Shared) {
 fn ended_uncounted(browser: &Shared, page: u32, result: &Result<Image, Error>) -> bool {
     let no_such_page = matches!(result, Err(Error::Api(api)) if api.code == NO_SUCH_PAGE_CODE);
     let mut b = browser.borrow_mut();
-    let booklets = &mut b.booklets;
-    let Some(viewing) = &mut booklets.viewing else {
+    let Some(viewing) = &mut b.booklets.viewing else {
         return false;
     };
-    let uncounted = viewing.count(&booklets.items[viewing.item]).is_none();
+    let uncounted = viewing.count().is_none();
     if !(no_such_page && uncounted && page > 1) {
         return false;
     }
@@ -410,22 +380,6 @@ mod tests {
     use super::*;
     use serde_json::json;
 
-    fn booklet(kind: &str, pages: Option<u32>) -> Booklet {
-        serde_json::from_value(json!({
-            "id": "bk-1", "name": "N", "kind": kind, "contentType": "application/pdf",
-            "size": 1, "pages": pages,
-        }))
-        .unwrap()
-    }
-
-    #[test]
-    fn a_tile_names_the_kind_and_counts_the_pages_of_a_document() {
-        assert_eq!(caption(&booklet("booklet", Some(32))), "Booklet · 32 pages");
-        assert_eq!(caption(&booklet("libretto", Some(1))), "Libretto · 1 page");
-        assert_eq!(caption(&booklet("artwork", None)), "Artwork");
-        assert_eq!(caption(&booklet("sheet", None)), "File");
-    }
-
     #[test]
     fn pages_stop_at_the_first_and_the_last() {
         assert_eq!(turned(1, Some(32), -1), 1);
@@ -440,14 +394,6 @@ mod tests {
         );
         assert_eq!(turned(40, None, 1), 41, "no count, no end");
         assert_eq!(turned(1, None, -1), 1);
-    }
-
-    #[test]
-    fn a_picture_has_one_page_and_a_document_without_a_count_too() {
-        assert_eq!(page_count(&booklet("artwork", None)), Some(1));
-        assert_eq!(page_count(&booklet("booklet", Some(0))), Some(1));
-        assert_eq!(page_count(&booklet("booklet", Some(12))), Some(12));
-        assert_eq!(page_count(&booklet("booklet", None)), None);
     }
 
     #[test]
