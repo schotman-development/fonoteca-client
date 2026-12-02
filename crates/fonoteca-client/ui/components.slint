@@ -4402,6 +4402,7 @@ export component LineEdit inherits Rectangle {
 // a rule that has none, as "never". On a phone the value goes on a line of
 // its own.
 export struct SmartRuleRow {
+    fields: [string],
     field: int,
     operator: int,
     operators: [string],
@@ -4430,7 +4431,6 @@ component SmartRuleValue inherits Rectangle {
 }
 
 export component SmartRuleLine inherits VerticalLayout {
-    in property <[string]> fields;
     in property <SmartRuleRow> rule;
     callback field-picked(index: int);
     callback operator-picked(index: int);
@@ -4444,7 +4444,7 @@ export component SmartRuleLine inherits VerticalLayout {
         Choice {
             horizontal-stretch: 1;
             label: "Field";
-            model: root.fields;
+            model: root.rule.fields;
             current-index: root.rule.field;
             selected => { root.field-picked(self.current-index); }
         }

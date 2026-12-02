@@ -43,9 +43,17 @@ impl Row {
         !self.text.trim().is_empty() && self.rule().is_none()
     }
 
+    /// The fields the row's picker lists: those offered, and after them the
+    /// row's own where it isn't one.
+    pub fn fields(&self) -> Vec<Field> {
+        (Field::ALL.into_iter())
+            .filter(|field| field.is_offered())
+            .chain((!self.field.is_offered()).then_some(self.field))
+            .collect()
+    }
+
     pub fn field_index(&self) -> usize {
-        Field::ALL
-            .iter()
+        (self.fields().iter())
             .position(|&field| field == self.field)
             .unwrap_or(0)
     }
@@ -136,7 +144,10 @@ impl Draft {
     /// Has the row compare another field, with that field's first operator;
     /// what was typed stays where the kind of value is the same.
     pub fn set_field(&mut self, at: usize, field: usize) {
-        let (Some(row), Some(&field)) = (self.rows.get_mut(at), Field::ALL.get(field)) else {
+        let Some(row) = self.rows.get_mut(at) else {
+            return;
+        };
+        let Some(&field) = row.fields().get(field) else {
             return;
         };
         let new = Row::new(field);

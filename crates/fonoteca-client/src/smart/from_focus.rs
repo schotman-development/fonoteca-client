@@ -54,6 +54,7 @@ fn entry_of(
         return decades(condition, &title);
     }
     let field = Field::from_key(&condition.field)
+        .filter(|field| field.is_offered())
         .ok_or_else(|| format!("{title} has no smart playlist rule."))?;
     let rule = |operator, value| Rule {
         field,

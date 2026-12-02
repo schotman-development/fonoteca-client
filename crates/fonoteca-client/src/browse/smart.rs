@@ -98,9 +98,6 @@ fn show_draft(ui: &AppWindow, browser: &Shared) {
         ui.set_smart_sort(draft.sort as i32);
         ui.set_smart_limit(draft.limit.as_str().into());
         ui.set_smart_rows(ModelRc::from(b.smart.rows.clone()));
-        let fields =
-            crate::smart::Field::ALL.map(|field| SharedString::from(words::field_label(field)));
-        ui.set_smart_fields(ModelRc::new(VecModel::from(fields.to_vec())));
         let sorts = words::SORTS.map(|(name, _)| SharedString::from(name));
         ui.set_smart_sorts(ModelRc::new(VecModel::from(sorts.to_vec())));
     }
@@ -151,7 +148,10 @@ fn row_of(row: &Row) -> SmartRuleRow {
         .operators()
         .iter()
         .map(|&operator| SharedString::from(words::operator_label(operator)));
+    let fields =
+        (row.fields().into_iter()).map(|field| SharedString::from(words::field_label(field)));
     SmartRuleRow {
+        fields: ModelRc::new(VecModel::from(fields.collect::<Vec<_>>())),
         field: row.field_index() as i32,
         operator: row.operator_index() as i32,
         operators: ModelRc::new(VecModel::from(operators.collect::<Vec<_>>())),

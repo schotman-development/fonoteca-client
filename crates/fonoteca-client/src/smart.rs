@@ -90,6 +90,12 @@ impl Field {
         Field::Favourite,
     ];
 
+    /// Whether the field is one to make a rule on. Fonoteca holds no moods
+    /// and refuses a rule on one; rules that have it still read.
+    pub fn is_offered(self) -> bool {
+        self != Field::Mood
+    }
+
     pub fn kind(self) -> Kind {
         match self {
             Field::Title

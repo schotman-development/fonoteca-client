@@ -1793,7 +1793,6 @@ export component AppWindow inherits Window {
     in property <bool> smart-editing;
     in property <string> smart-name;
     in property <bool> smart-match-all;
-    in property <[string]> smart-fields;
     in property <[SmartRuleRow]> smart-rows;
     in property <[string]> smart-sorts;
     in property <int> smart-sort;
@@ -3972,7 +3971,6 @@ export component AppWindow inherits Window {
                             Rectangle { horizontal-stretch: 1; }
                         }
                         for row[i] in root.smart-rows: SmartRuleLine {
-                            fields: root.smart-fields;
                             rule: row;
                             field-picked(field) => { root.smart-field-picked(i, field); }
                             operator-picked(operator) => { root.smart-operator-picked(i, operator); }

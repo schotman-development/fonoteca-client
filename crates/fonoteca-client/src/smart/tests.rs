@@ -697,6 +697,36 @@ fn a_typed_value_reads_by_its_field_and_operator() {
     }
 }
 
+/// The field's place in the picker of a row that is on an offered one.
+fn offered(field: Field) -> usize {
+    let fields = Draft::default().rows[0].fields();
+    fields.iter().position(|&f| f == field).unwrap()
+}
+
+#[test]
+fn mood_is_not_offered_and_a_rule_that_has_it_still_reads() {
+    let picker = Draft::default().rows[0].fields();
+    assert_eq!(picker.len(), Field::ALL.len() - 1);
+    assert!(!picker.contains(&Field::Mood));
+
+    let json = r#"{"match":"all","rules":[{"field":"mood","operator":"is","value":"Calm"}]}"#;
+    let rules = SmartRules::from_json(json).unwrap();
+    assert_eq!(summary(&rules), "Mood is Calm");
+    let mut draft = Draft::editing("p1", "Calm", &rules);
+    assert_eq!(draft.rules().unwrap().root, rules.root);
+    let row = &draft.rows[0];
+    assert_eq!(row.fields()[row.field_index()], Field::Mood);
+    // Once changed to another field, mood is gone from the row's picker too.
+    draft.set_field(0, offered(Field::Album));
+    assert_eq!(draft.rows[0].fields(), picker);
+
+    let focus = focus_of(
+        true,
+        vec![condition("mood", Operator::AnyOf, listed(&["Calm"]))],
+    );
+    assert!(from_focus(&focus, &title_of).is_err());
+}
+
 #[test]
 fn a_draft_is_read_when_every_row_is() {
     let mut draft = Draft::default();
@@ -714,10 +744,7 @@ fn a_draft_is_read_when_every_row_is() {
         )
     );
     draft.add_row();
-    draft.set_field(
-        1,
-        Field::ALL.iter().position(|&f| f == Field::Year).unwrap(),
-    );
+    draft.set_field(1, offered(Field::Year));
     assert!(draft.rules().is_err(), "the new row has no value yet");
     assert_eq!(draft.readable_rules().unwrap().root.rules.len(), 1);
     draft.set_operator(1, 4);
@@ -737,15 +764,14 @@ fn a_draft_is_read_when_every_row_is() {
 fn changing_a_rows_field_keeps_what_was_typed_for_the_same_kind() {
     let mut draft = Draft::default();
     draft.set_text(0, "Blues");
-    let index = |field| Field::ALL.iter().position(|&f| f == field).unwrap();
-    draft.set_field(0, index(Field::Artist));
+    draft.set_field(0, offered(Field::Artist));
     assert_eq!(draft.rows[0].text, "Blues");
-    draft.set_field(0, index(Field::Favourite));
+    draft.set_field(0, offered(Field::Favourite));
     assert_eq!(
         (draft.rows[0].operator, draft.rows[0].text.as_str()),
         (Operator::Is, "yes")
     );
-    draft.set_field(0, index(Field::LastPlayed));
+    draft.set_field(0, offered(Field::LastPlayed));
     assert_eq!(
         (draft.rows[0].operator, draft.rows[0].text.as_str()),
         (Operator::InTheLast, "")
@@ -826,7 +852,7 @@ fn alternatives_and_exclusions_become_groups_the_second_version_takes() {
         true,
         vec![
             condition("genre", Operator::AnyOf, listed(&["Blues", "Soul"])),
-            condition("mood", Operator::NoneOf, listed(&["Sad", "Dark"])),
+            condition("composer", Operator::NoneOf, listed(&["Bach", "Berg"])),
         ],
     );
     let rules = from_focus(&focus, &title_of).unwrap();
@@ -989,10 +1015,7 @@ fn a_new_draft_complains_only_of_what_was_typed() {
     let mut draft = Draft::default();
     assert_eq!(draft.problem(), "");
     assert!(draft.rules().is_err());
-    draft.set_field(
-        0,
-        Field::ALL.iter().position(|&f| f == Field::Year).unwrap(),
-    );
+    draft.set_field(0, offered(Field::Year));
     draft.set_text(0, "nineteen");
     assert_eq!(draft.problem(), "Fix the rules marked, or take them out.");
     draft.set_text(0, "1970");
