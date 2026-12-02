@@ -61,6 +61,12 @@ impl Fader {
         }
     }
 
+    /// The gain the samples are being scaled by now.
+    #[cfg(test)]
+    pub fn current(&self) -> f32 {
+        self.current
+    }
+
     /// One frame nearer the target, never past it.
     fn advance(&mut self, step: f32) {
         let gap = self.target - self.current;
@@ -261,6 +267,52 @@ mod tests {
         fader_at(0.9999).apply(SampleFormat::I24, 2, 44_100, &mut twenty_four);
         let heard = i32s(&twenty_four);
         assert!(heard[0] <= 8_388_607 && heard[1] >= -8_388_608);
+    }
+
+    #[test]
+    fn a_scaled_sample_past_24_bits_is_held_at_full_scale() {
+        // A gain over 1, which no volume gives: at 1 and below, dither never
+        // rounds a 24 bit sample past its range. 16 and 32 bits would not
+        // tell, as the cast back to the integer saturates by itself.
+        for full_scale in [8_388_607i32, -8_388_608] {
+            let mut sample = full_scale.to_ne_bytes();
+            scale(SampleFormat::I24, &mut sample, 2.0, &mut Dither::default());
+            assert_eq!(i32::from_ne_bytes(sample), full_scale);
+        }
+    }
+
+    #[test]
+    fn the_dither_has_no_bias_and_stays_inside_one_step() {
+        let mut dither = Dither::default();
+        let draws: Vec<f64> = (0..200_000).map(|_| dither.next()).collect();
+        assert!(draws.iter().all(|draw| draw.abs() < 1.0));
+        let mean = draws.iter().sum::<f64>() / draws.len() as f64;
+        assert!(mean.abs() < 0.005, "mean {mean}");
+        let spread = draws.iter().map(|draw| draw * draw).sum::<f64>() / draws.len() as f64;
+        // Two uniforms differenced: variance 1/6, where one would be 1/12.
+        assert!((spread - 1.0 / 6.0).abs() < 0.005, "variance {spread}");
+    }
+
+    #[test]
+    fn a_ramp_up_to_full_volume_ends_with_the_samples_as_they_were() {
+        let original: Vec<u8> = (0..4_000u32)
+            .flat_map(|n| (((n * 37) % 20_000) as i16).to_ne_bytes())
+            .collect();
+        let mut fader = fader_at(0.2);
+        fader.set(Volume::default(), true);
+        let mut played = original.clone();
+        fader.apply(SampleFormat::I16, 1, 44_100, &mut played);
+        let (before, after) = (i16s(&original), i16s(&played));
+        assert!(
+            before[1..50].iter().zip(&after[1..50]).any(|(a, b)| a != b),
+            "it ramps"
+        );
+        assert_eq!(fader.current(), 1.0);
+        assert_eq!(
+            before[3_000..],
+            after[3_000..],
+            "once at full it is left alone"
+        );
     }
 
     #[test]

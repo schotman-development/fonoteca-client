@@ -1106,6 +1106,30 @@ fn a_volume_below_full_is_in_the_signal_path_and_the_audio_is_no_longer_lossless
 }
 
 #[test]
+fn a_volume_is_applied_at_once_before_the_first_sound_and_ramped_while_one_sounds() {
+    let player = Player::new(Some("alsa:default".into()), Box::new(|_, _| unreachable!()));
+    let at = |level: f32| Volume {
+        level,
+        muted: false,
+    };
+    let gain_now = || player.shared.ring.lock().unwrap().fader.current();
+    player.set_volume(at(0.5));
+    assert_eq!(
+        gain_now(),
+        at(0.5).gain(),
+        "nothing sounds yet: no ramp to wait for"
+    );
+    player.shared.ring.lock().unwrap().sounding_until =
+        Some(Instant::now() + Duration::from_secs(60));
+    player.set_volume(at(1.0));
+    assert_eq!(
+        gain_now(),
+        at(0.5).gain(),
+        "while it sounds the gain ramps instead of jumping"
+    );
+}
+
+#[test]
 fn exclusive_mode_reopens_only_the_device_it_changes_for() {
     let player = Player::new(Some("alsa:default".into()), Box::new(|_, _| unreachable!()));
     let on = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect();

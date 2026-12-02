@@ -82,6 +82,25 @@ mod tests {
     }
 
     #[test]
+    fn the_curve_spans_sixty_decibels() {
+        assert!((db(gain_for(0.5)) + 30.0).abs() < 0.001);
+        assert!((db(gain_for(0.1)) + 54.0).abs() < 0.001);
+        assert!((db(gain_for(0.01)) + 59.4).abs() < 0.001);
+    }
+
+    #[test]
+    fn only_a_gain_of_exactly_one_leaves_the_samples_as_they_are() {
+        for level in [0.9999, 0.99, 0.9, 0.6] {
+            let volume = Volume {
+                level,
+                muted: false,
+            };
+            assert!(!volume.is_unchanged(), "{level}");
+            assert!(volume.note().is_some(), "{level}");
+        }
+    }
+
+    #[test]
     fn half_the_slider_is_half_the_range_in_decibels() {
         assert!((db(gain_for(0.5)) + RANGE_DB / 2.0).abs() < 0.001);
     }
