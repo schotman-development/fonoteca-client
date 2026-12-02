@@ -7645,15 +7645,25 @@ mod tests {
                 move |percent| volumes.borrow_mut().push(percent)
             });
             again.set_volume_percent(40);
-            again
+            let volume_slider = again
                 .root_element()
                 .query_descendants()
                 .match_accessible_role(AccessibleRole::Slider)
                 .match_predicate(|slider| slider.accessible_label().is_some_and(|l| l == "Volume 40 %"))
                 .find_first()
-                .expect("the bar's slider says its volume")
-                .invoke_accessible_increment_action();
+                .expect("the bar's slider says its volume");
+            volume_slider.invoke_accessible_increment_action();
             assert_eq!(*volumes.borrow(), [45]);
+            // One wheel event is one percent, whatever its delta: up is
+            // louder, down quieter.
+            for delta_y in [15.0, 120.0, -15.0, -120.0] {
+                again.window().dispatch_event(WindowEvent::PointerScrolled {
+                    position: middle(&volume_slider),
+                    delta_x: 0.0,
+                    delta_y,
+                });
+            }
+            assert_eq!(*volumes.borrow(), [45, 41, 41, 39, 39]);
             let seek_bar = || {
                 again
                     .root_element()
