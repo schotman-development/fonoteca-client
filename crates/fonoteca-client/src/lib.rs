@@ -11368,7 +11368,8 @@ mod tests {
             let albums = times_asked("getAlbum");
             ui.invoke_open("album:a1".into());
             wait_for("the album", || ui.get_tracks().row_count() == 2).await;
-            assert_eq!(times_asked("getAlbum"), albums + 1, "asked for anew");
+            // The kept answer shows at once, so the ask may still be on its way.
+            wait_for("the album asked for anew", || times_asked("getAlbum") == albums + 1).await;
             download_page(&ui);
             wait_for("the album kept", || ui.get_download_state() == 2).await;
             ui.invoke_open("account".into());
