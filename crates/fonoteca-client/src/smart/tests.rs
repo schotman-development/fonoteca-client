@@ -581,6 +581,21 @@ fn in_the_last_reaches_ten_years_back_in_any_unit() {
 }
 
 #[test]
+fn a_date_that_never_was_and_text_over_500_characters_are_refused() {
+    for operator in [Operator::Before, Operator::After] {
+        let dated = |date| text(Field::Added, operator, date).check();
+        assert!(dated("2026-02-28").is_ok() && dated("2026-02-31").is_err());
+    }
+    for operator in Field::Title.operators() {
+        let titled = |value: String| text(Field::Title, *operator, &value).check();
+        assert!(titled("é".repeat(500)).is_ok(), "{operator:?}");
+        assert!(titled("é".repeat(501)).is_err(), "{operator:?}");
+        // Outside the first plane a character is two of the server's.
+        assert!(titled("𝄞".repeat(251)).is_err(), "{operator:?}");
+    }
+}
+
+#[test]
 fn civil_dates_come_back_from_day_numbers() {
     for date in [
         "1970-01-01",

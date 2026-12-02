@@ -29,6 +29,8 @@ pub const MOST_LIMIT: u32 = 5000;
 pub const MOST_RULES: usize = 50;
 /// The furthest back "in the last" reaches on the server: ten years, in days.
 const MOST_DAYS: u32 = 3650;
+/// The longest text a rule compares with, in UTF-16 units as the server counts.
+const MOST_TEXT: usize = 500;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -166,11 +168,13 @@ impl Rule {
         let fits = match (self.operator, self.field.kind(), &self.value) {
             (Operator::Never, _, None) => true,
             (Operator::Is | Operator::IsNot, Kind::Number, Some(Value::Number(_))) => true,
-            (Operator::Is | Operator::IsNot, Kind::Text, Some(Value::Text(_))) => true,
             (Operator::Is, Kind::Flag, Some(Value::Flag(_))) => true,
-            (Operator::Contains | Operator::NotContains | Operator::StartsWith, _, value) => {
-                matches!(value, Some(Value::Text(_)))
-            }
+            (Operator::Is | Operator::IsNot, Kind::Text, Some(Value::Text(text)))
+            | (
+                Operator::Contains | Operator::NotContains | Operator::StartsWith,
+                _,
+                Some(Value::Text(text)),
+            ) => text.encode_utf16().count() <= MOST_TEXT,
             (Operator::GreaterThan | Operator::LessThan, _, Some(Value::Number(_))) => true,
             (Operator::Between, _, Some(Value::Range([from, to]))) => from <= to,
             (Operator::InTheLast | Operator::NotInTheLast, _, Some(Value::Within(span))) => {

@@ -132,6 +132,10 @@ fn dates_count_days_from_the_epoch_and_back() {
     assert_eq!(day_number("1970-01-01"), Some(0));
     assert_eq!(day_number("1970-01-02T10:00:00Z"), Some(1));
     assert_eq!(day_number("not a date"), None);
+    for impossible in ["2026-02-31", "2026-02-29", "2026-04-31", "2100-02-29"] {
+        assert_eq!(day_number(impossible), None, "{impossible}");
+    }
+    assert!(day_number("2028-02-29").is_some() && day_number("2000-02-29").is_some());
     for date in [
         "1970-01-01",
         "2000-02-29",

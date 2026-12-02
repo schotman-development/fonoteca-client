@@ -21,7 +21,7 @@ pub fn day_number(date: &str) -> Option<i64> {
     let mut parts = date.get(..10)?.split('-');
     let mut next = || parts.next()?.parse::<i64>().ok();
     let (year, month, day) = (next()?, next()?, next()?);
-    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+    if !(1..=12).contains(&month) || !(1..=days_in_month(year, month)).contains(&day) {
         return None;
     }
     // Counts the days of whole years from March, when the leap day ends the year.
