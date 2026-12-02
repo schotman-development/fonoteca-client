@@ -1,6 +1,7 @@
 //! The answers to the calls pages read to draw themselves, kept so that a
 //! page seen before shows at once. An answer is fresh for an hour and handed
-//! out without asking the server. After that it is aged: handed out only to
+//! out without asking the server. After that, and from the start where it has
+//! a smart playlist in it, it is aged: handed out only to
 //! a page that shows it at once and then asks again. A call that changes the
 //! server forgets the answers it makes out of date, or ages those it changes
 //! only the counts in. Past [`MOST_KEPT`], those shown longest ago are
@@ -265,7 +266,7 @@ impl Answers {
         };
         Some(Found {
             answer: serde_json::from_str(&text).ok()?,
-            aged,
+            aged: aged || has_smart_playlist(read, &text),
             at,
         })
     }
@@ -461,6 +462,15 @@ pub(crate) fn is_unsettled(call: &str, answer: &Map<String, Value>) -> bool {
     }
 }
 
+/// Whether the answer to `read` that says `text` has a smart playlist in it.
+/// Its songs follow plays and new files, which Fonoteca promises to show
+/// within a minute, and the server may itself give songs that old, so any
+/// time kept here would break that.
+fn has_smart_playlist(read: &str, text: &str) -> bool {
+    // Inside a string the quotes would be escaped, so this is the field.
+    read.starts_with("getPlaylist") && text.contains(r#""smart":true"#)
+}
+
 /// Whether an answer that came at `at` is fresh `now`. One from later than
 /// now, as when the device's clock was set back, isn't.
 fn is_fresh(at: u64, now: u64) -> bool {
@@ -508,11 +518,13 @@ impl Change {
             | "deleteInternetRadioStation" => Some(Self::Reads("getInternetRadioStations")),
             // Saying what plays now counts no play.
             "scrobble" if is_playing_now(params) => None,
-            // A play raises only the counts in the album lists and in
-            // Fonoteca's composers and compositions, so they still show at
-            // once, and are asked for again.
+            // A play raises the counts in the album lists and in Fonoteca's
+            // composers and compositions, and may change which songs a smart
+            // playlist has, so they and the playlists still show at once, and
+            // are asked for again.
             "scrobble" => Some(Self::Ages(&[
                 "getAlbumList2",
+                "getPlaylist",
                 "getComposers",
                 "getCompositions",
             ])),
@@ -658,6 +670,49 @@ mod tests {
         assert!(is_fresh(NOW, NOW + FRESH_FOR - 1));
         assert!(!is_fresh(NOW, NOW + FRESH_FOR));
         assert!(!is_fresh(NOW + 1, NOW), "from later than now");
+    }
+
+    #[test]
+    fn an_answer_with_a_smart_playlist_is_never_fresh() {
+        let list = key("getPlaylists", &[]);
+        let smart = key("getPlaylist", &[("id", "p1")]);
+        let plain = key("getPlaylist", &[("id", "p2")]);
+        let album = key("getAlbum", &[("id", "a1")]);
+        let normal = key("getPlaylist", &[("id", "p3")]);
+        let answers = kept(&[
+            (&normal, r#"{"playlist":{"id":"p3","smart":false}}"#),
+            (
+                &list,
+                r#"{"playlists":{"playlist":[{"id":"p1","smart":true}]}}"#,
+            ),
+            (&smart, r#"{"playlist":{"id":"p1","smart":true}}"#),
+            (
+                &plain,
+                r#"{"playlist":{"id":"p2","name":"\"smart\":true"}}"#,
+            ),
+            (&album, r#"{"album":{"id":"a1","smart":true}}"#),
+        ]);
+        assert!(answers.find(&list).unwrap().aged);
+        assert!(answers.find(&smart).unwrap().aged);
+        assert!(!answers.find(&normal).unwrap().aged);
+        assert!(
+            !answers.find(&plain).unwrap().aged,
+            "a name isn't the field"
+        );
+        assert!(!answers.find(&album).unwrap().aged, "not a playlist call");
+    }
+
+    #[test]
+    fn a_play_ages_the_playlists_and_keeps_them() {
+        let list = key("getPlaylists", &[]);
+        let playlist = key("getPlaylist", &[("id", "p1")]);
+        let answers = kept(&[(&list, "{}"), (&playlist, "{}")]);
+        let playing_now = params(&[("id", "s1"), ("submission", "false")]);
+        call(&answers, "scrobble", &playing_now);
+        assert!(!answers.find(&list).unwrap().aged, "no play yet");
+        call(&answers, "scrobble", &params(&[("id", "s1")]));
+        assert!(answers.find(&list).unwrap().aged);
+        assert!(answers.find(&playlist).unwrap().aged);
     }
 
     #[test]
