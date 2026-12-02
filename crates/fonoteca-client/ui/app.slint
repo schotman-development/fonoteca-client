@@ -5571,6 +5571,16 @@ export component AppWindow inherits Window {
         background: Palette.background;
         // Keeps clicks from reaching the page below.
         TouchArea { }
+        // The player bar starts right of a docked sidebar, so the sidebar
+        // would show below the viewer, beside the bar.
+        if root.docked: Rectangle {
+            x: 0;
+            y: parent.height;
+            width: root.safe-area-insets.left + root.sidebar-width;
+            height: root.player-bar-height;
+            background: Palette.background;
+            TouchArea { }
+        }
         FocusScope {
             accessible-role: groupbox;
             accessible-label: root.booklet-title;
