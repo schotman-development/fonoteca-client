@@ -2,13 +2,16 @@
 //! pages. The server draws the pages, so no client needs a PDF renderer.
 
 use std::collections::{HashMap, VecDeque};
+use std::ops::Range;
 
 use opensubsonic::{Booklet, Error, FONOTECA_BOOKLETS};
 
 use self::entry::Entry;
+use self::loads::TileLoads;
 use super::*;
 
 mod entry;
+mod loads;
 
 /// How many full-size pages are kept decoded, the one on screen and its
 /// neighbours: a page at window size comes to several megabytes.
@@ -35,6 +38,10 @@ pub(super) struct Booklets {
     tiles: Rc<VecModel<AlbumTile>>,
     /// First pages for the tiles, by booklet and size.
     thumbnails: HashMap<(String, u32), Image>,
+    /// The tiles the shelf shows, as it last said; kept from one album to the
+    /// next, as the shelf only says when they change.
+    in_view: Range<usize>,
+    loads: TileLoads,
     pages: PageCache,
     viewing: Option<Viewing>,
     /// The page each entry was left on, by its first booklet, kept for the
@@ -150,9 +157,10 @@ pub(super) fn ask(ui: &AppWindow, browser: &Shared, album_id: &str) {
 pub(super) fn clear(ui: &AppWindow, browser: &Shared) {
     {
         let mut b = browser.borrow_mut();
-        let kept = std::mem::take(&mut b.booklets.left_on);
+        let left_on = std::mem::take(&mut b.booklets.left_on);
         b.booklets = Booklets {
-            left_on: kept,
+            left_on,
+            in_view: b.booklets.in_view.clone(),
             ..Booklets::default()
         };
     }
@@ -162,6 +170,11 @@ pub(super) fn clear(ui: &AppWindow, browser: &Shared) {
 
 fn shelve(ui: &AppWindow, browser: &Shared, items: Vec<Booklet>) {
     let entries: Vec<Rc<Entry>> = entry::shelf(items).into_iter().map(Rc::new).collect();
+    // The same answer again, as a kept one asked anew gives, leaves the
+    // shelf and what it has loaded.
+    if browser.borrow().booklets.entries == entries {
+        return;
+    }
     let tiles: Vec<AlbumTile> = entries
         .iter()
         .enumerate()
@@ -175,42 +188,67 @@ fn shelve(ui: &AppWindow, browser: &Shared, items: Vec<Booklet>) {
             ..AlbumTile::default()
         })
         .collect();
-    let pixels = tile_pixels(ui);
-    let wanted: Vec<(usize, String)> = entries
-        .iter()
-        .enumerate()
-        .map(|(index, entry)| (index, entry.source(1).0.to_owned()))
-        .collect();
     let model = Rc::new(VecModel::from(tiles));
     {
         let mut b = browser.borrow_mut();
         b.booklets.entries = entries;
         b.booklets.tiles = model.clone();
+        b.booklets.loads = TileLoads::default();
     }
     ui.set_booklets(ModelRc::from(model));
-    first_pages(browser, wanted, pixels);
+    first_pages(ui, browser);
 }
 
-/// Puts each booklet's first page on its tile, one after the other.
-fn first_pages(browser: &Shared, wanted: Vec<(usize, String)>, pixels: u32) {
-    let (browser, visit) = (browser.clone(), browser.borrow().visit);
-    let tiles = browser.borrow().booklets.tiles.clone();
+/// Asks for the first page of each tile in view that has none yet, all at
+/// once: the others wait until the shelf is slid to them.
+fn first_pages(ui: &AppWindow, browser: &Shared) {
+    let rows = {
+        let booklets = &mut browser.borrow_mut().booklets;
+        let count = booklets.entries.len();
+        let in_view = booklets.in_view.start.min(count)..booklets.in_view.end.min(count);
+        booklets.loads.take(in_view)
+    };
+    for row in rows {
+        first_page(ui, browser, row);
+    }
+}
+
+/// Puts the first page of the entry at `row` on its tile, and asks again a
+/// little later if it does not come.
+fn first_page(ui: &AppWindow, browser: &Shared, row: usize) {
+    let (id, tiles, visit) = {
+        let b = browser.borrow();
+        let id = b.booklets.entries[row].source(1).0.to_owned();
+        (id, b.booklets.tiles.clone(), b.visit)
+    };
+    let (weak, browser) = (ui.as_weak(), browser.clone());
+    let pixels = tile_pixels(ui);
+    // Whether the shelf the page is for is still the one shown.
+    let is_current = move |browser: &Shared, tiles: &Rc<VecModel<AlbumTile>>| {
+        let b = browser.borrow();
+        b.visit == visit && Rc::ptr_eq(&b.booklets.tiles, tiles)
+    };
     slint::spawn_local(async move {
-        for (row, id) in wanted {
-            let current = {
-                let b = browser.borrow();
-                b.visit == visit && Rc::ptr_eq(&b.booklets.tiles, &tiles)
-            };
-            if !current {
+        let result = thumbnail(&browser, &id, pixels).await;
+        if !is_current(&browser, &tiles) {
+            return;
+        }
+        let Ok(image) = result else {
+            let Some(wait) = browser.borrow_mut().booklets.loads.failed(row) else {
                 return;
-            }
-            let Ok(image) = thumbnail(&browser, &id, pixels).await else {
-                continue;
             };
-            if let Some(mut tile) = tiles.row_data(row) {
-                tile.cover = image;
-                tiles.set_row_data(row, tile);
-            }
+            Timer::single_shot(wait, move || {
+                let Some(ui) = weak.upgrade() else { return };
+                if is_current(&browser, &tiles) {
+                    browser.borrow_mut().booklets.loads.again(row);
+                    first_pages(&ui, &browser);
+                }
+            });
+            return;
+        };
+        if let Some(mut tile) = tiles.row_data(row) {
+            tile.cover = image;
+            tiles.set_row_data(row, tile);
         }
     })
     .expect("the event loop is running");
@@ -357,6 +395,14 @@ fn ended_uncounted(browser: &Shared, page: u32, result: &Result<Image, Error>) -
 }
 
 pub(super) fn wire(ui: &AppWindow, browser: &Shared) {
+    ui.on_booklets_in_view({
+        let (weak, browser) = (ui.as_weak(), browser.clone());
+        move |first, last| {
+            let first = first.max(0) as usize;
+            browser.borrow_mut().booklets.in_view = first..((last + 1).max(0) as usize).max(first);
+            first_pages(&weak.unwrap(), &browser);
+        }
+    });
     ui.on_open_booklet({
         let (weak, browser) = (ui.as_weak(), browser.clone());
         move |link| open(&weak.unwrap(), &browser, &link)

@@ -1496,6 +1496,7 @@ export component AppWindow inherits Window {
     in property <bool> booklet-loading;
     in property <string> booklet-notice;
     callback open-booklet(link: string);
+    callback booklets-in-view(first: int, last: int);
     callback turn-booklet(by: int);
     callback retry-booklet();
     callback close-booklet();
@@ -3383,6 +3384,7 @@ export component AppWindow inherits Window {
                         tiles: root.booklets;
                         whole: true;
                         open(link) => { root.open-booklet(link); }
+                        in-view(first, last) => { root.booklets-in-view(first, last); }
                     }
                     // A person who is not an artist has no link, and their
                     // tile does nothing.

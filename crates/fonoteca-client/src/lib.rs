@@ -1158,6 +1158,8 @@ mod tests {
     /// While set, the server's genres are Fonoteca's first version, with no
     /// descriptions.
     static OLD_GENRES: AtomicBool = AtomicBool::new(false);
+    /// While set, the next ask for the first scan fails.
+    static SCAN_FAILS_ONCE: AtomicBool = AtomicBool::new(false);
     static SLOW_WAVEFORM: AtomicBool = AtomicBool::new(false);
     static WAVEFORMS_ASKED: AtomicUsize = AtomicUsize::new(0);
     /// How many scans were asked for; the server refuses the first. Whether
@@ -1989,7 +1991,9 @@ mod tests {
             })
         } else if request.contains("/rest/getBookletPage") {
             // The server can't draw the libretto's last page.
-            if param("page") == Some("3") {
+            if id == Some("bk-2") && SCAN_FAILS_ONCE.swap(false, Relaxed) {
+                reply("500 Internal Server Error", "text/plain", b"")
+            } else if param("page") == Some("3") {
                 json(
                     r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":0,"message":"The page could not be drawn."}}}"#,
                 )
@@ -4868,6 +4872,7 @@ mod tests {
             click(&ui, "Albums");
             assert_eq!(ui.get_tiles().row_count(), 100);
 
+            SCAN_FAILS_ONCE.store(true, Relaxed);
             click(&ui, "Night Harbour");
             wait_for("the album", || ui.get_tracks().row_count() == 2).await;
             assert_eq!(ui.get_page(), Page::Album);
@@ -4896,10 +4901,18 @@ mod tests {
             let scans = ui.get_booklets().row_data(1).unwrap();
             assert_eq!(scans.title, "Scans");
             assert_eq!(scans.names.row_data(0).unwrap().label, "2 pages");
+            // The scans' tile asks again after its first page failed, and the
+            // second scan waits until it is paged to.
             wait_for("the first pages", || {
+                // Nothing is drawn in a test, and the shelf is only built,
+                // and says what it shows, once something looks for it.
+                let _ = ui.root_element().query_descendants().find_all();
                 ui.get_booklets().iter().all(|tile| tile.cover.size().width > 0)
             })
             .await;
+            assert!(!SCAN_FAILS_ONCE.load(Relaxed));
+            assert!(times_asked_for_page("bk-2") >= 2);
+            assert_eq!(times_asked_for_page("bk-3"), 0);
             ui.invoke_open_booklet("booklet:0".into());
             wait_for("the first page", || ui.get_booklet_page().size().width > 0).await;
             assert_eq!(ui.get_booklet_position(), "1 of 3");
