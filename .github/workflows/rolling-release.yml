@@ -2,8 +2,8 @@
 # in the one `edge` pre-release, replacing the build before. The version stays
 # as it is in Cargo.toml; each build is called <version>-dev.<run number>,
 # which is also the release's title, for Obtainium's "Use release title as
-# version string". A macOS or Linux build that fails leaves the Android one
-# published.
+# version string". A macOS, Linux or Nix build that fails leaves the Android
+# one published.
 name: Rolling release
 
 on:
@@ -148,8 +148,11 @@ jobs:
           path: target/Fonoteca-${{ env.APP_VERSION }}-linux-x86_64.flatpak
           retention-days: 1
 
+  nix:
+    uses: ./.github/workflows/nix.yml
+
   publish:
-    needs: [android, macos, linux, flatpak]
+    needs: [android, macos, linux, flatpak, nix]
     if: ${{ !cancelled() && needs.android.result == 'success' }}
     runs-on: ubuntu-24.04
     steps:
@@ -173,6 +176,7 @@ jobs:
           shopt -s nullglob
           macos=(builds/Fonoteca-*-macos-arm64/*.zip)
           linux=(builds/Fonoteca-*-linux-x86_64/*.AppImage builds/Fonoteca-*-linux-x86_64-flatpak/*.flatpak)
+          nix=(builds/nix-package/*.tar.gz)
           gh release delete edge --yes --cleanup-tag || true
-          gh release create edge "$apk" "${macos[@]}" "${linux[@]}" --prerelease --target "$GITHUB_SHA" --title "$APP_VERSION" \
+          gh release create edge "$apk" "${macos[@]}" "${linux[@]}" "${nix[@]}" --prerelease --target "$GITHUB_SHA" --title "$APP_VERSION" \
             --notes "A development build of $GITHUB_SHA, replaced on every push to main. Not a release."

@@ -1,9 +1,13 @@
-# Checks on every push that package.nix still builds, the package flake.nix
-# gives `nix run` and nixpkgs would take.
+# Builds the package flake.nix gives `nix run`, from package.nix, packs it as
+# the edge release's fonoteca-nix.tar.gz and installs that in a fresh Nix. On
+# every push to a branch; on main the rolling release calls it and publishes
+# the file.
 name: Nix package
 
 on:
   push:
+    branches-ignore: [main]
+  workflow_call:
 
 permissions:
   contents: read
@@ -15,16 +19,39 @@ concurrency:
 jobs:
   package:
     runs-on: ubuntu-24.04
+    env:
+      NIX_IMAGE: docker.io/nixos/nix:latest@sha256:b49cb33f3a7e5cf3933ad8774529de0e3807ec5cf54987aa7ccdfb49f2fc55ed
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Name the build
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          echo "APP_VERSION=$version-dev.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+
       # In a container rather than a Nix action from a third party. The
       # container has no user namespaces for Nix's own sandbox; the runner is
       # the sandbox. The copy keeps Nix from writing into the checkout, and
       # `path:` lets it read a tree that is not a git repository.
       - name: Build the package
         run: |
-          docker run --rm --volume "$PWD:/source:ro" \
+          mkdir -p "$RUNNER_TEMP/asset"
+          docker run --rm --volume "$PWD:/source:ro" --volume "$RUNNER_TEMP/asset:/asset" \
             --env NIX_CONFIG="experimental-features = nix-command flakes
           sandbox = false" \
-            docker.io/nixos/nix:latest@sha256:b49cb33f3a7e5cf3933ad8774529de0e3807ec5cf54987aa7ccdfb49f2fc55ed \
-            sh -c 'cp -r /source /work && cd /work && nix build --print-build-logs path:.#default'
+            "$NIX_IMAGE" \
+            sh -c 'cp -r /source /work && /work/scripts/nix-asset.sh "$1" && cp /work/target/fonoteca-nix.tar.gz /asset/' sh "$APP_VERSION"
+
+      # Another container, so that nothing the build left in its store counts,
+      # and without flakes, which not every NixOS system has on.
+      - name: Install the packed package
+        run: |
+          docker run --rm --volume "$PWD/scripts:/scripts:ro" --volume "$RUNNER_TEMP/asset:/asset:ro" \
+            --env NIX_CONFIG="sandbox = false" \
+            "$NIX_IMAGE" /scripts/nix-asset-check.sh /asset/fonoteca-nix.tar.gz
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: nix-package
+          path: ${{ runner.temp }}/asset/fonoteca-nix.tar.gz
+          retention-days: 1
