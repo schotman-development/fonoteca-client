@@ -115,10 +115,48 @@ for example with `apksigner verify --print-certs` or in Obtainium:
 89:63:60:B9:D3:4D:2B:0D:14:B6:02:3D:4B:4E:B5:2F:D3:74:16:33:8C:27:66:AF:C9:D7:93:BB:F0:DA:57:03
 ```
 
+### NixOS
+
+Every push to `main` puts a built package, `fonoteca-nix.tar.gz`, in the
+[edge pre-release](https://github.com/schotman-development/fonoteca-client/releases/tag/edge),
+for x86_64 only. It needs no flakes, and nothing is compiled on your machine.
+In `configuration.nix`:
+
+```nix
+environment.systemPackages = [
+  (pkgs.callPackage (builtins.fetchTarball
+    "https://github.com/schotman-development/fonoteca-client/releases/download/edge/fonoteca-nix.tar.gz") { })
+];
+```
+
+The tarball holds the app and the FFmpeg it links. Everything else comes from
+cache.nixos.org, from the nixpkgs the build was made with rather than yours, so
+the first install, and a build that moves to a newer nixpkgs, downloads that
+nixpkgs and libraries your system may already have in other versions. Where
+your nixpkgs has a newer C or C++ library, the app uses that, so your graphics
+driver loads into it.
+
+To update, rebuild:
+
+```sh
+sudo nixos-rebuild switch --option tarball-ttl 0
+```
+
+- There is no hash on the URL, so each rebuild takes whatever build is there.
+  Nix reuses its download for an hour
+  ([`tarball-ttl`](https://nix.dev/manual/nix/latest/command-ref/conf-file.html#conf-tarball-ttl));
+  `--option tarball-ttl 0` asks the server again at once.
+- Once that hour is over, a rebuild needs the download: offline, or while the
+  release has no `fonoteca-nix.tar.gz` (for the moment it is being replaced, or
+  after a failed Nix build), the whole rebuild fails. Take the lines out to
+  rebuild without it.
+- Only the latest build exists. Older ones stay usable as long as a system
+  generation holds them; after `nix-collect-garbage` has deleted one, it cannot
+  be fetched again.
+
 ### Linux and macOS
 
-There are no packages yet. Build from source with Rust (see
-[Development](#development)):
+To build from source with Rust (see [Development](#development)):
 
 ```sh
 cargo run --release
