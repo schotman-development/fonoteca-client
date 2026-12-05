@@ -43,6 +43,11 @@ let
     libxi
     libxrender
   ];
+  linked = [
+    alsa-lib
+    fontconfig
+    pipewire
+  ];
 in
 rustPlatform.buildRustPackage {
   pname = "fonoteca-client";
@@ -64,12 +69,7 @@ rustPlatform.buildRustPackage {
     rustPlatform.bindgenHook
   ];
 
-  buildInputs = [
-    ffmpeg
-    alsa-lib
-    fontconfig
-    pipewire
-  ];
+  buildInputs = [ ffmpeg ] ++ linked;
 
   # The tests need a music server and a sound card; they run in development.
   doCheck = false;
@@ -84,6 +84,12 @@ rustPlatform.buildRustPackage {
   postFixup = ''
     patchelf --add-rpath ${lib.makeLibraryPath windowing} $out/bin/fonoteca-client
   '';
+
+  # What packaging/nix packs and installs the built app with.
+  passthru = {
+    inherit ffmpeg;
+    libraries = linked ++ windowing;
+  };
 
   meta = {
     description = "A music player for OpenSubsonic servers";
