@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use opensubsonic::{Child, Client, LyricsList};
+use opensubsonic::{Child, Client, LyricsList, StructuredLyrics};
 use slint::ComponentHandle;
 
 use crate::AppWindow;
@@ -60,11 +60,16 @@ pub fn clear(ui: &AppWindow) {
     ui.set_playing_lyrics_note("".into());
 }
 
-/// The first of a song's lyrics that has lines, a line of text to each.
-fn words(list: &LyricsList) -> String {
+/// The first of a song's lyrics that has lines.
+pub(crate) fn first_with_lines(list: &LyricsList) -> Option<&StructuredLyrics> {
     list.structured_lyrics
         .iter()
         .find(|lyrics| !lyrics.line.is_empty())
+}
+
+/// The first of a song's lyrics that has lines, a line of text to each.
+fn words(list: &LyricsList) -> String {
+    first_with_lines(list)
         .map(|lyrics| {
             let lines: Vec<&str> = lyrics.line.iter().map(|line| line.value.as_str()).collect();
             lines.join("\n")

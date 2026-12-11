@@ -24,6 +24,7 @@ use super::created_for::{self, is_missing, missing_row, missing_song};
 use super::matching::{lookup, pick};
 use super::*;
 use crate::plays::{self, Play};
+use crate::rows::TrackRow;
 
 /// The plays and listens on a page. ListenBrainz is asked for as many
 /// listens, so that none of them falls between two pages.
@@ -41,7 +42,7 @@ pub(super) const KEPT_UNDER: &str = "listens:";
 /// when ListenBrainz said the newest and oldest of all were heard; and how
 /// many it counted at the last ask.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
-struct Run {
+pub(crate) struct Run {
     listens: Vec<lb::Listened>,
     newest_at: Option<i64>,
     oldest_at: Option<i64>,
@@ -116,7 +117,7 @@ impl Run {
     /// none when ListenBrainz now counts others, as when listens came late
     /// with an older time or were deleted, or when as many came as a page
     /// holds, which may leave some out.
-    fn with_newer(mut self, newer: lb::ListensPage, count: u64) -> Option<Run> {
+    pub(crate) fn with_newer(mut self, newer: lb::ListensPage, count: u64) -> Option<Run> {
         let added = newer.listens.len();
         let is_whole = added < lb::MAX_LISTENS_PER_PAGE as usize;
         if !is_whole || self.count + added as u64 != count {
@@ -139,7 +140,7 @@ impl Run {
     }
 
     /// The run with `older`, the page before its oldest, at its end.
-    fn with_older(mut self, older: lb::ListensPage) -> Run {
+    pub(crate) fn with_older(mut self, older: lb::ListensPage) -> Run {
         let oldest = self.oldest();
         let before = (older.listens.into_iter())
             .filter(|listen| oldest.is_none_or(|oldest| listen.listened_at < oldest));
@@ -157,14 +158,14 @@ fn kept_under(user: &str) -> String {
 /// A row of the history: a play on this device, or a listen ListenBrainz
 /// has from somewhere else.
 #[derive(Debug, Clone, PartialEq)]
-enum Heard {
+pub(crate) enum Heard {
     Here(Play),
     Elsewhere(lb::Listened),
 }
 
 impl Heard {
     /// When it began, in seconds since 1970.
-    fn at(&self) -> i64 {
+    pub(crate) fn at(&self) -> i64 {
         match self {
             Heard::Here(play) => play.listened_at,
             Heard::Elsewhere(listen) => listen.listened_at,
@@ -175,10 +176,10 @@ impl Heard {
 /// A page of the history, newest first, and whether there is more on
 /// either side of it.
 #[derive(Debug, PartialEq)]
-struct Timeline {
-    heard: Vec<Heard>,
-    has_newer: bool,
-    has_older: bool,
+pub(crate) struct Timeline {
+    pub(crate) heard: Vec<Heard>,
+    pub(crate) has_newer: bool,
+    pub(crate) has_older: bool,
 }
 
 /// The listens the link's `id` asks for: "before:<time>", "after:<time>",
@@ -195,7 +196,12 @@ fn around(id: &str) -> lb::Around {
 /// The page `around` asks for, at most `count` long, of `plays`, every play
 /// on this device, and `listens`, ListenBrainz's page for it. A listen that
 /// is one of the plays, sent from here, shows once, as the play.
-fn merge(plays: &[Play], listens: lb::ListensPage, around: lb::Around, count: usize) -> Timeline {
+pub(crate) fn merge(
+    plays: &[Play],
+    listens: lb::ListensPage,
+    around: lb::Around,
+    count: usize,
+) -> Timeline {
     let is_on_page = |at: i64| match around {
         lb::Around::Newest => true,
         lb::Around::Before(time) => at < time,
@@ -240,7 +246,7 @@ fn is_sent(play: &Play, listen: &lb::Listened) -> bool {
 
 /// The links of the pages of newer and of older plays and listens, "" for
 /// none.
-fn beside(timeline: &Timeline) -> (String, String) {
+pub(crate) fn beside(timeline: &Timeline) -> (String, String) {
     let newer = (timeline.heard.first())
         .filter(|_| timeline.has_newer)
         .map(|newest| format!("history:after:{}", newest.at()));
@@ -255,7 +261,7 @@ fn beside(timeline: &Timeline) -> (String, String) {
 /// "3h", "2d", "1w", "4mo", "2y".
 // ponytail: relative times only, since std can't tell the device's UTC
 // offset for a date and clock time; add one with a time zone source.
-fn ago(at: i64, now: i64) -> String {
+pub(crate) fn ago(at: i64, now: i64) -> String {
     const UNITS: [(i64, &str); 6] = [
         (365 * DAY, "y"),
         (30 * DAY, "mo"),
@@ -273,7 +279,7 @@ fn ago(at: i64, now: i64) -> String {
 
 /// The songs of a page before any is looked up: a play's own, and a
 /// missing one for a listen from elsewhere.
-fn first_songs(heard: &[Heard]) -> Vec<Child> {
+pub(crate) fn first_songs(heard: &[Heard]) -> Vec<Child> {
     (heard.iter())
         .map(|heard| match heard {
             Heard::Here(play) => play.song(),
@@ -284,13 +290,13 @@ fn first_songs(heard: &[Heard]) -> Vec<Child> {
 
 /// The row of a play or listen with its song: greyed for a listen the
 /// library lacks, and with when it was heard where a row has its length.
-fn heard_row(heard: &Heard, song: &Child, now: i64) -> Track {
+pub(crate) fn heard_row(heard: &Heard, song: &Child, now: i64) -> TrackRow {
     let row = match heard {
         Heard::Elsewhere(listen) if is_missing(song) => missing_row(&listen.track),
         _ => song_track(song),
     };
-    Track {
-        duration: ago(heard.at(), now).into(),
+    TrackRow {
+        duration: ago(heard.at(), now),
         ..row
     }
 }
@@ -299,7 +305,7 @@ fn heard_row(heard: &Heard, song: &Child, now: i64) -> Track {
 fn show_heard(browser: &Shared, heard: &[Heard], songs: Vec<Child>) {
     let now = crate::prefs::now() as i64;
     let rows = (heard.iter().zip(&songs))
-        .map(|(heard, song)| heard_row(heard, song, now))
+        .map(|(heard, song)| heard_row(heard, song, now).into())
         .collect();
     show_songs(&mut browser.borrow_mut(), songs, rows);
 }
@@ -387,7 +393,7 @@ pub(super) fn open_page(ui: &AppWindow, browser: &Shared, id: &str) {
 /// The listens of the page `around` asks for: from the run kept, brought up
 /// to date first when it is an hour old or there is none, and else from
 /// ListenBrainz. A page just before the run is added to it.
-async fn listens(
+pub(crate) async fn listens(
     answers: &Answers,
     client: &lb::Client,
     user: &str,
@@ -427,7 +433,11 @@ async fn listens(
 /// `run` with the listens heard since its newest on top, unless ListenBrainz
 /// counts others than it would then hold: then, or without a run, the newest
 /// page.
-async fn refreshed(client: &lb::Client, user: &str, run: Option<Run>) -> lb::Result<Run> {
+pub(crate) async fn refreshed(
+    client: &lb::Client,
+    user: &str,
+    run: Option<Run>,
+) -> lb::Result<Run> {
     let Some((run, newest)) = run.and_then(|run| run.newest().map(|newest| (run, newest))) else {
         return newest_run(client, user, None).await;
     };
@@ -441,7 +451,11 @@ async fn refreshed(client: &lb::Client, user: &str, run: Option<Run>) -> lb::Res
 
 /// The newest page of listens as a run, with `count`, or the count
 /// ListenBrainz gives.
-async fn newest_run(client: &lb::Client, user: &str, count: Option<u64>) -> lb::Result<Run> {
+pub(crate) async fn newest_run(
+    client: &lb::Client,
+    user: &str,
+    count: Option<u64>,
+) -> lb::Result<Run> {
     let page = client
         .listens(user, lb::Around::Newest, PAGE as u32)
         .await?;
@@ -838,5 +852,40 @@ mod tests {
         assert_eq!((row.title.as_str(), row.duration.as_str()), ("Gone", "1d"));
         let found = song("a", "Gone", "Nobody", None);
         assert!(!heard_row(&elsewhere, &found, 1000).unavailable);
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    #[test]
+    fn a_heard_row_says_when_in_place_of_its_length() {
+        let song = Child {
+            id: "s1".into(),
+            title: "Halo".into(),
+            duration: Some(65),
+            ..Child::default()
+        };
+        let listen = lb::Listened {
+            listened_at: 1000,
+            track: lb::PlaylistTrack {
+                recording_mbid: None,
+                title: "Halo".into(),
+                artist: "Ann".into(),
+                artists: Vec::new(),
+                artist_mbids: Vec::new(),
+                album: None,
+                duration_ms: None,
+            },
+        };
+        let row = heard_row(&Heard::Elsewhere(listen), &song, 1000);
+        assert_eq!(
+            row,
+            TrackRow {
+                duration: "now".into(),
+                ..song_track(&song)
+            }
+        );
     }
 }

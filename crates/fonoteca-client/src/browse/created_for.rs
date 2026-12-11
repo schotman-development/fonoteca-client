@@ -17,6 +17,7 @@ use serde::{Deserialize, Serialize};
 use super::matching::{fold, lookup, search_anew};
 use super::*;
 use crate::KindTint;
+use crate::rows::{Credit, Tile, TrackRow};
 
 /// The width the banners behind the tiles are asked for, in points: the
 /// widest a wide tile gets, in a shelf one tile across that is about to
@@ -61,10 +62,10 @@ pub(super) struct State {
 /// whole. A playlist whose tracks couldn't be fetched has none kept, so the
 /// next round asks again; one fetched again loses its songs with its tracks.
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
-struct Shelf {
-    playlists: Vec<lb::Playlist>,
-    fetched: HashMap<String, lb::Playlist>,
-    songs: HashMap<String, Vec<Option<Child>>>,
+pub(crate) struct Shelf {
+    pub(crate) playlists: Vec<lb::Playlist>,
+    pub(crate) fetched: HashMap<String, lb::Playlist>,
+    pub(crate) songs: HashMap<String, Vec<Option<Child>>>,
 }
 
 impl Shelf {
@@ -160,7 +161,7 @@ struct Opened {
 
 /// The playlists to offer: all but the weekly ones of music the user
 /// hasn't heard, which the app can't play yet.
-fn without_exploration(playlists: Vec<lb::Playlist>) -> Vec<lb::Playlist> {
+pub(crate) fn without_exploration(playlists: Vec<lb::Playlist>) -> Vec<lb::Playlist> {
     playlists
         .into_iter()
         .filter(|playlist| !playlist.is_exploration())
@@ -168,12 +169,12 @@ fn without_exploration(playlists: Vec<lb::Playlist>) -> Vec<lb::Playlist> {
 }
 
 /// Whether the library already has a playlist of this name.
-fn is_taken(playlists: &[opensubsonic::Playlist], name: &str) -> bool {
+pub(crate) fn is_taken(playlists: &[opensubsonic::Playlist], name: &str) -> bool {
     playlists.iter().any(|playlist| playlist.name == name)
 }
 
 /// A song standing for a track the library doesn't have; it has no ID.
-pub(super) fn missing_song(track: &lb::PlaylistTrack) -> Child {
+pub(crate) fn missing_song(track: &lb::PlaylistTrack) -> Child {
     Child {
         title: track.title.clone(),
         artist: Some(track.artist.clone()),
@@ -181,7 +182,7 @@ pub(super) fn missing_song(track: &lb::PlaylistTrack) -> Child {
     }
 }
 
-pub(super) fn is_missing(song: &Child) -> bool {
+pub(crate) fn is_missing(song: &Child) -> bool {
     song.id.is_empty()
 }
 
@@ -193,18 +194,19 @@ pub(super) fn forget_missing(b: &mut Browser) {
 }
 
 /// The row of a track as listed, before and unless the library has it.
-pub(super) fn missing_row(track: &lb::PlaylistTrack) -> Track {
+pub(crate) fn missing_row(track: &lb::PlaylistTrack) -> TrackRow {
     let credits = [Some(track.artist.clone()), track.album.clone()];
-    Track {
-        title: track.title.as_str().into(),
+    TrackRow {
+        title: track.title.clone(),
         split: 1,
-        names: names(credits.into_iter().flatten().map(unlinked).collect()),
+        names: (credits.into_iter().flatten())
+            .map(Credit::unlinked)
+            .collect(),
         duration: (track.duration_ms)
             .map(|ms| duration((ms / 1000) as i64))
-            .unwrap_or_default()
-            .into(),
+            .unwrap_or_default(),
         unavailable: true,
-        ..Track::default()
+        ..TrackRow::default()
     }
 }
 
@@ -303,7 +305,11 @@ fn change_shelf(answers: &Answers, user: &str, change: impl FnOnce(&mut Shelf)) 
 
 /// Asks for the list of the playlists made for `user` and keeps it, with the
 /// playlists kept whole that are still on it.
-async fn list(answers: &Answers, client: &lb::Client, user: &str) -> Result<Shelf, lb::Error> {
+pub(crate) async fn list(
+    answers: &Answers,
+    client: &lb::Client,
+    user: &str,
+) -> Result<Shelf, lb::Error> {
     let writes = answers.writes();
     let list = without_exploration(client.playlists_created_for(user).await?);
     // Read after the call: a playlist may have been kept meanwhile.
@@ -313,23 +319,41 @@ async fn list(answers: &Answers, client: &lb::Client, user: &str) -> Result<Shel
     Ok(shelf)
 }
 
+/// The colour over a tile's picture, which says what made its playlist.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Tint {
+    Green,
+    Blue,
+    Red,
+}
+
 /// What a tile calls its playlist and the colour it has: by the algorithm
 /// that made it, else under the playlist's own title.
-fn kind_of(playlist: &lb::Playlist, is_last_week: bool) -> (String, KindTint) {
+pub(crate) fn kind_name(playlist: &lb::Playlist, is_last_week: bool) -> (String, Tint) {
     match playlist.source_patch.as_deref() {
-        Some(WEEKLY_PATCH) if is_last_week => ("Last Week's Jams".into(), KindTint::Green),
-        Some(WEEKLY_PATCH) => ("Weekly Jams".into(), KindTint::Green),
-        Some(DAILY_PATCH) => ("Daily Jams".into(), KindTint::Blue),
+        Some(WEEKLY_PATCH) if is_last_week => ("Last Week's Jams".into(), Tint::Green),
+        Some(WEEKLY_PATCH) => ("Weekly Jams".into(), Tint::Green),
+        Some(DAILY_PATCH) => ("Daily Jams".into(), Tint::Blue),
         _ => match yearly_name(playlist) {
-            Some(name) => (name, KindTint::Red),
-            None => (playlist.title.clone(), KindTint::Blue),
+            Some(name) => (name, Tint::Red),
+            None => (playlist.title.clone(), Tint::Blue),
         },
+    }
+}
+
+impl From<Tint> for KindTint {
+    fn from(tint: Tint) -> Self {
+        match tint {
+            Tint::Green => KindTint::Green,
+            Tint::Blue => KindTint::Blue,
+            Tint::Red => KindTint::Red,
+        }
     }
 }
 
 /// "2025 Top Discoveries" for a yearly playlist, without the year where
 /// there is none to be found; none for the others.
-fn yearly_name(playlist: &lb::Playlist) -> Option<String> {
+pub(crate) fn yearly_name(playlist: &lb::Playlist) -> Option<String> {
     let patch = playlist.source_patch.as_deref();
     let (name, patch_end) = match patch {
         Some(patch) => YEARLY_PATCHES
@@ -346,35 +370,53 @@ fn yearly_name(playlist: &lb::Playlist) -> Option<String> {
 }
 
 /// The first four digits on their own in `text`.
-fn year_in(text: &str) -> Option<&str> {
+pub(crate) fn year_in(text: &str) -> Option<&str> {
     text.split(|letter: char| !letter.is_ascii_digit())
         .find(|digits| digits.len() == 4)
 }
 
-/// The tiles of `playlists`, newest first. The newest weekly playlist is
-/// this week's; the one made a week before it is last week's; any older
-/// is a weekly playlist like it, told apart by its name beneath.
-fn tiles(playlists: &[lb::Playlist]) -> Vec<AlbumTile> {
+/// Each of `playlists`, newest first, and whether it is last week's. The
+/// newest weekly playlist is this week's; the one made a week before it is
+/// last week's; any older is a weekly playlist like it.
+pub(crate) fn with_last_week(
+    playlists: &[lb::Playlist],
+) -> impl Iterator<Item = (&lb::Playlist, bool)> {
     let is_weekly =
         |playlist: &lb::Playlist| playlist.source_patch.as_deref() == Some(WEEKLY_PATCH);
     let newest_weekly_day = (playlists.iter())
         .find(|playlist| is_weekly(playlist))
         .and_then(lb::Playlist::day_number);
-    (playlists.iter())
-        .map(|playlist| {
-            let is_last_week = match (newest_weekly_day, playlist.day_number()) {
-                (Some(newest), Some(day)) => LAST_WEEK_DAYS.contains(&(newest - day)),
-                _ => false,
-            };
-            let (title, tint) = kind_of(playlist, is_last_week);
-            // The playlist's own name, with its date, under a name for its kind.
-            let own_name = (playlist.title != title).then(|| unlinked(playlist.title.clone()));
+    playlists.iter().map(move |playlist| {
+        let is_last_week = match (newest_weekly_day, playlist.day_number()) {
+            (Some(newest), Some(day)) => LAST_WEEK_DAYS.contains(&(newest - day)),
+            _ => false,
+        };
+        (playlist, is_last_week)
+    })
+}
+
+/// What the tile of a playlist says, and its colour.
+pub(crate) fn kind_summary(playlist: &lb::Playlist, is_last_week: bool) -> (Tile, Tint) {
+    let (title, tint) = kind_name(playlist, is_last_week);
+    // The playlist's own name, with its date, under a name for its kind.
+    let own_name = (playlist.title != title).then(|| Credit::unlinked(playlist.title.clone()));
+    let tile = Tile {
+        title,
+        names: own_name.into_iter().collect(),
+        link: format!("createdfor:{}", playlist.mbid),
+        ..Tile::default()
+    };
+    (tile, tint)
+}
+
+/// The tiles of `playlists`, each weekly one told apart by its name beneath.
+fn tiles(playlists: &[lb::Playlist]) -> Vec<AlbumTile> {
+    with_last_week(playlists)
+        .map(|(playlist, is_last_week)| {
+            let (tile, tint) = kind_summary(playlist, is_last_week);
             AlbumTile {
-                title: title.into(),
-                names: names(own_name.into_iter().collect()),
-                link: format!("createdfor:{}", playlist.mbid).into(),
-                tint,
-                ..AlbumTile::default()
+                tint: tint.into(),
+                ..tile.into()
             }
         })
         .collect()
@@ -392,7 +434,7 @@ fn keep_fetched(browser: &Shared, answers: &Answers, user: &str, playlist: lb::P
 
 /// Whether ListenBrainz answered that the rate limit is reached, which ends
 /// a round of fetches.
-fn is_rate_limited(fetched: &Result<lb::Playlist, lb::Error>) -> bool {
+pub(crate) fn is_rate_limited(fetched: &Result<lb::Playlist, lb::Error>) -> bool {
     matches!(fetched, Err(lb::Error::RateLimited { .. }))
 }
 
@@ -469,7 +511,7 @@ async fn match_shelf(browser: &Shared, answers: &Answers, user: &str) {
 /// The library's song of each of `tracks` as `song_of` gives it, none for
 /// one it lacks, one track after another so a playlist of fifty is not
 /// fifty searches at once.
-async fn look_up(
+pub(crate) async fn look_up(
     tracks: &[lb::PlaylistTrack],
     song_of: impl AsyncFn(&lb::PlaylistTrack) -> opensubsonic::Result<Option<Child>>,
 ) -> opensubsonic::Result<Vec<Option<Child>>> {
@@ -552,7 +594,7 @@ fn banners_of(b: &Browser) -> Vec<Option<String>> {
 /// Each playlist's banner, those first in line choosing first: the banner
 /// of the artist with most tracks in it that has one no playlist before it
 /// shows.
-fn shelf_banners(
+pub(crate) fn shelf_banners(
     playlists: &[lb::Playlist],
     fetched: &HashMap<String, lb::Playlist>,
     artists: &[ArtistID3],
@@ -711,7 +753,7 @@ fn show(ui: &AppWindow, browser: &Shared, opened: Opened) {
     let (songs, rows) = songs_and_rows(&playlist.tracks, songs);
     {
         let mut b = browser.borrow_mut();
-        show_songs(&mut b, songs, rows);
+        show_songs(&mut b, songs, rows.into_iter().map(Track::from).collect());
         let facts = match is_matched {
             true => facts(&b, total),
             false => count(total, "track", "tracks"),
@@ -725,10 +767,10 @@ fn show(ui: &AppWindow, browser: &Shared, opened: Opened) {
 
 /// The page's songs and rows of `tracks` with `songs`, the library's of
 /// each: a missing song and a greyed row for a track it lacks.
-fn songs_and_rows(
+pub(crate) fn songs_and_rows(
     tracks: &[lb::PlaylistTrack],
     songs: Vec<Option<Child>>,
-) -> (Vec<Child>, Vec<Track>) {
+) -> (Vec<Child>, Vec<TrackRow>) {
     (tracks.iter().zip(songs))
         .map(|(track, song)| match song {
             Some(song) => {
@@ -810,7 +852,7 @@ fn show_found(
         let mut b = browser.borrow_mut();
         for (row, (song, track_row)) in songs.into_iter().zip(rows).enumerate() {
             if b.songs[row] != song {
-                b.tracks.set_row_data(row, track_row);
+                b.tracks.set_row_data(row, track_row.into());
                 b.songs[row] = song;
             }
         }
@@ -885,7 +927,11 @@ pub(super) fn save(ui: &AppWindow, browser: &Shared) {
 
 /// Makes the playlist unless the name is taken, as the server has the
 /// names now: those kept may be from up to an hour ago. Whether it did.
-async fn save_new(client: &Client, name: &str, ids: &[String]) -> opensubsonic::Result<bool> {
+pub(crate) async fn save_new(
+    client: &Client,
+    name: &str,
+    ids: &[String],
+) -> opensubsonic::Result<bool> {
     let playlists = client.asking_the_server().get_playlists(None).await?;
     if is_taken(&playlists.playlist, name) {
         return Ok(false);
@@ -928,6 +974,11 @@ mod tests {
             date: Some(date.into()),
             ..made(title, Some(patch))
         }
+    }
+
+    fn kind_of(playlist: &lb::Playlist, is_last_week: bool) -> (String, KindTint) {
+        let (name, tint) = kind_name(playlist, is_last_week);
+        (name, tint.into())
     }
 
     fn kind(patch: Option<&str>, is_last_week: bool) -> (String, KindTint) {
@@ -1471,5 +1522,82 @@ pub(crate) mod testing {
     /// Where the calls go: the stand-in, or an address nothing answers.
     pub(super) fn root() -> String {
         (ROOT.lock().unwrap().clone()).unwrap_or_else(|| "http://127.0.0.1:9/1/".to_owned())
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    fn weekly(date: &str) -> lb::Playlist {
+        lb::Playlist {
+            mbid: date.into(),
+            title: date.into(),
+            date: Some(date.into()),
+            source_patch: Some(WEEKLY_PATCH.into()),
+            annotation: None,
+            last_modified_at: None,
+            tracks: Vec::new(),
+        }
+    }
+
+    fn wanted() -> lb::PlaylistTrack {
+        lb::PlaylistTrack {
+            title: "Gone".into(),
+            artist: "Bo".into(),
+            duration_ms: Some(65_000),
+            recording_mbid: None,
+            artists: Vec::new(),
+            artist_mbids: Vec::new(),
+            album: None,
+        }
+    }
+
+    #[test]
+    fn a_kind_has_a_plain_tint() {
+        let playlist = weekly("2026-08-16T22:00:00+00:00");
+        assert_eq!(
+            kind_name(&playlist, true),
+            ("Last Week's Jams".into(), Tint::Green)
+        );
+    }
+
+    #[test]
+    fn a_tile_names_its_kind_over_the_playlists_own_name() {
+        let playlist = weekly("2026-08-16T22:00:00+00:00");
+        let expected = Tile {
+            title: "Weekly Jams".into(),
+            names: vec![Credit::unlinked(playlist.title.clone())],
+            link: format!("createdfor:{}", playlist.mbid),
+            folder: false,
+        };
+        assert_eq!(kind_summary(&playlist, false), (expected, Tint::Green));
+    }
+
+    #[test]
+    fn the_week_before_the_newest_is_marked() {
+        let playlists = [
+            weekly("2026-08-23T22:00:00+00:00"),
+            weekly("2026-08-16T22:00:00+00:00"),
+        ];
+        let last: Vec<bool> = with_last_week(&playlists).map(|(_, last)| last).collect();
+        assert_eq!(last, [false, true]);
+    }
+
+    #[test]
+    fn a_missing_track_is_a_plain_greyed_row() {
+        let row = missing_row(&wanted());
+        assert_eq!(row.names, [Credit::unlinked("Bo".into())]);
+        assert_eq!(
+            (row.split, row.duration.as_str(), row.unavailable),
+            (1, "1:05", true)
+        );
+    }
+
+    #[test]
+    fn songs_and_plain_rows_stay_in_step() {
+        let (songs, rows) = songs_and_rows(&[wanted()], vec![None]);
+        assert_eq!(songs, [missing_song(&wanted())]);
+        assert_eq!(rows, [missing_row(&wanted())]);
     }
 }

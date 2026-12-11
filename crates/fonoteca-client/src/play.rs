@@ -23,6 +23,7 @@ use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, Timer, TimerMo
 
 use crate::queue::{Moved, Plan, Queue, Row, Shape, plan, run_from};
 use crate::radio;
+use crate::rows::QueueEntry;
 use crate::{
     AppWindow, Name, Page, PathStep, QueueLine, browse, lyrics, offline, prefs, queue_drag,
     waveform,
@@ -46,12 +47,12 @@ const LINE_COVER_SIZE: f32 = 40.0;
 /// How many songs of the queue the now playing sheet lists, from the one
 /// playing on.
 // ponytail: a fixed window; page through it once queues that long need reordering.
-const QUEUE_SHOWN: usize = 100;
+pub(crate) const QUEUE_SHOWN: usize = 100;
 /// What the line under a station's name says.
 const LIVE_RADIO: &str = "Live radio";
 
 /// How many rows of the songs played before the one playing the sheet lists.
-const PREVIOUS_SHOWN: usize = 50;
+pub(crate) const PREVIOUS_SHOWN: usize = 50;
 
 #[derive(Default)]
 pub struct Playing {
@@ -718,7 +719,7 @@ fn play(
 
 /// The queue of a page's `songs` and the song to play from in it: the
 /// `start`th, or first when the page is `shuffled`.
-fn page_queue(songs: Vec<Child>, start: usize, shuffled: bool) -> (Queue, usize) {
+pub(crate) fn page_queue(songs: Vec<Child>, start: usize, shuffled: bool) -> (Queue, usize) {
     let mut queue = Queue::from_page(songs, start);
     if shuffled && start < queue.len() {
         queue.shuffle(Some(start), seed());
@@ -1208,7 +1209,7 @@ fn show(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
 }
 
 /// The signal path's light by name, as Roon names it.
-fn quality_name(quality: Quality) -> &'static str {
+pub(crate) fn quality_name(quality: Quality) -> &'static str {
     match quality {
         Quality::Lossless => "Lossless",
         Quality::Enhanced => "Enhanced",
@@ -1452,11 +1453,29 @@ fn show_covers(
     }
 }
 
-/// The line of the sheet's list for a `row`.
+/// The line of the sheet's list for a `row`, with the cover it has seen.
 fn queue_line(p: &Playing, row: &Row) -> QueueLine {
-    let songs: Vec<&Child> = row.songs.clone().filter_map(|at| p.queue.get(at)).collect();
+    let entry = queue_entry(&p.queue, p.shown, row);
+    QueueLine {
+        title: entry.title.into(),
+        details: entry.details.into(),
+        cover: entry
+            .cover_art
+            .and_then(|cover| p.covers.get(&cover).cloned())
+            .unwrap_or_default(),
+        album: entry.album.into(),
+        current: entry.current,
+        work: entry.work,
+        expanded: entry.expanded,
+        part: entry.part,
+    }
+}
+
+/// What the line for a `row` of `queue` says while the song at `shown` plays.
+pub(crate) fn queue_entry(queue: &Queue, shown: Option<usize>, row: &Row) -> QueueEntry {
+    let songs: Vec<&Child> = row.songs.clone().filter_map(|at| queue.get(at)).collect();
     let song = songs[0];
-    let playing_at = p.shown.filter(|shown| row.songs.contains(shown));
+    let playing_at = shown.filter(|shown| row.songs.contains(shown));
     let (title, details) = match row.shape {
         Shape::Work { .. } => (
             work_name(song),
@@ -1465,19 +1484,14 @@ fn queue_line(p: &Playing, row: &Row) -> QueueLine {
         Shape::Movement => (movement_name(song), queue_details(song)),
         Shape::Song => (song.title.clone(), queue_details(song)),
     };
-    QueueLine {
-        title: title.into(),
-        details: details.into(),
-        cover: song
-            .cover_art
-            .as_ref()
-            .and_then(|cover| p.covers.get(cover))
-            .cloned()
-            .unwrap_or_default(),
+    QueueEntry {
+        title,
+        details,
+        cover_art: song.cover_art.clone(),
         album: song
             .album_id
             .as_ref()
-            .map_or_else(SharedString::new, |id| format!("album:{id}").into()),
+            .map_or_else(String::new, |id| format!("album:{id}")),
         current: playing_at.is_some(),
         work: matches!(row.shape, Shape::Work { .. }),
         expanded: matches!(row.shape, Shape::Work { expanded: true, .. }),
@@ -1485,13 +1499,13 @@ fn queue_line(p: &Playing, row: &Row) -> QueueLine {
     }
 }
 
-fn work_name(song: &Child) -> String {
+pub(crate) fn work_name(song: &Child) -> String {
     song.works
         .first()
         .map_or_else(|| song.title.clone(), |work| work.name.clone())
 }
 
-fn movement_name(song: &Child) -> String {
+pub(crate) fn movement_name(song: &Child) -> String {
     song.movements
         .first()
         .map_or_else(|| song.title.clone(), |movement| movement.name.clone())
@@ -1500,7 +1514,7 @@ fn movement_name(song: &Child) -> String {
 /// A work's movements, its artists and length; while one of them plays
 /// (`playing`, its place among them), which, so a closed row still says
 /// where the sheet is.
-fn work_details(movements: &[&Child], playing: Option<usize>) -> String {
+pub(crate) fn work_details(movements: &[&Child], playing: Option<usize>) -> String {
     let count = movements.len();
     let first = match playing {
         Some(at) => format!(
@@ -1523,12 +1537,12 @@ fn work_details(movements: &[&Child], playing: Option<usize>) -> String {
 }
 
 /// A queued song's artists and length.
-fn queue_details(song: &Child) -> String {
+pub(crate) fn queue_details(song: &Child) -> String {
     artists_and_length(song, song.duration)
 }
 
 /// `song`'s artists, and `seconds` if there are any.
-fn artists_and_length(song: &Child, seconds: Option<i64>) -> String {
+pub(crate) fn artists_and_length(song: &Child, seconds: Option<i64>) -> String {
     let artists: Vec<String> = browse::song_names(song)
         .into_iter()
         .map(|name| name.label.into())
@@ -1696,7 +1710,7 @@ fn remember_expanded_works(queue: &Queue) {
 
 /// The songs of a song's, an album's, a playlist's, a folder's or an
 /// artist's link, in their order: an artist's those of their own albums.
-async fn songs_of(
+pub(crate) async fn songs_of(
     client: &Client,
     kept: &offline::Downloads,
     offline: bool,
@@ -1733,7 +1747,7 @@ async fn songs_of(
 }
 
 /// The songs of the album `id`, in their order.
-async fn album_songs(
+pub(crate) async fn album_songs(
     client: &Client,
     kept: &offline::Downloads,
     offline: bool,
@@ -1827,7 +1841,7 @@ const TRANSCODE_OFFSET: &str = "transcodeOffset";
 /// `downloads` is read from its whole file, which seeks on disk. Runs on the
 /// player's thread.
 #[cfg(not(target_family = "wasm"))]
-fn fetch(client: Arc<Client>, downloads: offline::Downloads) -> playback::Fetch {
+pub(crate) fn fetch(client: Arc<Client>, downloads: offline::Downloads) -> playback::Fetch {
     let runtime = tokio::runtime::Handle::current();
     let folder = cache();
     Box::new(move |track: &Track, seconds: f64| {
@@ -1867,7 +1881,7 @@ fn fetch(client: Arc<Client>, downloads: offline::Downloads) -> playback::Fetch 
 /// fonoteca-client in the system's cache folder, or on Android in a cache
 /// folder in the app's own, the only place it may write.
 #[cfg(not(target_family = "wasm"))]
-fn cache() -> PathBuf {
+pub(crate) fn cache() -> PathBuf {
     #[cfg(target_os = "android")]
     let folder = prefs::FOLDER.get().map(|folder| folder.join("cache"));
     #[cfg(target_os = "macos")]
@@ -2071,5 +2085,34 @@ pub(crate) mod testing {
     /// The album whose motion cover is kept.
     pub(crate) fn motion_album() -> Option<String> {
         browse::playing_motion_album(&handles().0)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_queue_line_names_its_song_and_links_its_album() {
+        let song: Child = serde_json::from_value(serde_json::json!(
+            { "id": "s", "isDir": false, "title": "So What", "artist": "Miles",
+              "duration": 65, "albumId": "k", "coverArt": "c" }
+        ))
+        .unwrap();
+        let queue = Queue::new(vec![song]);
+        let row = Row {
+            songs: 0..1,
+            shape: Shape::Song,
+        };
+        let expected = QueueEntry {
+            title: "So What".into(),
+            details: "Miles · 1:05".into(),
+            cover_art: Some("c".into()),
+            album: "album:k".into(),
+            current: true,
+            ..QueueEntry::default()
+        };
+        assert_eq!(queue_entry(&queue, Some(0), &row), expected);
+        assert!(!queue_entry(&queue, None, &row).current);
     }
 }

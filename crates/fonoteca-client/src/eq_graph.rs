@@ -114,7 +114,7 @@ pub fn moved(band: &Band, x: f64, y: f64) -> Band {
 }
 
 /// How many dB all the bands together change `frequency` by.
-fn total_response(bands: &[Band], frequency: f64) -> f64 {
+pub(crate) fn total_response(bands: &[Band], frequency: f64) -> f64 {
     bands
         .iter()
         .map(|band| band.response(CURVE_RATE, frequency))

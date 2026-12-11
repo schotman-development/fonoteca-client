@@ -3,6 +3,7 @@
 //! order. The server learns of each play from the scrobbler.
 
 use super::*;
+use crate::rows::{Credit, Tile};
 
 /// The albums the server last listed as played most recently, and the
 /// shelves' tiles made of them.
@@ -58,7 +59,7 @@ pub(super) fn ask(ui: &AppWindow, browser: &Shared) {
     .expect("the event loop is running");
 }
 
-async fn played_last(client: &Client) -> opensubsonic::Result<Vec<AlbumID3>> {
+pub(crate) async fn played_last(client: &Client) -> opensubsonic::Result<Vec<AlbumID3>> {
     let options = ListOptions {
         size: Some(RECENT as u32),
         ..ListOptions::default()
@@ -123,7 +124,7 @@ fn draw(ui: &AppWindow, browser: &Shared) {
 fn album_tiles(b: &Browser) -> Vec<(AlbumTile, Option<String>)> {
     (b.played.albums.iter())
         .map(|album| {
-            let (mut tile, cover) = album_tile(album, album_names(album));
+            let (mut tile, cover) = album_tile(album, album_credits(album));
             tile.downloaded = b.downloads.is_kept(&tile.link);
             (tile, cover)
         })
@@ -134,18 +135,11 @@ fn album_tiles(b: &Browser) -> Vec<(AlbumTile, Option<String>)> {
 /// many albums they have.
 fn artist_tiles(b: &Browser) -> Vec<(AlbumTile, Option<String>)> {
     (artists_of(&b.played.albums).into_iter())
-        .map(|name| {
-            let id = name.link.strip_prefix("artist:").unwrap_or_default();
+        .map(|credit| {
+            let id = credit.link.strip_prefix("artist:").unwrap_or_default();
             match b.artists.iter().find(|artist| artist.id == id) {
                 Some(artist) => artist_tile(artist),
-                None => {
-                    let tile = AlbumTile {
-                        title: name.label,
-                        link: name.link,
-                        ..AlbumTile::default()
-                    };
-                    (tile, None)
-                }
+                None => (credited_summary(credit).into(), None),
             }
         })
         .collect()
@@ -153,11 +147,20 @@ fn artist_tiles(b: &Browser) -> Vec<(AlbumTile, Option<String>)> {
 
 /// The artists credited on `albums`, in their order and each once: those
 /// with an id, which their tiles open.
-fn artists_of(albums: &[AlbumID3]) -> Vec<Name> {
+fn artists_of(albums: &[AlbumID3]) -> Vec<Credit> {
     let mut seen = HashSet::new();
-    (albums.iter().flat_map(album_names))
-        .filter(|name| !name.link.is_empty() && seen.insert(name.link.clone()))
+    (albums.iter().flat_map(album_credits))
+        .filter(|credit| !credit.link.is_empty() && seen.insert(credit.link.clone()))
         .collect()
+}
+
+/// An artist known only from an album's credit.
+pub(crate) fn credited_summary(credit: Credit) -> Tile {
+    Tile {
+        title: credit.label,
+        link: credit.link,
+        ..Tile::default()
+    }
 }
 
 #[cfg(test)]
@@ -179,8 +182,22 @@ mod tests {
             album(r#""artists":[{"id":"r3","name":"Anna Bach"},{"id":"r1","name":"Mara Lind"}]"#),
         ];
         let links: Vec<String> = (artists_of(&albums).iter())
-            .map(|name| name.link.to_string())
+            .map(|credit| credit.link.clone())
             .collect();
         assert_eq!(links, ["artist:r1", "artist:r3"]);
+    }
+
+    #[test]
+    fn an_artist_without_a_record_is_the_credit_alone() {
+        let credit = Credit {
+            label: "Mara Lind".into(),
+            link: "artist:r1".into(),
+        };
+        let expected = Tile {
+            title: "Mara Lind".into(),
+            link: "artist:r1".into(),
+            ..Tile::default()
+        };
+        assert_eq!(credited_summary(credit), expected);
     }
 }

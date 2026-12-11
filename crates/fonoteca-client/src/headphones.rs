@@ -12,7 +12,7 @@ use crate::prefs::Equalizer;
 use crate::{AppWindow, HeadphonePresetLine, HeadphoneRow};
 
 /// How many matches are listed; typing more narrows them.
-const MAX_ROWS: usize = 200;
+pub(crate) const MAX_ROWS: usize = 200;
 
 #[derive(Default)]
 struct Picker {
@@ -120,9 +120,29 @@ fn show_picked(ui: &AppWindow, picker: &Picker) {
 }
 
 fn preset_line(preset: &Preset) -> HeadphonePresetLine {
+    let text = preset_text(preset);
     HeadphonePresetLine {
-        author: preset.author.as_str().into(),
-        details: preset.details.as_str().into(),
+        author: text.author.into(),
+        details: text.details.into(),
+        summary: text.summary.into(),
+        link: text.link.into(),
+        problem: text.problem.into(),
+    }
+}
+
+/// What a preset's line says; `link` is only ever a web address.
+pub(crate) struct PresetText {
+    pub(crate) author: String,
+    pub(crate) details: String,
+    pub(crate) summary: String,
+    pub(crate) link: String,
+    pub(crate) problem: String,
+}
+
+pub(crate) fn preset_text(preset: &Preset) -> PresetText {
+    PresetText {
+        author: preset.author.clone(),
+        details: preset.details.clone(),
         summary: format!(
             "{} {}, preamp {} dB",
             preset.bands.len(),
@@ -132,20 +152,19 @@ fn preset_line(preset: &Preset) -> HeadphonePresetLine {
                 "bands"
             },
             preset.gain
-        )
-        .into(),
+        ),
         link: preset
             .link
             .as_deref()
             .filter(|link| link.starts_with("https://") || link.starts_with("http://"))
             .unwrap_or_default()
-            .into(),
-        problem: preset.equalizer().err().unwrap_or_default().into(),
+            .to_owned(),
+        problem: preset.equalizer().err().unwrap_or_default(),
     }
 }
 
 /// What is under the search: how many it found, or what to type.
-fn note(query: &str, found: usize, catalog: &Catalog) -> String {
+pub(crate) fn note(query: &str, found: usize, catalog: &Catalog) -> String {
     if query.trim().is_empty() {
         return format!(
             "Type a brand or a model: {} headphones from {} brands.",
@@ -163,7 +182,7 @@ fn note(query: &str, found: usize, catalog: &Catalog) -> String {
     }
 }
 
-fn kind(subtype: &str) -> &str {
+pub(crate) fn kind(subtype: &str) -> &str {
     match subtype {
         "in_ear" => "In-ear",
         "over_the_ear" => "Over-ear",

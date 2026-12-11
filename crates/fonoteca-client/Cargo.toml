@@ -7,6 +7,10 @@ repository.workspace = true
 publish = false
 default-run = "fonoteca-client"
 
+[features]
+# The rewritten UI, built beside this one.
+next = []
+
 [dependencies]
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 listenbrainz = { path = "../listenbrainz" }

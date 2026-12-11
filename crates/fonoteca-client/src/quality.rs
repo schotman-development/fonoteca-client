@@ -7,7 +7,7 @@ use crate::prefs::{Prefs, StreamQuality};
 /// `format` the server is asked for. The first is the song as it is kept.
 const FORMATS: [&str; 4] = ["raw", "mp3", "opus", "aac"];
 /// The settings' bitrates in kbit/s, in their order.
-const BITRATES: [u32; 7] = [320, 256, 192, 160, 128, 96, 64];
+pub(crate) const BITRATES: [u32; 7] = [320, 256, 192, 160, 128, 96, 64];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Connection {

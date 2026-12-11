@@ -37,6 +37,7 @@ use slint::{
     TimerMode, VecModel,
 };
 
+use crate::rows::{Credit, Tile, TrackRow};
 use crate::{
     AlbumTile, AppWindow, ColumnChoice, Detail, Drag, Icons, Name, NavEntry, Page, Stat,
     StationRow, StationShelf, TagChoice, TagRow, Track, TrackColumn, TrackLine, answers, catalogue,
@@ -44,10 +45,10 @@ use crate::{
 };
 
 pub(crate) mod created_for;
-mod listens;
-mod played;
-mod search;
-mod stats;
+pub(crate) mod listens;
+pub(crate) mod played;
+pub(crate) mod search;
+pub(crate) mod stats;
 #[cfg(test)]
 pub use stats::TEST_ROOTS as LISTENBRAINZ_ROOTS;
 pub(crate) mod matching;
@@ -55,10 +56,10 @@ pub(crate) mod matching;
 /// The newest albums on the home page, and the albums played last.
 const RECENT: usize = 24;
 /// The artists or albums a genre's shelves show before "See all".
-const SHELF: usize = 24;
+pub(crate) const SHELF: usize = 24;
 /// The radio directory's shelves on the radio page, by title and genre tag,
 /// music only; the first has the stations with the most votes of all.
-const GENRES: [(&str, &str); 27] = [
+pub(crate) const GENRES: [(&str, &str); 27] = [
     ("Top worldwide", ""),
     ("Pop", "pop"),
     ("Rock", "rock"),
@@ -93,8 +94,8 @@ const LOCAL: usize = GENRES.len();
 const GENRE_RADIO: usize = LOCAL + 1;
 /// How many stations a shelf shows, and a genre's page asks for at a time;
 /// how many of each language its first page has.
-const SHELF_STATIONS: u32 = 12;
-const GENRE_STATIONS: u32 = 60;
+pub(crate) const SHELF_STATIONS: u32 = 12;
+pub(crate) const GENRE_STATIONS: u32 = 60;
 const GENRE_IN_LANGUAGE: u32 = 100;
 /// How the app names itself to the radio directory.
 pub(crate) const USER_AGENT: &str = concat!("fonoteca-client/", env!("CARGO_PKG_VERSION"));
@@ -556,14 +557,14 @@ fn downloads_page(ui: &AppWindow, browser: &Shared) {
     for item in browser.borrow().downloads.items() {
         match item {
             offline::Item::Album(album) => {
-                tiles.push(album_tile(&album.album, album_names(&album.album)))
+                tiles.push(album_tile(&album.album, album_credits(&album.album)))
             }
             offline::Item::Playlist(playlist) => tiles.push(playlist_tile(&playlist.playlist)),
             offline::Item::Song(song) => songs.push(*song),
             offline::Item::Folder(folder) => tiles.push(music_folder_tile(&folder)),
         }
     }
-    let rows: Vec<Track> = songs.iter().map(song_track).collect();
+    let rows: Vec<Track> = songs.iter().map(song_track).map(Track::from).collect();
     show_songs(&mut browser.borrow_mut(), songs, rows);
     add_tiles(ui, browser, tiles);
     show_downloads(ui, browser);
@@ -1387,7 +1388,7 @@ fn show_track_selection(b: &Browser) {
 
 /// For each of `selected` rows in a column, whether the row above it and the
 /// row below it are selected as well; none of a row that isn't selected.
-fn joined(selected: &[bool]) -> Vec<(bool, bool)> {
+pub(crate) fn joined(selected: &[bool]) -> Vec<(bool, bool)> {
     (0..selected.len())
         .map(|at| {
             let next_to = |other: Option<usize>| {
@@ -1476,7 +1477,7 @@ fn pick_all(b: &mut Browser, links: &[String]) {
 
 /// A song's page, or a folder's for a folder in one, which also stands for
 /// it in the selection.
-fn song_link(song: &Child) -> String {
+pub(crate) fn song_link(song: &Child) -> String {
     if song.is_dir {
         format!("folder:{}", song.id)
     } else {
@@ -1887,7 +1888,7 @@ fn sections_of(b: &Browser) -> Vec<(String, &str, &str)> {
 /// tags where the server has them, the radio and the history, the library's
 /// pages, with the composers and compositions where the server has them,
 /// and every playlist, those in folders too.
-fn sections(
+pub(crate) fn sections(
     playlists: &[Playlist],
     compositions: bool,
     tags: bool,
@@ -1926,7 +1927,7 @@ fn sections(
 }
 
 /// A playlist folder or a playlist, in the order of those beside it.
-enum Placed<'a> {
+pub(crate) enum Placed<'a> {
     Folder(&'a PlaylistFolder),
     Playlist(&'a Playlist),
 }
@@ -1934,7 +1935,7 @@ enum Placed<'a> {
 /// The playlists, in the server's order; or with `folders`, the folders and
 /// playlists at the top level, or in `folder`, in the order the user put
 /// them in, then by name.
-fn placed<'a>(
+pub(crate) fn placed<'a>(
     playlists: &'a [Playlist],
     folders: Option<&'a [PlaylistFolder]>,
     folder: Option<&str>,
@@ -1963,9 +1964,9 @@ fn placed<'a>(
 
 /// A playlist folder or tag: its id, its name and the one it is in, `None`
 /// at the top level, as is one in a folder or tag that isn't known.
-type Node<'a> = (&'a str, &'a str, Option<&'a str>);
+pub(crate) type Node<'a> = (&'a str, &'a str, Option<&'a str>);
 
-fn rooted<'a>(nodes: impl Iterator<Item = Node<'a>>) -> Vec<Node<'a>> {
+pub(crate) fn rooted<'a>(nodes: impl Iterator<Item = Node<'a>>) -> Vec<Node<'a>> {
     let nodes: Vec<Node> = nodes.collect();
     let ids: HashSet<&str> = nodes.iter().map(|node| node.0).collect();
     nodes
@@ -1974,14 +1975,14 @@ fn rooted<'a>(nodes: impl Iterator<Item = Node<'a>>) -> Vec<Node<'a>> {
         .collect()
 }
 
-fn folder_nodes(folders: &[PlaylistFolder]) -> Vec<Node<'_>> {
+pub(crate) fn folder_nodes(folders: &[PlaylistFolder]) -> Vec<Node<'_>> {
     rooted(folders.iter().map(|folder| {
         let parent = folder.parent_id.as_deref();
         (folder.id.as_str(), folder.name.as_str(), parent)
     }))
 }
 
-fn tag_nodes(tags: &[Tag]) -> Vec<Node<'_>> {
+pub(crate) fn tag_nodes(tags: &[Tag]) -> Vec<Node<'_>> {
     rooted(
         tags.iter()
             .map(|tag| (tag.id.as_str(), tag.name.as_str(), tag.parent_id.as_deref())),
@@ -1990,7 +1991,7 @@ fn tag_nodes(tags: &[Tag]) -> Vec<Node<'_>> {
 
 /// The nodes, each followed by those in it and with how deep it sits, those
 /// beside each other by name.
-fn tree<'a>(nodes: &[Node<'a>]) -> Vec<(Node<'a>, usize)> {
+pub(crate) fn tree<'a>(nodes: &[Node<'a>]) -> Vec<(Node<'a>, usize)> {
     fn under<'a>(
         nodes: &[Node<'a>],
         parent: Option<&str>,
@@ -2017,7 +2018,7 @@ fn tree<'a>(nodes: &[Node<'a>]) -> Vec<(Node<'a>, usize)> {
 }
 
 /// Whether `id` sits somewhere in `ancestor`.
-fn within(nodes: &[Node], id: &str, ancestor: &str) -> bool {
+pub(crate) fn within(nodes: &[Node], id: &str, ancestor: &str) -> bool {
     let mut at = id;
     for _ in 0..nodes.len() {
         let Some(parent) = nodes
@@ -2036,7 +2037,7 @@ fn within(nodes: &[Node], id: &str, ancestor: &str) -> bool {
 }
 
 /// "Mood / Calm": the names of the node and of those it is in.
-fn path(nodes: &[Node], id: &str) -> String {
+pub(crate) fn path(nodes: &[Node], id: &str) -> String {
     let mut names = Vec::new();
     let mut at = Some(id);
     while let Some(id) = at
@@ -2054,17 +2055,22 @@ fn path(nodes: &[Node], id: &str) -> String {
 /// the one it is in, as names linking to their ids: the top level, linking
 /// to "", then every other one but those in it.
 fn destinations(nodes: &[Node], moving: Option<&str>, from: Option<&str>) -> Vec<Name> {
-    let top = from.is_some().then(|| Name {
-        label: "Top level".into(),
-        link: "".into(),
-    });
+    from_credits(destination_credits(nodes, moving, from))
+}
+
+pub(crate) fn destination_credits(
+    nodes: &[Node],
+    moving: Option<&str>,
+    from: Option<&str>,
+) -> Vec<Credit> {
+    let top = from.is_some().then(|| Credit::unlinked("Top level".into()));
     let others = tree(nodes)
         .into_iter()
         .map(|(node, _)| node.0)
         .filter(|&id| Some(id) != from)
         .filter(|&id| moving.is_none_or(|moving| id != moving && !within(nodes, id, moving)))
-        .map(|id| Name {
-            label: path(nodes, id).into(),
+        .map(|id| Credit {
+            label: path(nodes, id),
             link: id.into(),
         });
     top.into_iter().chain(others).collect()
@@ -2362,7 +2368,7 @@ fn show_home(ui: &AppWindow, browser: &Shared) {
         let newest: Vec<_> = arranged(library, "", 2, true)
             .iter()
             .take(RECENT)
-            .map(|&i| album_tile(&library[i], album_names(&library[i])))
+            .map(|&i| album_tile(&library[i], album_credits(&library[i])))
             .collect();
         let shown = b.tiles.row_count() == newest.len()
             && (b.tiles.iter().zip(&newest)).all(|(shown, (tile, _))| is_same_album(&shown, tile));
@@ -2949,16 +2955,16 @@ fn playlist_moves(ui: &AppWindow, b: &Browser) {
 /// whether it is shown at first, what it shows of a row's item, and for
 /// numbers the value it sorts by; other columns sort by what they show. A
 /// count, as the plays, sorts the most first at first, its ties by name.
-struct Column<T> {
-    title: &'static str,
-    width: f32,
-    shown: bool,
-    cell: fn(&T) -> Vec<Name>,
-    number: Option<fn(&T) -> Option<f64>>,
-    is_count: bool,
+pub(crate) struct Column<T> {
+    pub(crate) title: &'static str,
+    pub(crate) width: f32,
+    pub(crate) shown: bool,
+    pub(crate) cell: fn(&T) -> Vec<Credit>,
+    pub(crate) number: Option<fn(&T) -> Option<f64>>,
+    pub(crate) is_count: bool,
 }
 
-const fn column<T>(title: &'static str, width: f32, cell: fn(&T) -> Vec<Name>) -> Column<T> {
+const fn column<T>(title: &'static str, width: f32, cell: fn(&T) -> Vec<Credit>) -> Column<T> {
     Column {
         title,
         width,
@@ -2972,7 +2978,7 @@ const fn column<T>(title: &'static str, width: f32, cell: fn(&T) -> Vec<Name>) -
 const fn numeric<T>(
     title: &'static str,
     width: f32,
-    cell: fn(&T) -> Vec<Name>,
+    cell: fn(&T) -> Vec<Credit>,
     number: fn(&T) -> Option<f64>,
 ) -> Column<T> {
     Column {
@@ -2985,7 +2991,7 @@ const fn numeric<T>(
 const fn tally<T>(
     title: &'static str,
     width: f32,
-    cell: fn(&T) -> Vec<Name>,
+    cell: fn(&T) -> Vec<Credit>,
     number: fn(&T) -> Option<f64>,
 ) -> Column<T> {
     Column {
@@ -2997,20 +3003,31 @@ const fn tally<T>(
 /// Which of a table's columns it shows, the one it is sorted by and whether
 /// that is turned around.
 #[derive(Default)]
-struct Table {
-    shown: Vec<bool>,
-    sort: Option<usize>,
-    descending: bool,
+pub(crate) struct Table {
+    pub(crate) shown: Vec<bool>,
+    pub(crate) sort: Option<usize>,
+    pub(crate) descending: bool,
 }
 
 impl Table {
     /// The indexes of the columns shown.
-    fn shown(&self) -> Vec<usize> {
+    pub(crate) fn shown(&self) -> Vec<usize> {
         (0..self.shown.len()).filter(|&c| self.shown[c]).collect()
     }
 
+    /// Sorts by `column`, or turns the order around when it already is. A column of counts starts
+    /// with the most.
+    pub(crate) fn sort_on(&mut self, column: usize, counts: bool) {
+        if self.sort == Some(column) {
+            self.descending = !self.descending;
+        } else {
+            self.sort = Some(column);
+            self.descending = counts;
+        }
+    }
+
     /// The table of its first `count` columns only.
-    fn first(&self, count: usize) -> Table {
+    pub(crate) fn first(&self, count: usize) -> Table {
         Table {
             shown: self.shown.iter().copied().take(count).collect(),
             sort: self.sort.filter(|&c| c < count),
@@ -3028,7 +3045,7 @@ fn piece_table(b: &Browser) -> Table {
 
 /// `table` of `PIECE_COLUMNS` without its last column, the plays, unless
 /// the server `counts_plays`.
-fn offered_piece_table(table: &Table, counts_plays: bool) -> Table {
+pub(crate) fn offered_piece_table(table: &Table, counts_plays: bool) -> Table {
     match counts_plays {
         true => table.first(PIECE_COLUMNS.len()),
         false => table.first(PIECE_COLUMNS.len() - 1),
@@ -3065,23 +3082,23 @@ fn table_mut(b: &mut Browser, page: Page) -> &mut Table {
 
 /// The column with the cover, the ones that take the room left over, and the
 /// one with the heart.
-const COVER: &str = "Cover";
-const TITLE: &str = "Title";
-const COMPOSITION: &str = "Composition";
-const LOVED: &str = "Loved";
+pub(crate) const COVER: &str = "Cover";
+pub(crate) const TITLE: &str = "Title";
+pub(crate) const COMPOSITION: &str = "Composition";
+pub(crate) const LOVED: &str = "Loved";
 
 /// The tracks table's columns: one for every field of a song in OpenSubsonic
 /// but the ids, which its links use.
 #[rustfmt::skip]
-const COLUMNS: &[Column<Child>] = &[
+pub(crate) const COLUMNS: &[Column<Child>] = &[
     Column { shown: true, ..column(COVER, LINE_COVER_SIZE, |_| Vec::new()) },
-    Column { shown: true, ..column(TITLE, 240.0, |song| vec![Name { label: song.title.as_str().into(), link: song_link(song).into() }]) },
-    Column { shown: true, ..column("Artists", 180.0, song_names) },
+    Column { shown: true, ..column(TITLE, 240.0, |song| vec![Credit { label: song.title.clone(), link: song_link(song) }]) },
+    Column { shown: true, ..column("Artists", 180.0, song_credits) },
     column("Display artist", 180.0, |song| text_of(&song.display_artist)),
-    Column { shown: true, ..column("Album", 200.0, |song| album_name(song).into_iter().collect()) },
-    column("Album artists", 180.0, |song| song.album_artists.iter().map(linked).collect()),
+    Column { shown: true, ..column("Album", 200.0, |song| album_credit(song).into_iter().collect()) },
+    column("Album artists", 180.0, |song| song.album_artists.iter().map(artist_credit).collect()),
     column("Display album artist", 180.0, |song| text_of(&song.display_album_artist)),
-    column("Contributors", 240.0, contributor_names),
+    column("Contributors", 240.0, contributor_credits),
     column("Composer", 180.0, |song| text_of(&song.display_composer)),
     numeric("Disc", 48.0, |song| number(song.disc_number), |song| float(song.disc_number)),
     numeric("Track", 56.0, |song| number(song.track), |song| float(song.track)),
@@ -3150,10 +3167,10 @@ const COLUMNS: &[Column<Child>] = &[
 /// year it was begun, periods by when they were. The plays come last, so
 /// that a server without them leaves the others in their places.
 #[rustfmt::skip]
-const PIECE_COLUMNS: &[Column<Composition>] = &[
+pub(crate) const PIECE_COLUMNS: &[Column<Composition>] = &[
     Column { shown: true, ..column(COVER, LINE_COVER_SIZE, |_| Vec::new()) },
-    Column { shown: true, ..column(COMPOSITION, 200.0, |piece| vec![Name { label: piece.name.as_str().into(), link: piece_link(piece).into() }]) },
-    Column { shown: true, ..column("Composer", 170.0, |piece| piece.composers.iter().map(composer_name).collect()) },
+    Column { shown: true, ..column(COMPOSITION, 200.0, |piece| vec![Credit { label: piece.name.clone(), link: piece_link(piece) }]) },
+    Column { shown: true, ..column("Composer", 170.0, |piece| piece.composers.iter().map(composer_credit).collect()) },
     Column { shown: true, ..numeric("Date", 88.0, |piece| text(&years(piece.composed.as_ref())), |piece| {
         let span = piece.composed.as_ref()?;
         float(span.from.as_ref().or(span.to.as_ref())?.year)
@@ -3166,7 +3183,7 @@ const PIECE_COLUMNS: &[Column<Composition>] = &[
     column("Key", 104.0, |piece| text_of(&piece.key)),
     numeric("Movements", 88.0, |piece| number(piece.movement_count), |piece| float(piece.movement_count)),
     numeric("Duration", 72.0, |piece| text(&piece.duration.map(duration).unwrap_or_default()), |piece| float(piece.duration)),
-    column("Lyricists", 170.0, |piece| piece.lyricists.iter().map(lyricist_name).collect()),
+    column("Lyricists", 170.0, |piece| piece.lyricists.iter().map(lyricist_credit).collect()),
     column("Languages", 120.0, |piece| text(&piece.languages.iter().map(|code| language(code)).collect::<Vec<_>>().join(", "))),
     Column { shown: true, ..numeric("Performances", 96.0, |piece| number(piece.album_count), |piece| float(piece.album_count)) },
     Column { shown: true, ..numeric(LOVED, 40.0, |_| Vec::new(), |piece| Some(if piece.starred.is_some() { 1.0 } else { 0.0 })) },
@@ -3176,20 +3193,23 @@ const PIECE_COLUMNS: &[Column<Composition>] = &[
 ];
 
 /// A cell of one plain value, or an empty one.
-fn text(value: &str) -> Vec<Name> {
+fn text(value: &str) -> Vec<Credit> {
     if value.is_empty() {
         Vec::new()
     } else {
-        vec![unlinked(value.to_owned())]
+        vec![Credit::unlinked(value.to_owned())]
     }
 }
 
-fn text_of(value: &Option<String>) -> Vec<Name> {
+fn text_of(value: &Option<String>) -> Vec<Credit> {
     text(value.as_deref().unwrap_or_default())
 }
 
-fn number(value: Option<i64>) -> Vec<Name> {
-    value.map(|n| unlinked(n.to_string())).into_iter().collect()
+fn number(value: Option<i64>) -> Vec<Credit> {
+    value
+        .map(|n| Credit::unlinked(n.to_string()))
+        .into_iter()
+        .collect()
 }
 
 fn float(value: Option<i64>) -> Option<f64> {
@@ -3197,21 +3217,21 @@ fn float(value: Option<i64>) -> Option<f64> {
 }
 
 /// The day of an ISO 8601 date and time.
-fn day(value: &Option<String>) -> Vec<Name> {
+fn day(value: &Option<String>) -> Vec<Credit> {
     text_of(&value.as_ref().map(|value| value.chars().take(10).collect()))
 }
 
-fn gain(gain: Option<f64>) -> Vec<Name> {
+fn gain(gain: Option<f64>) -> Vec<Credit> {
     text(&gain.map(|gain| format!("{gain:.2} dB")).unwrap_or_default())
 }
 
-fn peak(peak: Option<f64>) -> Vec<Name> {
+fn peak(peak: Option<f64>) -> Vec<Credit> {
     text(&peak.map(|peak| format!("{peak:.3}")).unwrap_or_default())
 }
 
 /// Everyone credited on a song, with what they did: "Anna Bach (performer,
 /// piano)".
-fn contributor_names(song: &Child) -> Vec<Name> {
+fn contributor_credits(song: &Child) -> Vec<Credit> {
     song.contributors
         .iter()
         .map(|contributor| {
@@ -3219,21 +3239,21 @@ fn contributor_names(song: &Child) -> Vec<Name> {
                 Some(sub) if !sub.is_empty() => format!("{}, {sub}", contributor.role),
                 _ => contributor.role.clone(),
             };
-            Name {
-                label: format!("{} ({role})", contributor.artist.name).into(),
-                ..linked(&contributor.artist)
+            Credit {
+                label: format!("{} ({role})", contributor.artist.name),
+                ..artist_credit(&contributor.artist)
             }
         })
         .collect()
 }
 
 /// The album of a song, linked when the server gives its id.
-fn album_name(song: &Child) -> Option<Name> {
+pub(crate) fn album_credit(song: &Child) -> Option<Credit> {
     let album = song.album.as_ref()?;
     let link = song.album_id.as_ref().map(|id| format!("album:{id}"));
-    Some(Name {
-        label: album.as_str().into(),
-        link: link.unwrap_or_default().into(),
+    Some(Credit {
+        label: album.clone(),
+        link: link.unwrap_or_default(),
     })
 }
 
@@ -3266,7 +3286,7 @@ fn show_columns(ui: &AppWindow, browser: &Shared) {
 
 /// How narrow a column `width` wide gets on a window short of room: to three
 /// fifths, but not below what a short value such as a date needs.
-fn narrowest(width: f32) -> f32 {
+pub(crate) fn narrowest(width: f32) -> f32 {
     (width * 0.6).max(width.min(96.0))
 }
 
@@ -3309,14 +3329,14 @@ fn set_columns<T>(ui: &AppWindow, all: &[Column<T>], table: &Table) {
 fn track_line(b: &Browser, song: &Child, columns: &[usize], size: u32) -> TrackLine {
     let cells: Vec<ModelRc<Name>> = columns
         .iter()
-        .map(|&c| names((COLUMNS[c].cell)(song)))
+        .map(|&c| names(from_credits((COLUMNS[c].cell)(song))))
         .collect();
     let cover = song
         .cover_art
         .as_ref()
         .and_then(|cover| b.pictures.get(&(cover.clone(), size)).cloned());
     let link = song_link(song);
-    let album = album_name(song).filter(|album| !album.link.is_empty());
+    let album = album_credit(song).filter(|album| !album.link.is_empty());
     let artists: Vec<Name> = song_names(song)
         .into_iter()
         .filter(|artist| !artist.link.is_empty())
@@ -3328,7 +3348,7 @@ fn track_line(b: &Browser, song: &Child, columns: &[usize], size: u32) -> TrackL
         cover: cover.unwrap_or_default(),
         folder: song.is_dir,
         selected: b.selected.contains(&link),
-        album: album.unwrap_or_default(),
+        album: album.map(Name::from).unwrap_or_default(),
         artists: names(artists),
         downloaded: song.is_dir && b.downloads.is_kept(&link),
         link: link.into(),
@@ -3340,7 +3360,7 @@ fn track_line(b: &Browser, song: &Child, columns: &[usize], size: u32) -> TrackL
 fn piece_line(b: &Browser, piece: &Composition, columns: &[usize], size: u32) -> TrackLine {
     let cells: Vec<ModelRc<Name>> = columns
         .iter()
-        .map(|&c| names((PIECE_COLUMNS[c].cell)(piece)))
+        .map(|&c| names(from_credits((PIECE_COLUMNS[c].cell)(piece))))
         .collect();
     let cover = piece
         .cover_art
@@ -3349,8 +3369,9 @@ fn piece_line(b: &Browser, piece: &Composition, columns: &[usize], size: u32) ->
     let composers: Vec<Name> = piece
         .composers
         .iter()
-        .map(composer_name)
+        .map(composer_credit)
         .filter(|composer| !composer.link.is_empty())
+        .map(Name::from)
         .collect();
     let link = piece_link(piece);
     TrackLine {
@@ -3424,20 +3445,20 @@ fn language(code: &str) -> &str {
 }
 
 /// A lyricist's name, linked to their artist page where they have one.
-fn lyricist_name(lyricist: &Composer) -> Name {
+fn lyricist_credit(lyricist: &Composer) -> Credit {
     let link = if lyricist.id.is_empty() {
         String::new()
     } else {
         format!("artist:{}", lyricist.id)
     };
-    Name {
-        label: lyricist.name.as_str().into(),
-        link: link.into(),
+    Credit {
+        label: lyricist.name.clone(),
+        link,
     }
 }
 
 /// A composition's page, which also stands for it in the selection.
-fn piece_link(piece: &Composition) -> String {
+pub(crate) fn piece_link(piece: &Composition) -> String {
     format!("composition:{}", piece.id)
 }
 
@@ -3470,7 +3491,7 @@ fn want_line_covers(b: &mut Browser, page: Page, start: usize) {
     }
 }
 
-fn shows_cover<T>(all: &[Column<T>], table: &Table) -> bool {
+pub(crate) fn shows_cover<T>(all: &[Column<T>], table: &Table) -> bool {
     all.iter()
         .zip(&table.shown)
         .any(|(column, &shown)| shown && column.title == COVER)
@@ -3680,7 +3701,12 @@ fn show_lines(ui: &AppWindow, browser: &Shared, upto: usize) {
 /// `all` it is sorted by, with the items that have nothing in it last either
 /// way. Equal items, and all of them when it isn't sorted, keep their order,
 /// but equal counts go by name.
-fn sorted<T>(items: &[T], mut view: Vec<usize>, all: &[Column<T>], table: &Table) -> Vec<usize> {
+pub(crate) fn sorted<T>(
+    items: &[T],
+    mut view: Vec<usize>,
+    all: &[Column<T>],
+    table: &Table,
+) -> Vec<usize> {
     let Some(column) = table.sort.and_then(|c| all.get(c)) else {
         return view;
     };
@@ -3738,15 +3764,11 @@ fn sort_tracks(ui: &AppWindow, browser: &Shared, index: usize) {
         let Some(&column) = table.shown().get(index) else {
             return;
         };
-        if table.sort == Some(column) {
-            table.descending = !table.descending;
-        } else {
-            table.sort = Some(column);
-            table.descending = match pieces {
-                true => PIECE_COLUMNS[column].is_count,
-                false => COLUMNS[column].is_count,
-            };
-        }
+        let counts = match pieces {
+            true => PIECE_COLUMNS[column].is_count,
+            false => COLUMNS[column].is_count,
+        };
+        table.sort_on(column, counts);
         // From the top, where the page scrolls to.
         clear_lines(ui, &mut b);
     }
@@ -3830,7 +3852,7 @@ fn load_prefs(ui: &AppWindow, browser: &Shared) {
 
 /// A table as saved: the columns of `all` with the headings `shown`, or
 /// those shown at first when none are saved, sorted by the one headed `sort`.
-fn saved_table<T>(
+pub(crate) fn saved_table<T>(
     all: &[Column<T>],
     shown: &Option<Vec<String>>,
     sort: &Option<String>,
@@ -3880,7 +3902,7 @@ fn save_prefs(ui: &AppWindow, browser: &Shared) {
 }
 
 /// The headings of the table's columns shown and of the one it is sorted by.
-fn titles<T>(all: &[Column<T>], table: &Table) -> (Vec<String>, Option<String>) {
+pub(crate) fn titles<T>(all: &[Column<T>], table: &Table) -> (Vec<String>, Option<String>) {
     let title = |c: usize| all[c].title.to_owned();
     (
         table.shown().into_iter().map(title).collect(),
@@ -4101,7 +4123,7 @@ fn show_tiles(ui: &AppWindow, browser: &Shared, upto: usize) {
                     b.lines
                         .push(piece_line(&b, &b.compositions[i], &columns, size))
                 }
-                _ => tiles.push(album_tile(&b.library[i], album_names(&b.library[i]))),
+                _ => tiles.push(album_tile(&b.library[i], album_credits(&b.library[i]))),
             }
         }
         if page == Page::Compositions {
@@ -4128,7 +4150,12 @@ fn show_tiles(ui: &AppWindow, browser: &Shared, upto: usize) {
 /// `sort`. Each order is sorted ascending and turned around for descending,
 /// but the most played keep their ties by name either way; an album the
 /// server has no count of was played 0 times.
-fn arranged(library: &[AlbumID3], filter: &str, sort: i32, descending: bool) -> Vec<usize> {
+pub(crate) fn arranged(
+    library: &[AlbumID3],
+    filter: &str,
+    sort: i32,
+    descending: bool,
+) -> Vec<usize> {
     let filter = filter.to_lowercase();
     let wanted: Vec<&str> = words(&filter).collect();
     let mut view: Vec<usize> = (0..library.len())
@@ -4200,7 +4227,7 @@ fn arranged_composers(b: &Browser, view: Vec<usize>, sort: i32, descending: bool
 
 /// `view`, indexes into a list the server sends by name, turned around for
 /// `descending`.
-fn by_name(mut view: Vec<usize>, descending: bool) -> Vec<usize> {
+pub(crate) fn by_name(mut view: Vec<usize>, descending: bool) -> Vec<usize> {
     if descending {
         view.reverse();
     }
@@ -4209,7 +4236,11 @@ fn by_name(mut view: Vec<usize>, descending: bool) -> Vec<usize> {
 
 /// `view`, indexes into a list the server sends by name, by their `plays`,
 /// the most first for `descending`, ties by name either way.
-fn by_plays(mut view: Vec<usize>, descending: bool, plays: impl Fn(usize) -> i64) -> Vec<usize> {
+pub(crate) fn by_plays(
+    mut view: Vec<usize>,
+    descending: bool,
+    plays: impl Fn(usize) -> i64,
+) -> Vec<usize> {
     // Sorted stably, so ties keep the server's order.
     match descending {
         true => view.sort_by_cached_key(|&i| Reverse(plays(i))),
@@ -4220,7 +4251,7 @@ fn by_plays(mut view: Vec<usize>, descending: bool, plays: impl Fn(usize) -> i64
 
 /// The items where every word of `filter` starts a word of their `text`, as
 /// indexes into `items`, in the server's order.
-fn filtered<T>(items: &[T], filter: &str, text: impl Fn(&T) -> String) -> Vec<usize> {
+pub(crate) fn filtered<T>(items: &[T], filter: &str, text: impl Fn(&T) -> String) -> Vec<usize> {
     let filter = filter.to_lowercase();
     let wanted: Vec<&str> = words(&filter).collect();
     (0..items.len())
@@ -4229,7 +4260,7 @@ fn filtered<T>(items: &[T], filter: &str, text: impl Fn(&T) -> String) -> Vec<us
 }
 
 /// What a song is found by: its title, artists and album.
-fn song_text(song: &Child) -> String {
+pub(crate) fn song_text(song: &Child) -> String {
     let album = song.album.as_deref().unwrap_or_default();
     song_names(song)
         .iter()
@@ -4239,7 +4270,7 @@ fn song_text(song: &Child) -> String {
 }
 
 /// What a composition is found by: its name and its composers'.
-fn composition_text(composition: &Composition) -> String {
+pub(crate) fn composition_text(composition: &Composition) -> String {
     composition
         .composers
         .iter()
@@ -4249,20 +4280,20 @@ fn composition_text(composition: &Composition) -> String {
 }
 
 /// Whether every word of `wanted` starts a word of `text`.
-fn matches(wanted: &[&str], text: &str) -> bool {
+pub(crate) fn matches(wanted: &[&str], text: &str) -> bool {
     wanted
         .iter()
         .all(|word| words(text).any(|other| other.starts_with(word)))
 }
 
-fn words(text: &str) -> impl Iterator<Item = &str> {
+pub(crate) fn words(text: &str) -> impl Iterator<Item = &str> {
     text.split(|c: char| !c.is_alphanumeric())
         .filter(|word| !word.is_empty())
 }
 
 /// The artist an album sorts by: its one artist field, or the first of its
 /// artists.
-fn sort_artist(album: &AlbumID3) -> &str {
+pub(crate) fn sort_artist(album: &AlbumID3) -> &str {
     album
         .artist
         .as_deref()
@@ -4305,7 +4336,11 @@ fn album(ui: &AppWindow, browser: &Shared, id: String) {
             header_motion(ui, browser, album.id);
 
             let mut b = browser.borrow_mut();
-            let rows: Vec<Track> = songs.chunk_by(same_work).flat_map(work_rows).collect();
+            let rows: Vec<Track> = songs
+                .chunk_by(same_work)
+                .flat_map(work_rows)
+                .map(Track::from)
+                .collect();
             show_songs(&mut b, songs, rows);
             b.album = Some(shown);
             drop(b);
@@ -4321,7 +4356,7 @@ fn album(ui: &AppWindow, browser: &Shared, id: String) {
 /// was written, its composers, the performers all its movements share, and
 /// when and where they were recorded, with the movements under it; a work's
 /// only track is such a row itself.
-fn work_rows(run: &[Child]) -> Vec<Track> {
+pub(crate) fn work_rows(run: &[Child]) -> Vec<TrackRow> {
     let mut tracks = Vec::new();
     let parts = run.len() > 1;
     let length: i64 = run.iter().filter_map(|song| song.duration).sum();
@@ -4330,8 +4365,8 @@ fn work_rows(run: &[Child]) -> Vec<Track> {
     } else {
         String::new()
     };
-    let performers: Vec<Vec<Name>> = run.iter().map(song_names).collect();
-    let shared: Vec<Name> = performers[0]
+    let performers: Vec<Vec<Credit>> = run.iter().map(song_credits).collect();
+    let shared: Vec<Credit> = performers[0]
         .iter()
         .filter(|name| performers.iter().all(|them| them.contains(name)))
         .cloned()
@@ -4345,7 +4380,7 @@ fn work_rows(run: &[Child]) -> Vec<Track> {
                 (track_title(run, i), Vec::new(), Vec::new())
             }
             (true, _) => (track_title(run, i), Vec::new(), own),
-            (false, true) => (song.title.clone(), composer_names(song), own),
+            (false, true) => (song.title.clone(), composer_credits(song), own),
             (false, false) => (song.title.clone(), Vec::new(), own),
         };
         let (years, performed_alone) = if alone {
@@ -4356,7 +4391,7 @@ fn work_rows(run: &[Child]) -> Vec<Track> {
         let (work, work_composers, work_performers, work_duration) = match song.works.first() {
             Some(work) if parts && i == 0 => (
                 work.name.as_str(),
-                composer_names(song),
+                composer_credits(song),
                 shared.clone(),
                 length.as_str(),
             ),
@@ -4367,24 +4402,24 @@ fn work_rows(run: &[Child]) -> Vec<Track> {
         } else {
             (composed(song), performed.as_str())
         };
-        tracks.push(Track {
-            title: title.into(),
-            split: composers.len() as i32,
-            names: names([composers, credits].concat()),
-            duration: song.duration.map(duration).unwrap_or_default().into(),
+        tracks.push(TrackRow {
+            title,
+            split: composers.len(),
+            names: [composers, credits].concat(),
+            duration: song.duration.map(duration).unwrap_or_default(),
             loved: song.starred.is_some(),
-            years: years.into(),
+            years,
             performed: performed_alone.into(),
             work: work.into(),
-            work_split: work_composers.len() as i32,
-            work_names: names([work_composers, work_performers].concat()),
+            work_split: work_composers.len(),
+            work_names: [work_composers, work_performers].concat(),
             work_duration: work_duration.into(),
-            work_years: work_years.into(),
+            work_years,
             work_performed: work_performed.into(),
-            work_tracks: if work.is_empty() { 0 } else { run.len() as i32 },
+            work_tracks: if work.is_empty() { 0 } else { run.len() },
             part: parts,
             alone,
-            ..Track::default()
+            ..TrackRow::default()
         });
     }
     tracks
@@ -4403,7 +4438,8 @@ fn artist(ui: &AppWindow, browser: &Shared, id: String) {
         },
         |ui, _, info| {
             show_about(ui, info.biography.as_deref());
-            ui.set_similar(names(info.similar_artist.iter().map(linked).collect()));
+            let similar = info.similar_artist.iter().map(artist_credit);
+            ui.set_similar(names(from_credits(similar.collect())));
         },
     );
     let by_id = browser
@@ -4433,7 +4469,7 @@ fn artist(ui: &AppWindow, browser: &Shared, id: String) {
             header_image(ui, browser, artist.artist.cover_art);
             clear_tiles(ui, &mut browser.borrow_mut());
             let tiles = artist.album.iter().map(|album| {
-                let year = album.year.map(|year| unlinked(year.to_string()));
+                let year = album.year.map(|year| Credit::unlinked(year.to_string()));
                 album_tile(album, year.into_iter().collect())
             });
             add_tiles(ui, browser, tiles.collect());
@@ -4501,7 +4537,7 @@ fn top_songs(ui: &AppWindow, browser: &Shared, artist: String, by_id: bool) {
             }
         },
         |_, browser, top| {
-            let rows = top.song.iter().map(song_track).collect();
+            let rows = top.song.iter().map(song_track).map(Track::from).collect();
             show_songs(&mut browser.borrow_mut(), top.song, rows);
         },
     );
@@ -4546,7 +4582,7 @@ fn show_about(ui: &AppWindow, about: Option<&str>) {
 
 /// Text sent as HTML, as biographies often are, without its tags and with
 /// its common entities read.
-fn plain(html: &str) -> String {
+pub(crate) fn plain(html: &str) -> String {
     let mut text = String::new();
     let mut rest = html;
     while let Some(at) = rest.find('<') {
@@ -4576,7 +4612,7 @@ fn plain(html: &str) -> String {
 
 /// The first paragraph of `text`, cut at a word near `ABOUT_SHORT`
 /// characters when longer.
-fn start_of(text: &str) -> String {
+pub(crate) fn start_of(text: &str) -> String {
     let first = text
         .split("\n")
         .find(|line| !line.trim().is_empty())
@@ -4592,16 +4628,16 @@ fn start_of(text: &str) -> String {
 
 /// A song's row on a playlist or an artist's top songs: its artists, then
 /// its album, and its heart.
-fn song_track(song: &Child) -> Track {
-    let artists = song_names(song);
-    let album = album_name(song);
-    Track {
-        title: song.title.as_str().into(),
-        split: artists.len() as i32,
-        names: names(artists.into_iter().chain(album).collect()),
-        duration: song.duration.map(duration).unwrap_or_default().into(),
+pub(crate) fn song_track(song: &Child) -> TrackRow {
+    let artists = song_credits(song);
+    let album = album_credit(song);
+    TrackRow {
+        title: song.title.clone(),
+        split: artists.len(),
+        names: artists.into_iter().chain(album).collect(),
+        duration: song.duration.map(duration).unwrap_or_default(),
         loved: song.starred.is_some(),
-        ..Track::default()
+        ..TrackRow::default()
     }
 }
 
@@ -4630,6 +4666,7 @@ fn show_playlist(ui: &AppWindow, browser: &Shared, playlist: PlaylistWithSongs) 
             [song] => vec![song_track(song)],
             _ => work_rows(run),
         })
+        .map(Track::from)
         .collect();
     let mut b = browser.borrow_mut();
     show_songs(&mut b, songs, tracks);
@@ -4907,7 +4944,7 @@ fn move_playlists(ui: &AppWindow, browser: &Shared, ids: Vec<String>, target: St
 
 /// Whether `playlist` is in the folder with id `folder`, or at the top level
 /// for "".
-fn is_in_folder(playlist: &Playlist, folder: &str) -> bool {
+pub(crate) fn is_in_folder(playlist: &Playlist, folder: &str) -> bool {
     playlist.playlist_folder_id.as_deref().unwrap_or("") == folder
 }
 
@@ -5084,7 +5121,10 @@ pub(crate) fn add_to_playlist(ui: &AppWindow, browser: &Shared, id: String, link
 
 /// The songs of these links, in their order: a song's own, an album's, an
 /// artist's albums', a playlist's or those under a folder.
-async fn songs_of(client: &Client, links: &[String]) -> opensubsonic::Result<Vec<String>> {
+pub(crate) async fn songs_of(
+    client: &Client,
+    links: &[String],
+) -> opensubsonic::Result<Vec<String>> {
     let mut songs = Vec::new();
     for link in links {
         let (kind, id) = link.split_once(':').unwrap_or((link, ""));
@@ -5381,7 +5421,10 @@ pub(crate) fn start_tagging(ui: &AppWindow, browser: &Shared, links: Vec<String>
 
 /// The songs of these links, as add_to_playlist takes them, with all the
 /// server says of each.
-async fn children_of(client: &Client, links: &[String]) -> opensubsonic::Result<Vec<Child>> {
+pub(crate) async fn children_of(
+    client: &Client,
+    links: &[String],
+) -> opensubsonic::Result<Vec<Child>> {
     let mut songs = Vec::new();
     for link in links {
         let (kind, id) = link.split_once(':').unwrap_or((link, ""));
@@ -5435,7 +5478,7 @@ fn tag_choices(ui: &AppWindow, b: &Browser) {
 }
 
 /// Whether every one of these songs, and there are some, has the tag.
-fn tagged(songs: &[(String, Vec<String>)], tag: &str) -> bool {
+pub(crate) fn tagged(songs: &[(String, Vec<String>)], tag: &str) -> bool {
     !songs.is_empty() && songs.iter().all(|(_, tags)| tags.iter().any(|t| t == tag))
 }
 
@@ -5613,7 +5656,7 @@ const ROLE_NAMES: [&str; 11] = [
     "Video",
 ];
 
-fn role_flags(user: &User) -> [bool; 11] {
+pub(crate) fn role_flags(user: &User) -> [bool; 11] {
     [
         user.admin_role,
         user.settings_role,
@@ -5630,7 +5673,7 @@ fn role_flags(user: &User) -> [bool; 11] {
 }
 
 /// "Admin · Stream · Share": the roles a user has.
-fn role_text(user: &User) -> String {
+pub(crate) fn role_text(user: &User) -> String {
     ROLE_NAMES
         .iter()
         .zip(role_flags(user))
@@ -5739,7 +5782,7 @@ fn stations(ui: &AppWindow, browser: &Shared) {
 }
 
 /// A station as the dialog filled it in; an empty home page is none.
-fn station<'a>(name: &'a str, stream: &'a str, homepage: &'a str) -> RadioStation<'a> {
+pub(crate) fn station<'a>(name: &'a str, stream: &'a str, homepage: &'a str) -> RadioStation<'a> {
     RadioStation {
         name,
         stream_url: stream,
@@ -5774,7 +5817,7 @@ fn directory_root() -> String {
 /// The stations of a shelf's or page's id, most votes first, `limit` from
 /// `offset`: "" for all of them, "@" and a country's code for its country's,
 /// else a genre's tag.
-async fn worldwide(
+pub(crate) async fn worldwide(
     directory: &radiobrowser::Client,
     id: &str,
     offset: u32,
@@ -5789,7 +5832,7 @@ async fn worldwide(
 
 /// A genre's stations in each of `languages`, `limit` of each; none for the
 /// other ids.
-async fn in_languages(
+pub(crate) async fn in_languages(
     directory: &radiobrowser::Client,
     id: &str,
     languages: &[String],
@@ -5807,7 +5850,11 @@ async fn in_languages(
 /// The stations of `lists` taken in turn, then `rest`, each once: a station
 /// counts as `seen` by its id, and by its name in its country, since the
 /// directory has some twice.
-fn merge(lists: &[Vec<Station>], rest: &[Station], seen: &mut HashSet<String>) -> Vec<Station> {
+pub(crate) fn merge(
+    lists: &[Vec<Station>],
+    rest: &[Station],
+    seen: &mut HashSet<String>,
+) -> Vec<Station> {
     let longest = lists.iter().map(Vec::len).max().unwrap_or(0);
     let turns = (0..longest).flat_map(|i| lists.iter().filter_map(move |list| list.get(i)));
     let mut merged = Vec::new();
@@ -5826,7 +5873,7 @@ fn merge(lists: &[Vec<Station>], rest: &[Station], seen: &mut HashSet<String>) -
 
 /// A shelf's stations: a genre's in `languages` first, then worldwide ones,
 /// a shelf's worth.
-async fn shelf_stations(
+pub(crate) async fn shelf_stations(
     directory: &radiobrowser::Client,
     id: &str,
     languages: &[String],
@@ -5868,23 +5915,33 @@ async fn learn(browser: &Shared, directory: &radiobrowser::Client) {
 
 /// A country's name as the directory has it, without a leading "The".
 fn country_name<'a>(b: &'a Browser, code: &'a str) -> &'a str {
-    let name = b.countries.get(code).map_or(code, String::as_str);
+    short_country_name(&b.countries, code)
+}
+
+pub(crate) fn short_country_name<'a>(
+    countries: &'a HashMap<String, String>,
+    code: &'a str,
+) -> &'a str {
+    let name = countries.get(code).map_or(code, String::as_str);
     name.strip_prefix("The ").unwrap_or(name)
 }
 
 /// The title of a shelf's or page's id.
 fn page_title(b: &Browser, id: &str) -> String {
+    directory_title(&b.countries, id)
+}
+
+pub(crate) fn directory_title(countries: &HashMap<String, String>, id: &str) -> String {
     match (
         id.strip_prefix('@'),
         GENRES.iter().find(|(_, tag)| *tag == id),
     ) {
         (Some(code), _) => {
-            let the = b
-                .countries
+            let the = countries
                 .get(code)
                 .is_some_and(|name| name.starts_with("The "));
             let the = if the { "the " } else { "" };
-            format!("Top in {the}{}", country_name(b, code))
+            format!("Top in {the}{}", short_country_name(countries, code))
         }
         (None, Some((title, _))) => (*title).to_owned(),
         (None, None) => id.to_owned(),
@@ -5902,7 +5959,11 @@ fn shelf_id(b: &Browser, shelf: usize) -> Option<String> {
 /// A shelf's place on the radio page: Top worldwide, the local shelf, then
 /// the genres in the order of `genre_ranks`.
 fn place(b: &Browser, shelf: usize) -> usize {
-    match (shelf, b.shelf_ranks.get(shelf)) {
+    shelf_place(&b.shelf_ranks, shelf)
+}
+
+pub(crate) fn shelf_place(ranks: &[usize], shelf: usize) -> usize {
+    match (shelf, ranks.get(shelf)) {
         (LOCAL, _) => 1,
         (_, Some(0)) => 0,
         (_, Some(rank)) => rank + 1,
@@ -5910,47 +5971,51 @@ fn place(b: &Browser, shelf: usize) -> usize {
     }
 }
 
-/// The languages the radio page offers, with the ones picked ticked.
-fn show_languages(ui: &AppWindow, b: &Browser) {
+/// A language as the list offers it: each word with a capital.
+pub(crate) fn language_title(name: &str) -> String {
     let capital = |word: &str| {
         let mut letters = word.chars();
         letters.next().map_or_else(String::new, |first| {
             first.to_uppercase().chain(letters).collect()
         })
     };
+    name.split(' ').map(capital).collect::<Vec<_>>().join(" ")
+}
+
+/// The languages the radio page offers, with the ones picked ticked.
+fn show_languages(ui: &AppWindow, b: &Browser) {
     let choices: Vec<ColumnChoice> = (b.language_names.iter())
         .map(|name| ColumnChoice {
-            title: name
-                .split(' ')
-                .map(capital)
-                .collect::<Vec<_>>()
-                .join(" ")
-                .into(),
+            title: language_title(name).into(),
             shown: b.languages.contains(name),
         })
         .collect();
     ui.set_language_choices(ModelRc::new(VecModel::from(choices)));
 }
 
-/// A directory station's tile: its name and country, and its picture when
-/// it has been seen this session.
+/// A directory station's tile, with its picture when it has been seen this
+/// session.
 fn station_tile(b: &Browser, station: &Station) -> AlbumTile {
-    let country = country_name(b, &station.countrycode);
     let mut tile = AlbumTile {
-        title: station.name.trim().into(),
-        names: names(
-            (!country.is_empty())
-                .then(|| unlinked(country.to_owned()))
-                .into_iter()
-                .collect(),
-        ),
         logo: true,
-        ..AlbumTile::default()
+        ..station_summary(station, country_name(b, &station.countrycode)).into()
     };
     if let Some(image) = b.pictures.get(&(station.favicon.clone(), 0)) {
         show_picture(&mut tile, image.clone());
     }
     tile
+}
+
+/// A directory station: its name, and its country's where it has one.
+pub(crate) fn station_summary(station: &Station, country: &str) -> Tile {
+    Tile {
+        title: station.name.trim().to_owned(),
+        names: (!country.is_empty())
+            .then(|| Credit::unlinked(country.to_owned()))
+            .into_iter()
+            .collect(),
+        ..Tile::default()
+    }
 }
 
 /// Puts a picture on a tile; a station's logo also tells which plate its ink
@@ -5964,7 +6029,7 @@ fn show_picture(tile: &mut AlbumTile, image: Image) {
 
 /// A genre's name as the radio page matches it, whatever its case and
 /// punctuation.
-fn genre_key(name: &str) -> String {
+pub(crate) fn genre_key(name: &str) -> String {
     (name.chars())
         .filter(|c| c.is_alphanumeric())
         .flat_map(char::to_lowercase)
@@ -5973,7 +6038,7 @@ fn genre_key(name: &str) -> String {
 
 /// The directory's tag for a library genre: the radio page's shelf whose
 /// title or tag it is, such as "world music" for World, else its own name.
-fn directory_tag(genre: &str) -> String {
+pub(crate) fn directory_tag(genre: &str) -> String {
     let wanted = genre_key(genre);
     (GENRES.iter())
         .find(|(title, tag)| {
@@ -5984,7 +6049,7 @@ fn directory_tag(genre: &str) -> String {
 
 /// A genre as a shelf's title writes it: the radio page's spelling for one
 /// it has ("R&B"), else the name with a capital.
-fn genre_title(name: &str) -> String {
+pub(crate) fn genre_title(name: &str) -> String {
     let wanted = genre_key(name);
     let known = GENRES
         .iter()
@@ -6002,7 +6067,7 @@ fn genre_title(name: &str) -> String {
 
 /// How many albums the library has of each genre by `genre_key`, a genre
 /// split by "/", ";" or "," counting for each of its parts.
-fn albums_per_genre(library: &[Genre]) -> HashMap<String, i64> {
+pub(crate) fn albums_per_genre(library: &[Genre]) -> HashMap<String, i64> {
     let mut albums: HashMap<String, i64> = HashMap::new();
     for genre in library {
         for part in genre.value.split(['/', ';', ',']) {
@@ -6016,7 +6081,7 @@ fn albums_per_genre(library: &[Genre]) -> HashMap<String, i64> {
 /// genres with the most albums in the library, the rest as they are. A
 /// library genre counts when its name, or a part of it split by "/", ";" or
 /// ",", is a shelf's title or tag, whatever its case and punctuation.
-fn genre_ranks(library: &[Genre]) -> Vec<usize> {
+pub(crate) fn genre_ranks(library: &[Genre]) -> Vec<usize> {
     let key = genre_key;
     let albums = albums_per_genre(library);
     let count = |(title, tag): (&str, &str)| match tag {
@@ -6456,22 +6521,10 @@ fn show_catalogue(ui: &AppWindow, browser: &Shared) {
 /// A catalogue station's tile: its name and home page, its picture when this
 /// session has it, and whether the server has it saved.
 fn catalogue_tile(b: &Browser, station: &CatalogueStation, size: u32) -> AlbumTile {
-    let address = station
-        .home_page_url
-        .as_deref()
-        .map(bare_address)
-        .unwrap_or_default();
     let mut tile = AlbumTile {
-        title: station.name.trim().into(),
-        names: names(
-            (!address.is_empty())
-                .then(|| unlinked(address.to_owned()))
-                .into_iter()
-                .collect(),
-        ),
         logo: true,
         saved: is_saved(b, &station.stream_url),
-        ..AlbumTile::default()
+        ..catalogue_summary(station).into()
     };
     if let Some(image) = b.pictures.get(&(catalogue_cover(station), size)) {
         show_picture(&mut tile, image.clone());
@@ -6479,8 +6532,37 @@ fn catalogue_tile(b: &Browser, station: &CatalogueStation, size: u32) -> AlbumTi
     tile
 }
 
+/// A catalogue station: its name, and its home page's address where it has
+/// one.
+pub(crate) fn catalogue_summary(station: &CatalogueStation) -> Tile {
+    Tile {
+        title: station.name.trim().to_owned(),
+        names: address_credits(station.home_page_url.as_deref()),
+        ..Tile::default()
+    }
+}
+
+/// A station's home page as the line under its name.
+fn address_credits(home_page_url: Option<&str>) -> Vec<Credit> {
+    (home_page_url.map(bare_address))
+        .filter(|address| !address.is_empty())
+        .map(|address| Credit::unlinked(address.to_owned()))
+        .into_iter()
+        .collect()
+}
+
+/// The `row`th station saved on the server.
+pub(crate) fn saved_station_summary(station: &InternetRadioStation, row: usize) -> Tile {
+    Tile {
+        title: station.name.clone(),
+        names: address_credits(station.home_page_url.as_deref()),
+        link: format!("{STATION_LINK}saved:{row}"),
+        ..Tile::default()
+    }
+}
+
 /// The id the server serves a catalogue station's logo under.
-fn catalogue_cover(station: &CatalogueStation) -> String {
+pub(crate) fn catalogue_cover(station: &CatalogueStation) -> String {
     station
         .cover_art
         .clone()
@@ -6549,7 +6631,7 @@ fn save_catalogue_station(ui: &AppWindow, browser: &Shared, shelf: usize, index:
 
 /// The address a directory station streams from: the stream itself, with
 /// playlists and redirects followed, else the one the station gave.
-fn stream_address(station: &Station) -> &str {
+pub(crate) fn stream_address(station: &Station) -> &str {
     match station.url_resolved.as_str() {
         "" => &station.url,
         resolved => resolved,
@@ -6673,7 +6755,7 @@ fn save_new_station(
 }
 
 /// Whether one of the `saved` stations streams from one of `streams`.
-fn streams_one(saved: &[InternetRadioStation], streams: &[String]) -> bool {
+pub(crate) fn streams_one(saved: &[InternetRadioStation], streams: &[String]) -> bool {
     (saved.iter()).any(|station| streams.contains(&station.stream_url))
 }
 
@@ -6735,7 +6817,6 @@ fn show_saved(ui: &AppWindow, browser: &Shared, stations: Vec<InternetRadioStati
         b.saved = Rc::default();
         let mut wanted = Vec::new();
         for (row, station) in b.server_stations.iter().enumerate() {
-            let address = station.home_page_url.as_deref().map(bare_address);
             let cover = station.cover_art.clone().filter(|cover| !cover.is_empty());
             let known = b
                 .shelves
@@ -6750,17 +6831,8 @@ fn show_saved(ui: &AppWindow, browser: &Shared, stations: Vec<InternetRadioStati
                 None => known.clone().flatten().map(|favicon| (favicon, 0)),
             };
             let mut tile = AlbumTile {
-                title: station.name.as_str().into(),
-                names: names(
-                    address
-                        .filter(|a| !a.is_empty())
-                        .map(|a| unlinked(a.to_owned()))
-                        .into_iter()
-                        .collect(),
-                ),
-                link: format!("{STATION_LINK}saved:{row}").into(),
                 logo: true,
-                ..AlbumTile::default()
+                ..saved_station_summary(station, row).into()
             };
             if let Some(image) = seen.and_then(|key| b.pictures.get(&key).cloned()) {
                 show_picture(&mut tile, image);
@@ -6885,7 +6957,7 @@ fn keep_logo(browser: &Shared, stream: &str, logo: prefs::Logo) {
 
 /// An address as people write it: "radio.example.org/live", without
 /// "https://" or a trailing slash.
-fn bare_address(address: &str) -> &str {
+pub(crate) fn bare_address(address: &str) -> &str {
     let address = address.trim();
     let address = address
         .strip_prefix("https://")
@@ -6904,7 +6976,7 @@ pub fn refusal(e: &opensubsonic::Error) -> String {
 
 /// "Scanning, 12 items so far…" or "146 items scanned.", from what the
 /// server counted.
-fn scan_text(status: &ScanStatus) -> String {
+pub(crate) fn scan_text(status: &ScanStatus) -> String {
     let items = status
         .count
         .map(|n| count(usize::try_from(n).unwrap_or(0), "item", "items"));
@@ -6947,7 +7019,7 @@ fn song(ui: &AppWindow, browser: &Shared, id: String) {
                 .filter(|(_, cell)| !cell.is_empty())
                 .map(|(label, cell)| Detail {
                     label: label.into(),
-                    names: names(cell),
+                    names: names(from_credits(cell)),
                 })
                 .collect();
             let tags: Vec<Name> = {
@@ -7104,7 +7176,7 @@ fn refresh_tag(ui: &AppWindow, browser: &Shared) {
 
 /// The music folders' top level as entries of a folder: the folders under
 /// each index letter, then the files beside them.
-fn top_level(indexes: Indexes) -> Vec<Child> {
+pub(crate) fn top_level(indexes: Indexes) -> Vec<Child> {
     let folders = indexes.index.into_iter().flat_map(|index| index.artist);
     folders
         .map(|folder| Child {
@@ -7163,7 +7235,7 @@ fn composer(ui: &AppWindow, browser: &Shared, id: String) {
                 .find(|composer| composer.id == id)
                 .and_then(|composer| composer.cover_art.clone());
             let rows = pieces.iter().map(|piece| composition_row(piece, Some(&id)));
-            b.tracks.set_vec(rows.collect::<Vec<_>>());
+            b.tracks.set_vec(rows.map(Track::from).collect::<Vec<_>>());
             drop(b);
             header_image(ui, browser, picture);
         },
@@ -7181,12 +7253,14 @@ fn composition(ui: &AppWindow, browser: &Shared, id: String) {
             async move { client.get_composition(&id).await }
         },
         |ui, browser, composition| {
-            let (rows, covers): (Vec<Track>, Vec<Option<String>>) =
-                performances(&composition.song).into_iter().unzip();
+            let (rows, covers): (Vec<Track>, Vec<Option<String>>) = performances(&composition.song)
+                .into_iter()
+                .map(|(row, cover)| (Track::from(row), cover))
+                .unzip();
             ui.set_header_title(composition.name.as_str().into());
-            ui.set_header_names(names(
-                composition.composers.iter().map(composer_name).collect(),
-            ));
+            ui.set_header_names(names(from_credits(
+                composition.composers.iter().map(composer_credit).collect(),
+            )));
             let movements = match composition.movement.len() {
                 0 => String::new(),
                 n => count(n, "movement", "movements"),
@@ -7216,12 +7290,22 @@ fn composition(ui: &AppWindow, browser: &Shared, id: String) {
     );
 }
 
-/// A row for each album's recordings of a composition, in the order the
-/// albums first come: the album and its year, the performers all of them
-/// share, when and where they were recorded, and how long they last. Songs
-/// the server puts on no album have no row.
+/// What one album holds of a composition: the album and its year, the performers all of its
+/// songs share, when and where they were recorded, and how long they last.
+pub(crate) struct Performance {
+    pub(crate) album: String,
+    pub(crate) album_id: String,
+    pub(crate) performers: Vec<Credit>,
+    pub(crate) year: String,
+    pub(crate) performed: String,
+    pub(crate) length: String,
+    pub(crate) cover: Option<String>,
+}
+
+/// A performance for each album's recordings of a composition, in the order the albums first
+/// come. Songs the server puts on no album have none.
 // ponytail: one performance per album; split by performers if an album holds two.
-fn performances(songs: &[Child]) -> Vec<(Track, Option<String>)> {
+pub(crate) fn performances_by_album(songs: &[Child]) -> Vec<Performance> {
     let mut albums: Vec<&Option<String>> = Vec::new();
     for song in songs {
         if !albums.contains(&&song.album_id) {
@@ -7232,10 +7316,11 @@ fn performances(songs: &[Child]) -> Vec<(Track, Option<String>)> {
     songs.sort_by_key(|song| albums.iter().position(|album| **album == song.album_id));
     songs
         .chunk_by(|one, next| one.album_id == next.album_id)
-        .filter(|run| run[0].album_id.is_some())
-        .map(|run| {
-            let performers: Vec<Vec<Name>> = run.iter().map(song_names).collect();
-            let shared: Vec<Name> = performers[0]
+        .filter_map(|run| {
+            let first = &run[0];
+            let album_id = first.album_id.clone()?;
+            let performers: Vec<Vec<Credit>> = run.iter().map(song_credits).collect();
+            let shared: Vec<Credit> = performers[0]
                 .iter()
                 .filter(|name| performers.iter().all(|them| them.contains(name)))
                 .cloned()
@@ -7245,144 +7330,181 @@ fn performances(songs: &[Child]) -> Vec<(Track, Option<String>)> {
             } else {
                 String::new()
             };
-            let first = &run[0];
-            let track = Track {
-                title: first.album.clone().unwrap_or_default().into(),
-                names: names(shared),
-                years: first
-                    .year
-                    .map(|year| year.to_string())
-                    .unwrap_or_default()
-                    .into(),
-                performed: performed(run).into(),
-                duration: length.into(),
-                link: first
-                    .album_id
-                    .as_ref()
-                    .map(|id| format!("album:{id}"))
-                    .unwrap_or_default()
-                    .into(),
-                ..Track::default()
+            Some(Performance {
+                album: first.album.clone().unwrap_or_default(),
+                album_id,
+                performers: shared,
+                year: first.year.map(|year| year.to_string()).unwrap_or_default(),
+                performed: performed(run),
+                length,
+                cover: first.cover_art.clone(),
+            })
+        })
+        .collect()
+}
+
+/// A row for each album's recordings of a composition, with the cover's id.
+pub(crate) fn performances(songs: &[Child]) -> Vec<(TrackRow, Option<String>)> {
+    performances_by_album(songs)
+        .into_iter()
+        .map(|performance| {
+            let track = TrackRow {
+                title: performance.album,
+                names: performance.performers,
+                years: performance.year,
+                performed: performance.performed,
+                duration: performance.length,
+                link: format!("album:{}", performance.album_id),
+                ..TrackRow::default()
             };
-            (track, first.cover_art.clone())
+            (track, performance.cover)
         })
         .collect()
 }
 
 /// A composition's row: when it was written, its composers but `except`, and
 /// how many albums hold it.
-fn composition_row(composition: &Composition, except: Option<&str>) -> Track {
-    let composers: Vec<Name> = composition
+pub(crate) fn composition_row(composition: &Composition, except: Option<&str>) -> TrackRow {
+    let composers: Vec<Credit> = composition
         .composers
         .iter()
         .filter(|composer| Some(composer.id.as_str()) != except)
-        .map(composer_name)
+        .map(composer_credit)
         .collect();
     let albums = composition
         .album_count
         .and_then(|n| usize::try_from(n).ok())
         .map(|n| count(n, "album", "albums"));
-    Track {
-        title: composition.name.as_str().into(),
-        names: names(composers),
-        years: years(composition.composed.as_ref()).into(),
-        duration: albums.unwrap_or_default().into(),
-        link: format!("composition:{}", composition.id).into(),
-        ..Track::default()
+    TrackRow {
+        title: composition.name.clone(),
+        names: composers,
+        years: years(composition.composed.as_ref()),
+        duration: albums.unwrap_or_default(),
+        link: format!("composition:{}", composition.id),
+        ..TrackRow::default()
     }
 }
 
-/// A composer's tile, with how many compositions they have, and their
-/// picture's id.
+/// A composer's tile, and their picture's id.
 fn composer_tile(composer: &Composer) -> (AlbumTile, Option<String>) {
+    (
+        composer_summary(composer).into(),
+        composer.cover_art.clone(),
+    )
+}
+
+/// A composer, with how many compositions they have.
+pub(crate) fn composer_summary(composer: &Composer) -> Tile {
     let pieces = composer
         .composition_count
         .and_then(|n| usize::try_from(n).ok())
-        .map(|n| unlinked(count(n, "composition", "compositions")));
-    let tile = AlbumTile {
-        title: composer.name.as_str().into(),
-        names: names(pieces.into_iter().collect()),
-        link: composer_name(composer).link,
-        ..AlbumTile::default()
-    };
-    (tile, composer.cover_art.clone())
+        .map(|n| Credit::unlinked(count(n, "composition", "compositions")));
+    Tile {
+        title: composer.name.clone(),
+        names: pieces.into_iter().collect(),
+        link: composer_credit(composer).link,
+        ..Tile::default()
+    }
 }
 
 /// A composer that links to their page, unless the server gives no id.
-fn composer_name(composer: &Composer) -> Name {
+pub(crate) fn composer_credit(composer: &Composer) -> Credit {
     let link = if composer.id.is_empty() {
         String::new()
     } else {
         format!("composer:{}", composer.id)
     };
-    Name {
-        label: composer.name.as_str().into(),
-        link: link.into(),
+    Credit {
+        label: composer.name.clone(),
+        link,
     }
 }
 
-/// A playlist's tile, with how many tracks it has, and its cover's id.
+/// A playlist's tile, and its cover's id.
 fn playlist_tile(playlist: &Playlist) -> (AlbumTile, Option<String>) {
+    (
+        playlist_summary(playlist).into(),
+        playlist.cover_art.clone(),
+    )
+}
+
+/// A playlist, with how many tracks it has.
+pub(crate) fn playlist_summary(playlist: &Playlist) -> Tile {
     let tracks = count(playlist.song_count.max(0) as usize, "track", "tracks");
-    let tile = AlbumTile {
-        title: playlist.name.as_str().into(),
-        names: names(vec![unlinked(tracks)]),
-        link: format!("playlist:{}", playlist.id).into(),
-        ..AlbumTile::default()
-    };
-    (tile, playlist.cover_art.clone())
+    Tile {
+        title: playlist.name.clone(),
+        names: vec![Credit::unlinked(tracks)],
+        link: format!("playlist:{}", playlist.id),
+        ..Tile::default()
+    }
 }
 
-/// A playlist folder's tile, with how much is in it.
+/// A playlist folder's tile.
 fn folder_tile(folder: &PlaylistFolder, inside: usize) -> (AlbumTile, Option<String>) {
-    let tile = AlbumTile {
-        title: folder.name.as_str().into(),
-        names: names(vec![unlinked(count(inside, "item", "items"))]),
-        link: format!("playlists:{}", folder.id).into(),
-        folder: true,
-        ..AlbumTile::default()
-    };
-    (tile, None)
+    (folder_summary(folder, inside).into(), None)
 }
 
-/// A music folder's tile, as kept with every song under it, with how many
-/// those are, and the cover of the first.
+/// A playlist folder, with how much is in it.
+pub(crate) fn folder_summary(folder: &PlaylistFolder, inside: usize) -> Tile {
+    Tile {
+        title: folder.name.clone(),
+        names: vec![Credit::unlinked(count(inside, "item", "items"))],
+        link: format!("playlists:{}", folder.id),
+        folder: true,
+    }
+}
+
+/// A music folder's tile, and the cover of its first song.
 fn music_folder_tile(folder: &Directory) -> (AlbumTile, Option<String>) {
-    let tracks = count(folder.child.len(), "track", "tracks");
-    let tile = AlbumTile {
-        title: folder.name.as_str().into(),
-        names: names(vec![unlinked(tracks)]),
-        link: format!("folder:{}", folder.id).into(),
-        ..AlbumTile::default()
-    };
     let cover = folder.child.iter().find_map(|song| song.cover_art.clone());
-    (tile, cover)
+    (music_folder_summary(folder).into(), cover)
+}
+
+/// A music folder, as kept with every song under it, with how many those are.
+pub(crate) fn music_folder_summary(folder: &Directory) -> Tile {
+    let tracks = count(folder.child.len(), "track", "tracks");
+    Tile {
+        title: folder.name.clone(),
+        names: vec![Credit::unlinked(tracks)],
+        link: format!("folder:{}", folder.id),
+        ..Tile::default()
+    }
 }
 
 /// An album's tile, named by `credits`, and its cover's id.
-fn album_tile(album: &AlbumID3, credits: Vec<Name>) -> (AlbumTile, Option<String>) {
-    let tile = AlbumTile {
-        title: album.name.as_str().into(),
-        names: names(credits),
-        link: format!("album:{}", album.id).into(),
-        ..AlbumTile::default()
-    };
-    (tile, album.cover_art.clone())
+fn album_tile(album: &AlbumID3, credits: Vec<Credit>) -> (AlbumTile, Option<String>) {
+    (
+        album_summary(album, credits).into(),
+        album.cover_art.clone(),
+    )
 }
 
-/// An artist's tile, with how many albums they have, and their picture's id.
+pub(crate) fn album_summary(album: &AlbumID3, credits: Vec<Credit>) -> Tile {
+    Tile {
+        title: album.name.clone(),
+        names: credits,
+        link: format!("album:{}", album.id),
+        ..Tile::default()
+    }
+}
+
+/// An artist's tile, and their picture's id.
 fn artist_tile(artist: &ArtistID3) -> (AlbumTile, Option<String>) {
+    (artist_summary(artist).into(), artist.cover_art.clone())
+}
+
+/// An artist, with how many albums they have.
+pub(crate) fn artist_summary(artist: &ArtistID3) -> Tile {
     let albums = artist
         .album_count
         .and_then(|n| usize::try_from(n).ok())
-        .map(|n| unlinked(count(n, "album", "albums")));
-    let tile = AlbumTile {
-        title: artist.name.as_str().into(),
-        names: names(albums.into_iter().collect()),
-        link: format!("artist:{}", artist.id).into(),
-        ..AlbumTile::default()
-    };
-    (tile, artist.cover_art.clone())
+        .map(|n| Credit::unlinked(count(n, "album", "albums")));
+    Tile {
+        title: artist.name.clone(),
+        names: albums.into_iter().collect(),
+        link: format!("artist:{}", artist.id),
+        ..Tile::default()
+    }
 }
 
 /// The genre whose page is on screen, or whose albums or artists are.
@@ -7395,7 +7517,7 @@ fn shown_genre(b: &Browser) -> &str {
 
 /// Whether an album carries `genre`: among its genres, or as its one genre
 /// where the server lists none.
-fn carries(album: &AlbumID3, genre: &str) -> bool {
+pub(crate) fn carries(album: &AlbumID3, genre: &str) -> bool {
     if album.genres.is_empty() {
         album.genre.as_deref() == Some(genre)
     } else {
@@ -7404,7 +7526,7 @@ fn carries(album: &AlbumID3, genre: &str) -> bool {
 }
 
 /// An album's main genre among `siblings`: the first of them it lists.
-fn main_genre<'a>(album: &'a AlbumID3, siblings: &HashSet<&str>) -> Option<&'a str> {
+pub(crate) fn main_genre<'a>(album: &'a AlbumID3, siblings: &HashSet<&str>) -> Option<&'a str> {
     if album.genres.is_empty() {
         (album.genre.as_deref()).filter(|genre| siblings.contains(genre))
     } else {
@@ -7438,7 +7560,7 @@ fn siblings<'a>(b: &'a Browser, genre: &'a str) -> HashSet<&'a str> {
 }
 
 /// `genres`, those most albums carry first, then by name.
-fn by_albums<'a>(genres: impl Iterator<Item = &'a Genre>) -> Vec<Genre> {
+pub(crate) fn by_albums<'a>(genres: impl Iterator<Item = &'a Genre>) -> Vec<Genre> {
     let mut genres: Vec<Genre> = genres.cloned().collect();
     genres.sort_by_cached_key(|genre| {
         (
@@ -7502,13 +7624,11 @@ fn show_genre(ui: &AppWindow, browser: &Shared) {
             .map(|(name, albums)| {
                 let id = name.link.strip_prefix("artist:").unwrap_or_default();
                 let picture = pictures.get(id).map(|picture| (*picture).clone());
-                let tile = AlbumTile {
-                    title: name.label,
-                    names: names(vec![unlinked(count(albums, "album", "albums"))]),
-                    link: name.link,
-                    ..AlbumTile::default()
+                let artist = Credit {
+                    label: name.label.into(),
+                    link: name.link.into(),
                 };
-                (tile, picture)
+                (genre_artist_summary(artist, albums).into(), picture)
             })
             .collect();
         let parents: Vec<Name> = (b.genres.iter().find(|shown| shown.value == genre))
@@ -7543,16 +7663,16 @@ fn show_genre(ui: &AppWindow, browser: &Shared) {
 
 /// What the server says a genre is, and where the text comes from.
 #[derive(Debug, PartialEq)]
-struct Description {
-    text: String,
-    source: String,
+pub(crate) struct Description {
+    pub(crate) text: String,
+    pub(crate) source: String,
     /// An address to open, only ever a web page.
-    url: String,
+    pub(crate) url: String,
 }
 
 /// A genre's description, unless the server (`offered`) gave none. The
 /// source's address is kept only if it is a web page, since the app opens it.
-fn description_of(genre: &Genre, offered: bool) -> Option<Description> {
+pub(crate) fn description_of(genre: &Genre, offered: bool) -> Option<Description> {
     if !offered {
         return None;
     }
@@ -7774,22 +7894,34 @@ fn genre_tiles(b: &Browser, genres: &[Genre]) -> Vec<(AlbumTile, Option<String>)
         vec![None; genres.len()]
     };
     (genres.iter().zip(banners))
-        .map(|(genre, banner)| {
-            let albums = usize::try_from(genre.album_count).unwrap_or_default();
-            let tile = AlbumTile {
-                title: genre.value.as_str().into(),
-                names: names(vec![unlinked(count(albums, "album", "albums"))]),
-                link: format!("genre:{}", genre.value).into(),
-                ..AlbumTile::default()
-            };
-            (tile, banner)
-        })
+        .map(|(genre, banner)| (genre_summary(genre).into(), banner))
         .collect()
+}
+
+/// A genre, with how many albums carry it.
+pub(crate) fn genre_summary(genre: &Genre) -> Tile {
+    let albums = usize::try_from(genre.album_count).unwrap_or_default();
+    Tile {
+        title: genre.value.clone(),
+        names: vec![Credit::unlinked(count(albums, "album", "albums"))],
+        link: format!("genre:{}", genre.value),
+        ..Tile::default()
+    }
+}
+
+/// An artist on a genre's page, with how many of its albums are theirs.
+pub(crate) fn genre_artist_summary(artist: Credit, albums: usize) -> Tile {
+    Tile {
+        title: artist.label,
+        names: vec![Credit::unlinked(count(albums, "album", "albums"))],
+        link: artist.link,
+        ..Tile::default()
+    }
 }
 
 /// The banners of the artists by id, those that have one, on servers with
 /// Fonoteca's (`offered`).
-fn artist_banners(artists: &[ArtistID3], offered: bool) -> HashMap<&str, &String> {
+pub(crate) fn artist_banners(artists: &[ArtistID3], offered: bool) -> HashMap<&str, &String> {
     if !offered {
         return HashMap::new();
     }
@@ -8524,49 +8656,101 @@ fn names(names: Vec<Name>) -> ModelRc<Name> {
     ModelRc::new(VecModel::from(names))
 }
 
+impl From<Credit> for Name {
+    fn from(credit: Credit) -> Self {
+        Name {
+            label: credit.label.into(),
+            link: credit.link.into(),
+        }
+    }
+}
+
+impl From<Tile> for AlbumTile {
+    fn from(tile: Tile) -> Self {
+        AlbumTile {
+            title: tile.title.into(),
+            names: names(from_credits(tile.names)),
+            link: tile.link.into(),
+            folder: tile.folder,
+            ..AlbumTile::default()
+        }
+    }
+}
+
+impl From<TrackRow> for Track {
+    fn from(row: TrackRow) -> Self {
+        Track {
+            title: row.title.into(),
+            names: names(from_credits(row.names)),
+            split: row.split as i32,
+            duration: row.duration.into(),
+            loved: row.loved,
+            years: row.years.into(),
+            performed: row.performed.into(),
+            work: row.work.into(),
+            work_names: names(from_credits(row.work_names)),
+            work_split: row.work_split as i32,
+            work_duration: row.work_duration.into(),
+            work_years: row.work_years.into(),
+            work_performed: row.work_performed.into(),
+            work_tracks: row.work_tracks as i32,
+            part: row.part,
+            alone: row.alone,
+            link: row.link.into(),
+            unavailable: row.unavailable,
+            ..Track::default()
+        }
+    }
+}
+
+fn from_credits(credits: Vec<Credit>) -> Vec<Name> {
+    credits.into_iter().map(Name::from).collect()
+}
+
 /// An artist that links to its page, unless the server gives it no id.
-fn linked(artist: &ArtistID3) -> Name {
+pub(crate) fn artist_credit(artist: &ArtistID3) -> Credit {
     let link = if artist.id.is_empty() {
         String::new()
     } else {
         format!("artist:{}", artist.id)
     };
-    Name {
-        label: artist.name.as_str().into(),
-        link: link.into(),
+    Credit {
+        label: artist.name.clone(),
+        link,
     }
 }
 
-fn unlinked(label: String) -> Name {
-    Name {
-        label: label.into(),
-        link: "".into(),
-    }
+fn album_names(album: &AlbumID3) -> Vec<Name> {
+    from_credits(album_credits(album))
 }
 
 /// The artists of an album, or its one artist field on servers without the
 /// list.
-fn album_names(album: &AlbumID3) -> Vec<Name> {
-    named(&album.artists, &album.artist, &album.artist_id)
+pub(crate) fn album_credits(album: &AlbumID3) -> Vec<Credit> {
+    credits_of(&album.artists, &album.artist, &album.artist_id)
 }
 
 pub fn song_names(song: &Child) -> Vec<Name> {
-    named(&song.artists, &song.artist, &song.artist_id)
+    from_credits(song_credits(song))
+}
+
+pub(crate) fn song_credits(song: &Child) -> Vec<Credit> {
+    credits_of(&song.artists, &song.artist, &song.artist_id)
 }
 
 /// The composers of a song, linked where the server names them as artists.
-fn composer_names(song: &Child) -> Vec<Name> {
-    let composers: Vec<Name> = song
+pub(crate) fn composer_credits(song: &Child) -> Vec<Credit> {
+    let composers: Vec<Credit> = song
         .contributors
         .iter()
         .filter(|contributor| contributor.role == "composer")
-        .map(|contributor| linked(&contributor.artist))
+        .map(|contributor| artist_credit(&contributor.artist))
         .collect();
     if composers.is_empty() {
         song.display_composer
             .iter()
             .cloned()
-            .map(unlinked)
+            .map(Credit::unlinked)
             .collect()
     } else {
         composers
@@ -8603,7 +8787,7 @@ pub(crate) fn whole_works(songs: &[Child]) -> Vec<&[Child]> {
 /// without numbers, the songs must be as many as the count. A server that
 /// sends no count (Navidrome sends movement names only) gives no ground to
 /// call the run partial, so it is whole, as the album page already shows it.
-fn is_complete_work(run: &[Child]) -> bool {
+pub(crate) fn is_complete_work(run: &[Child]) -> bool {
     if run.len() < 2 {
         return false;
     }
@@ -8630,7 +8814,7 @@ fn is_complete_work(run: &[Child]) -> bool {
 /// title without the work's name in front, or from the movement's name on,
 /// so the tracks of one opera scene or one long movement keep their own
 /// names.
-fn track_title(run: &[Child], i: usize) -> String {
+pub(crate) fn track_title(run: &[Child], i: usize) -> String {
     let movement = |j: usize| {
         run.get(j)
             .and_then(|song| song.movements.first())
@@ -8720,12 +8904,12 @@ pub(crate) fn work_line<'a>(
 }
 
 /// "1804 – 1805", the years a song's work was written.
-fn composed(song: &Child) -> String {
+pub(crate) fn composed(song: &Child) -> String {
     years(song.works.first().and_then(|work| work.composed.as_ref()))
 }
 
 /// "1804 – 1805", or one year, as far as `span` is known.
-fn years(span: Option<&Span>) -> String {
+pub(crate) fn years(span: Option<&Span>) -> String {
     let year = |date: &Option<ItemDate>| date.as_ref().and_then(|date| date.year);
     match span.map(|span| (year(&span.from), year(&span.to))) {
         Some((Some(from), Some(to))) if from != to => format!("{from} – {to}"),
@@ -8736,7 +8920,7 @@ fn years(span: Option<&Span>) -> String {
 
 /// "Performed 30 Mar 2006 – 31 Oct 2006, Teldex Studio Berlin": from the
 /// first day any of `songs` was recorded to the last, and every place.
-fn performed(songs: &[Child]) -> String {
+pub(crate) fn performed(songs: &[Child]) -> String {
     let recorded: Vec<_> = songs
         .iter()
         .filter_map(|song| song.recorded.as_ref())
@@ -8773,7 +8957,7 @@ fn performed(songs: &[Child]) -> String {
 }
 
 /// "30 Mar 2006", "Mar 2006" or "2006", as far as it is known.
-fn date(date: &ItemDate) -> String {
+pub(crate) fn date(date: &ItemDate) -> String {
     const MONTHS: [&str; 12] = [
         "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
     ];
@@ -8792,23 +8976,23 @@ fn date(date: &ItemDate) -> String {
     .join(" ")
 }
 
-fn named(artists: &[ArtistID3], artist: &Option<String>, id: &Option<String>) -> Vec<Name> {
+fn credits_of(artists: &[ArtistID3], artist: &Option<String>, id: &Option<String>) -> Vec<Credit> {
     if !artists.is_empty() {
-        return artists.iter().map(linked).collect();
+        return artists.iter().map(artist_credit).collect();
     }
     match (artist, id) {
-        (Some(name), Some(id)) => vec![Name {
-            label: name.as_str().into(),
-            link: format!("artist:{id}").into(),
+        (Some(name), Some(id)) => vec![Credit {
+            label: name.clone(),
+            link: format!("artist:{id}"),
         }],
-        (Some(name), None) => vec![unlinked(name.clone())],
+        (Some(name), None) => vec![Credit::unlinked(name.clone())],
         _ => Vec::new(),
     }
 }
 
 /// "2021 · Folk · 9 tracks, 41 minutes", leaving out what the server doesn't
 /// know.
-fn album_facts(album: &AlbumID3) -> String {
+pub(crate) fn album_facts(album: &AlbumID3) -> String {
     let genres: Vec<&str> = album.genres.iter().map(|g| g.name.as_str()).collect();
     let genres = if genres.is_empty() {
         album.genre.clone().unwrap_or_default()
@@ -8827,7 +9011,7 @@ fn album_facts(album: &AlbumID3) -> String {
 }
 
 /// "9 tracks, 41 minutes".
-fn length(tracks: i64, seconds: i64) -> String {
+pub(crate) fn length(tracks: i64, seconds: i64) -> String {
     // At least a minute, so a short single doesn't say 0.
     let minutes = match seconds {
         0 => 0,
@@ -10065,5 +10249,227 @@ mod tests {
         let (dark, pale) = (tint(0, 0, 0), tint(255, 255, 255));
         assert_eq!((dark.r, dark.g, dark.b), (28, 28, 44));
         assert_eq!((pale.r, pale.g, pale.b), (204, 204, 228));
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    fn json<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> T {
+        serde_json::from_value(value).unwrap()
+    }
+
+    fn song() -> Child {
+        Child {
+            id: "s1".into(),
+            title: "Halo".into(),
+            artist: Some("Ann".into()),
+            artist_id: Some("a1".into()),
+            album: Some("Dawn".into()),
+            album_id: Some("al1".into()),
+            display_composer: Some("Bo".into()),
+            duration: Some(65),
+            year: Some(2001),
+            ..Child::default()
+        }
+    }
+
+    fn credit(label: &str, link: &str) -> Credit {
+        Credit {
+            label: label.into(),
+            link: link.into(),
+        }
+    }
+
+    #[test]
+    fn a_song_credits_its_artists_album_and_composer() {
+        assert_eq!(song_credits(&song()), [credit("Ann", "artist:a1")]);
+        assert_eq!(album_credit(&song()), Some(credit("Dawn", "album:al1")));
+        assert_eq!(composer_credits(&song()), [credit("Bo", "")]);
+        let album: AlbumID3 = json(serde_json::json!({
+            "id": "al2", "name": "Dusk", "artist": "Cy",
+            "songCount": 1, "duration": 65, "created": "",
+        }));
+        assert_eq!(album_credits(&album), [credit("Cy", "")]);
+        let name = Name::from(credit("Ann", "artist:a1"));
+        assert_eq!((name.label, name.link), ("Ann".into(), "artist:a1".into()));
+    }
+
+    #[test]
+    fn a_table_cell_is_plain_credits() {
+        let artists = COLUMNS.iter().find(|c| c.title == "Artists").unwrap();
+        assert_eq!((artists.cell)(&song()), [credit("Ann", "artist:a1")]);
+        let year = COLUMNS.iter().find(|c| c.title == "Year").unwrap();
+        assert_eq!((year.cell)(&song()), [credit("2001", "")]);
+        let lyricist: Composer = json(serde_json::json!({"id": "l1", "name": "Di"}));
+        assert_eq!(lyricist_credit(&lyricist), credit("Di", "artist:l1"));
+        assert_eq!(composer_credit(&lyricist), credit("Di", "composer:l1"));
+    }
+
+    #[test]
+    fn a_song_row_leads_with_its_artists_then_its_album() {
+        let row = song_track(&song());
+        assert_eq!(
+            row.names,
+            [credit("Ann", "artist:a1"), credit("Dawn", "album:al1")]
+        );
+        assert_eq!((row.split, row.duration.as_str()), (1, "1:05"));
+        let track = Track::from(row);
+        assert_eq!((track.title.as_str(), track.split), ("Halo", 1));
+        assert_eq!(track.names.row_count(), 2);
+    }
+
+    #[test]
+    fn a_work_of_two_movements_is_headed_by_its_first() {
+        let movement = Child {
+            works: vec![json(serde_json::json!({"name": "Suite"}))],
+            ..song()
+        };
+        let rows = work_rows(&[movement.clone(), movement]);
+        assert_eq!((rows[0].work.as_str(), rows[0].work_tracks), ("Suite", 2));
+        assert_eq!(
+            rows[0].work_names,
+            [credit("Bo", ""), credit("Ann", "artist:a1")]
+        );
+        assert_eq!(rows[0].work_split, 1);
+        assert!(rows[1].part && rows[1].work.is_empty() && rows[1].names.is_empty());
+    }
+
+    #[test]
+    fn a_performance_is_a_row_for_its_album() {
+        let [(row, _)] = performances(&[song(), song()]).try_into().unwrap();
+        assert_eq!(
+            (row.title.as_str(), row.link.as_str()),
+            ("Dawn", "album:al1")
+        );
+        assert_eq!(
+            (row.duration.as_str(), row.years.as_str()),
+            ("2:10", "2001")
+        );
+    }
+
+    #[test]
+    fn a_composition_row_leaves_out_the_composer_whose_page_it_is() {
+        let piece: Composition = json(serde_json::json!({
+            "id": "c1",
+            "name": "Nocturne",
+            "albumCount": 2,
+            "composers": [{"id": "x", "name": "Ex"}, {"id": "y", "name": "Wy"}],
+        }));
+        let row = composition_row(&piece, Some("x"));
+        assert_eq!(row.names, [credit("Wy", "composer:y")]);
+        assert_eq!(
+            (row.duration.as_str(), row.link.as_str()),
+            ("2 albums", "composition:c1")
+        );
+    }
+
+    #[test]
+    fn a_folder_can_move_to_the_top_level() {
+        let nodes = [("f1", "Work", None)];
+        assert_eq!(
+            destination_credits(&nodes, None, Some("f2")),
+            [credit("Top level", ""), credit("Work", "f1")]
+        );
+    }
+
+    #[test]
+    fn tiles_say_what_they_hold_and_where_they_lead() {
+        fn from<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> T {
+            serde_json::from_value(value).unwrap()
+        }
+        let tile = |title: &str, line: &str, link: &str| Tile {
+            title: title.into(),
+            names: vec![Credit::unlinked(line.into())],
+            link: link.into(),
+            folder: false,
+        };
+        let composer: Composer = from(serde_json::json!(
+            { "id": "c", "name": "Bach", "compositionCount": 1 }
+        ));
+        assert_eq!(
+            composer_summary(&composer),
+            tile("Bach", "1 composition", "composer:c")
+        );
+        let artist: ArtistID3 = from(serde_json::json!(
+            { "id": "a", "name": "Cy", "albumCount": 2 }
+        ));
+        assert_eq!(artist_summary(&artist), tile("Cy", "2 albums", "artist:a"));
+        let playlist: Playlist = from(serde_json::json!(
+            { "id": "p", "name": "Mix", "songCount": 3, "duration": 0,
+              "created": "", "changed": "" }
+        ));
+        assert_eq!(
+            playlist_summary(&playlist),
+            tile("Mix", "3 tracks", "playlist:p")
+        );
+        let folder: PlaylistFolder = from(serde_json::json!({ "id": "f", "name": "Old" }));
+        let expected = Tile {
+            folder: true,
+            ..tile("Old", "1 item", "playlists:f")
+        };
+        assert_eq!(folder_summary(&folder, 1), expected);
+        let directory: Directory = from(serde_json::json!(
+            { "id": "d", "name": "Live", "child": [] }
+        ));
+        assert_eq!(
+            music_folder_summary(&directory),
+            tile("Live", "0 tracks", "folder:d")
+        );
+        let album: AlbumID3 = from(serde_json::json!(
+            { "id": "l", "name": "Blue", "songCount": 1, "duration": 0, "created": "" }
+        ));
+        assert_eq!(
+            album_summary(&album, vec![Credit::unlinked("1971".into())]),
+            tile("Blue", "1971", "album:l")
+        );
+        let station = Station {
+            name: " Jazz FM ".into(),
+            ..Station::default()
+        };
+        assert_eq!(
+            station_summary(&station, "France"),
+            tile("Jazz FM", "France", "")
+        );
+        assert!(station_summary(&station, "").names.is_empty());
+    }
+
+    #[test]
+    fn station_and_genre_tiles_say_what_they_hold() {
+        fn from<T: serde::de::DeserializeOwned>(value: serde_json::Value) -> T {
+            serde_json::from_value(value).unwrap()
+        }
+        let tile = |title: &str, line: &str, link: &str| Tile {
+            title: title.into(),
+            names: vec![Credit::unlinked(line.into())],
+            link: link.into(),
+            folder: false,
+        };
+        let catalogued: CatalogueStation = from(serde_json::json!(
+            { "id": "c", "name": " Jazz FM ", "streamUrl": "s",
+              "homePageUrl": "https://jazz.example/" }
+        ));
+        assert_eq!(
+            catalogue_summary(&catalogued),
+            tile("Jazz FM", "jazz.example", "")
+        );
+        let saved: InternetRadioStation = from(serde_json::json!(
+            { "id": "r", "name": "Mine", "streamUrl": "s", "homePageUrl": "" }
+        ));
+        let expected = Tile {
+            title: "Mine".into(),
+            link: format!("{STATION_LINK}saved:2"),
+            ..Tile::default()
+        };
+        assert_eq!(saved_station_summary(&saved, 2), expected);
+        let genre: Genre = from(serde_json::json!(
+            { "value": "Rock", "songCount": 9, "albumCount": 1 }
+        ));
+        assert_eq!(genre_summary(&genre), tile("Rock", "1 album", "genre:Rock"));
+        assert_eq!(
+            genre_artist_summary(credit("Cy", "artist:a"), 2),
+            tile("Cy", "2 albums", "artist:a")
+        );
     }
 }

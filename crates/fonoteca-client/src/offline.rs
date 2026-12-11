@@ -78,7 +78,7 @@ impl Item {
     }
 
     /// The id of its cover art.
-    fn cover_art(&self) -> Option<&str> {
+    pub(crate) fn cover_art(&self) -> Option<&str> {
         match self {
             Item::Album(album) => album.album.cover_art.as_deref(),
             Item::Playlist(playlist) => playlist.playlist.cover_art.as_deref(),

@@ -32,7 +32,7 @@ const FILTERS: [Filter; 5] = [
     Filter::HighPass,
 ];
 /// A new band: a flat peak in the middle, to shape from there.
-const NEW_BAND: EqBand = EqBand {
+pub(crate) const NEW_BAND: EqBand = EqBand {
     filter: 0,
     frequency: 1_000.0,
     gain: 0.0,
@@ -42,7 +42,7 @@ const NEW_BAND: EqBand = EqBand {
 /// opens the track again where it is.
 const SETTLE: Duration = Duration::from_millis(400);
 /// The presets picker's first entry, which processes nothing.
-const NO_PRESET: &str = "No preset";
+pub(crate) const NO_PRESET: &str = "No preset";
 /// How often the player gets the EQ while a point is being dragged. Each
 /// new EQ opens the track again where it is, so this is how often the sound
 /// catches up, not how often the mouse moves.
@@ -65,7 +65,7 @@ fn dsp_of(sound: &Sound) -> Dsp {
     }
 }
 
-fn band(band: &EqBand) -> Band {
+pub(crate) fn band(band: &EqBand) -> Band {
     Band {
         filter: FILTERS[band.filter.clamp(0, 4) as usize],
         frequency: band.frequency,
@@ -376,7 +376,13 @@ fn show(ui: &AppWindow, saved: &Prefs) {
     ui.set_upsampling(sound.upsampling.clamp(0, 1));
     ui.set_eq_on(sound.eq_on);
     ui.set_eq_preamp(decimal(sound.eq.preamp).into());
-    let lines: Vec<EqBandLine> = sound.eq.bands.iter().map(band_line).collect();
+    let lines: Vec<EqBandLine> = sound
+        .eq
+        .bands
+        .iter()
+        .map(band_line)
+        .map(EqBandLine::from)
+        .collect();
     ui.set_eq_bands(ModelRc::new(VecModel::from(lines)));
     if ui.get_eq_selected() >= sound.eq.bands.len() as i32 {
         ui.set_eq_selected(-1);
@@ -443,7 +449,7 @@ fn show_links(ui: &AppWindow, saved: &Prefs) {
 }
 
 /// The devices a preset is linked to, in a line.
-fn links_line(names: &[&str]) -> String {
+pub(crate) fn links_line(names: &[&str]) -> String {
     match names {
         [] => "Not linked to a sound device.".into(),
         [one] => format!("Linked to {one}."),
@@ -451,18 +457,38 @@ fn links_line(names: &[&str]) -> String {
     }
 }
 
-fn band_line(band: &EqBand) -> EqBandLine {
-    EqBandLine {
+/// A band's filter and numbers as its row writes them.
+#[derive(Debug, PartialEq)]
+pub(crate) struct BandText {
+    pub(crate) filter: i32,
+    pub(crate) frequency: String,
+    pub(crate) gain: String,
+    pub(crate) q: String,
+}
+
+pub(crate) fn band_line(band: &EqBand) -> BandText {
+    BandText {
         filter: band.filter.clamp(0, 4),
-        frequency: decimal(band.frequency).into(),
-        gain: decimal(band.gain).into(),
-        q: decimal(band.q).into(),
+        frequency: decimal(band.frequency),
+        gain: decimal(band.gain),
+        q: decimal(band.q),
+    }
+}
+
+impl From<BandText> for EqBandLine {
+    fn from(text: BandText) -> Self {
+        EqBandLine {
+            filter: text.filter,
+            frequency: text.frequency.into(),
+            gain: text.gain.into(),
+            q: text.q.into(),
+        }
     }
 }
 
 /// Puts the `row`th band's numbers in its row, leaving the others as typed.
 fn show_band(ui: &AppWindow, row: usize, band: &EqBand) {
-    ui.get_eq_bands().set_row_data(row, band_line(band));
+    ui.get_eq_bands().set_row_data(row, band_line(band).into());
 }
 
 /// Puts the bands' points and their curve on the graph. A point already
@@ -491,7 +517,7 @@ fn show_graph(ui: &AppWindow, eq: &prefs::Equalizer) {
 }
 
 /// A number as typed, with a point or a comma before its fraction.
-fn number(text: &str) -> Option<f64> {
+pub(crate) fn number(text: &str) -> Option<f64> {
     text.trim()
         .replace(',', ".")
         .parse()
@@ -499,7 +525,7 @@ fn number(text: &str) -> Option<f64> {
         .filter(|number: &f64| number.is_finite())
 }
 
-fn decimal(number: f64) -> String {
+pub(crate) fn decimal(number: f64) -> String {
     let text = format!("{number:.2}");
     text.trim_end_matches('0').trim_end_matches('.').to_owned()
 }
@@ -507,7 +533,7 @@ fn decimal(number: f64) -> String {
 /// The EQ in AutoEQ's parametric settings, which Equalizer APO reads too:
 /// a `Preamp: -6.2 dB` line and `Filter 1: ON PK Fc 105 Hz Gain 2.3 dB Q
 /// 0.70` lines. Filters that are off are left out.
-fn parametric(text: &str) -> Result<prefs::Equalizer, String> {
+pub(crate) fn parametric(text: &str) -> Result<prefs::Equalizer, String> {
     let mut eq = prefs::Equalizer::default();
     for line in text.lines().map(str::trim).filter(|line| !line.is_empty()) {
         let words: Vec<&str> = line.split_whitespace().collect();
@@ -531,7 +557,7 @@ fn parametric(text: &str) -> Result<prefs::Equalizer, String> {
 
 /// A filter of `kind` from its `Fc 105 Hz Gain 2.3 dB Q 0.70`; a pass or
 /// shelf without a Q gets the usual 0.71.
-fn filter(kind: &str, settings: &[&str]) -> Option<EqBand> {
+pub(crate) fn filter(kind: &str, settings: &[&str]) -> Option<EqBand> {
     let filter = match kind {
         "PK" => 0,
         "LS" | "LSC" => 1,
@@ -595,5 +621,32 @@ mod tests {
         let shelf = parametric("Filter 1: ON LS Fc 100 Hz Gain 3 dB").unwrap();
         assert_eq!(shelf.bands[0].q, 0.71, "a shelf without a Q");
         assert_eq!(number(" 1,5 "), Some(1.5));
+    }
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::*;
+
+    #[test]
+    fn a_band_is_written_as_plain_text() {
+        let band = EqBand {
+            filter: 9,
+            frequency: 1000.0,
+            gain: -2.5,
+            q: 0.7,
+        };
+        let text = band_line(&band);
+        assert_eq!(
+            text,
+            BandText {
+                filter: 4,
+                frequency: "1000".into(),
+                gain: "-2.5".into(),
+                q: "0.7".into(),
+            }
+        );
+        let line = EqBandLine::from(text);
+        assert_eq!((line.filter, line.gain.as_str()), (4, "-2.5"));
     }
 }

@@ -62,7 +62,7 @@ fn cover_art_root() -> String {
 
 /// One list as ListenBrainz sent it.
 #[derive(Debug, PartialEq)]
-enum Fetched<T> {
+pub(crate) enum Fetched<T> {
     Heard(Vec<T>),
     /// ListenBrainz has not worked this period out yet.
     NotCalculated,
@@ -70,7 +70,7 @@ enum Fetched<T> {
 }
 
 impl<T> Fetched<T> {
-    fn new(result: listenbrainz::Result<Option<Vec<T>>>) -> Self {
+    pub(crate) fn new(result: listenbrainz::Result<Option<Vec<T>>>) -> Self {
         match result {
             Ok(Some(places)) => Fetched::Heard(places),
             Ok(None) => Fetched::NotCalculated,
@@ -109,7 +109,7 @@ impl<T> Fetched<T> {
 impl<T: Clone> Fetched<T> {
     /// The places to keep, none where ListenBrainz hasn't worked the period
     /// out; nothing for a list that failed.
-    fn kept(&self) -> Option<Option<Vec<T>>> {
+    pub(crate) fn kept(&self) -> Option<Option<Vec<T>>> {
         match self {
             Fetched::Heard(places) => Some(Some(places.clone())),
             Fetched::NotCalculated => Some(None),
@@ -119,15 +119,15 @@ impl<T: Clone> Fetched<T> {
 }
 
 #[derive(Debug, PartialEq)]
-struct Answer {
-    albums: Fetched<TopAlbum>,
-    artists: Fetched<TopArtist>,
-    genres: Fetched<TopGenre>,
+pub(crate) struct Answer {
+    pub(crate) albums: Fetched<TopAlbum>,
+    pub(crate) artists: Fetched<TopArtist>,
+    pub(crate) genres: Fetched<TopGenre>,
 }
 
 impl Answer {
     /// What to keep of it, once every list came.
-    fn kept(&self) -> Option<Kept> {
+    pub(crate) fn kept(&self) -> Option<Kept> {
         Some(Kept {
             albums: self.albums.kept()?,
             artists: self.artists.kept()?,
@@ -148,10 +148,10 @@ impl Answer {
 /// The lists of a period as kept on this device: each one's places, or none
 /// where ListenBrainz hadn't worked the period out yet.
 #[derive(Serialize, Deserialize)]
-struct Kept {
-    albums: Option<Vec<TopAlbum>>,
-    artists: Option<Vec<TopArtist>>,
-    genres: Option<Vec<TopGenre>>,
+pub(crate) struct Kept {
+    pub(crate) albums: Option<Vec<TopAlbum>>,
+    pub(crate) artists: Option<Vec<TopArtist>>,
+    pub(crate) genres: Option<Vec<TopGenre>>,
 }
 
 impl From<Kept> for Answer {
@@ -171,7 +171,7 @@ fn kept_under(user: &str, range: Range) -> String {
 
 /// The lists of `range` kept for `user`, and whether they are an hour old or
 /// more.
-fn kept(answers: &Answers, user: &str, range: Range) -> Option<(Answer, bool)> {
+pub(crate) fn kept(answers: &Answers, user: &str, range: Range) -> Option<(Answer, bool)> {
     let (kept, aged) = answers::find::<Kept>(answers, &kept_under(user, range))?;
     Some((kept.into(), aged))
 }
@@ -372,7 +372,7 @@ fn fetch(ui: &AppWindow, browser: &Shared, answers: Arc<Answers>) {
 
 /// Keeps `answer` once every list came, unless the answers kept were cleared
 /// since there were `writes`; else gives the lists that failed those kept.
-fn kept_or_filled(
+pub(crate) fn kept_or_filled(
     answers: &Answers,
     user: &str,
     range: Range,
@@ -399,7 +399,7 @@ async fn client() -> Option<listenbrainz::Client> {
         .ok()
 }
 
-async fn answer(client: &listenbrainz::Client, user: &str, range: Range) -> Answer {
+pub(crate) async fn answer(client: &listenbrainz::Client, user: &str, range: Range) -> Answer {
     Answer {
         albums: Fetched::new(client.top_albums(user, range, TOP as u32).await),
         artists: Fetched::new(client.top_artists(user, range, TOP as u32).await),
@@ -585,7 +585,7 @@ async fn archived_cover(browser: &Shared, release: &str, image: u64) -> Option<I
 
 /// Where the picture of a place comes from.
 #[derive(Debug, Clone, PartialEq, Eq)]
-enum Source {
+pub(crate) enum Source {
     /// The library's cover or picture, by its id.
     Library(String),
     /// The cover art archive's image of a release.
@@ -609,15 +609,18 @@ impl Source {
 /// A place in a list: what it shows, the page it opens, if the library has
 /// it, and where its picture is from.
 #[derive(Debug, PartialEq, Eq)]
-struct Entry {
-    title: String,
-    detail: String,
-    plays: u64,
-    link: String,
-    source: Option<Source>,
+pub(crate) struct Entry {
+    pub(crate) title: String,
+    pub(crate) detail: String,
+    pub(crate) plays: u64,
+    pub(crate) link: String,
+    pub(crate) source: Option<Source>,
 }
 
-fn album_entries(top: &[TopAlbum], library: Option<(&[AlbumID3], &LibraryIndex)>) -> Vec<Entry> {
+pub(crate) fn album_entries(
+    top: &[TopAlbum],
+    library: Option<(&[AlbumID3], &LibraryIndex)>,
+) -> Vec<Entry> {
     top.iter()
         .map(|top| {
             let found = library.and_then(|(albums, index)| Some(&albums[index.find(top)?]));
@@ -646,7 +649,10 @@ fn archived(top: &TopAlbum) -> Option<Source> {
     })
 }
 
-fn artist_entries(top: &[TopArtist], library: Option<(&[ArtistID3], &ArtistIndex)>) -> Vec<Entry> {
+pub(crate) fn artist_entries(
+    top: &[TopArtist],
+    library: Option<(&[ArtistID3], &ArtistIndex)>,
+) -> Vec<Entry> {
     top.iter()
         .map(|top| {
             let found = library.and_then(|(artists, index)| Some(&artists[index.find(top)?]));
@@ -665,7 +671,7 @@ fn artist_entries(top: &[TopArtist], library: Option<(&[ArtistID3], &ArtistIndex
 
 /// The genres, each linked to the library's page of the genre of the same
 /// name, as the library spells it.
-fn genre_entries(top: &[TopGenre], library: Option<&LibraryIndex>) -> Vec<Entry> {
+pub(crate) fn genre_entries(top: &[TopGenre], library: Option<&LibraryIndex>) -> Vec<Entry> {
     top.iter()
         .map(|top| {
             let known = folded(&top.genre).and_then(|key| library?.genres.get(&key));
@@ -680,7 +686,7 @@ fn genre_entries(top: &[TopGenre], library: Option<&LibraryIndex>) -> Vec<Entry>
         .collect()
 }
 
-fn capitalized(name: &str) -> String {
+pub(crate) fn capitalized(name: &str) -> String {
     let mut chars = name.chars();
     chars
         .next()
@@ -692,7 +698,7 @@ fn capitalized(name: &str) -> String {
 /// places in the library's list, and its genres. Of albums that share either
 /// ID or names, the first in the library's order is the one. It is made once
 /// the library has arrived, and kept until the library is asked for anew.
-pub(super) struct LibraryIndex {
+pub(crate) struct LibraryIndex {
     by_mbid: HashMap<String, usize>,
     by_name: HashMap<(String, String), usize>,
     /// The genres by their folded names, as the library spells them.
@@ -700,7 +706,7 @@ pub(super) struct LibraryIndex {
 }
 
 impl LibraryIndex {
-    fn new(library: &[AlbumID3]) -> Self {
+    pub(crate) fn new(library: &[AlbumID3]) -> Self {
         let mut index = LibraryIndex {
             by_mbid: HashMap::new(),
             by_name: HashMap::new(),
@@ -741,13 +747,13 @@ impl LibraryIndex {
 }
 
 /// The library's artists by MusicBrainz ID and by name, as places in its list.
-pub(super) struct ArtistIndex {
+pub(crate) struct ArtistIndex {
     by_mbid: HashMap<String, usize>,
     by_name: HashMap<String, usize>,
 }
 
 impl ArtistIndex {
-    fn new(library: &[ArtistID3]) -> Self {
+    pub(crate) fn new(library: &[ArtistID3]) -> Self {
         let mut index = ArtistIndex {
             by_mbid: HashMap::new(),
             by_name: HashMap::new(),
@@ -773,7 +779,7 @@ impl ArtistIndex {
 }
 
 /// The plain letter an accented letter is read as.
-fn unaccented(letter: char) -> char {
+pub(crate) fn unaccented(letter: char) -> char {
     match letter {
         'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' | 'ā' | 'ă' | 'ą' => 'a',
         'ç' | 'ć' | 'ĉ' | 'ċ' | 'č' => 'c',
@@ -796,7 +802,7 @@ fn unaccented(letter: char) -> char {
 
 /// A name as it is compared: without case, accents and punctuation, so that
 /// "Röyksopp" is "royksopp" and "Hip-Hop" is "hiphop".
-fn fold(name: &str) -> String {
+pub(crate) fn fold(name: &str) -> String {
     (name.chars().flat_map(char::to_lowercase))
         .map(unaccented)
         .filter(|letter| letter.is_alphanumeric())
@@ -805,7 +811,7 @@ fn fold(name: &str) -> String {
 
 /// The folded name, unless nothing of it is left: names of punctuation alone
 /// ("!!!") would all be the same name.
-fn folded(name: &str) -> Option<String> {
+pub(crate) fn folded(name: &str) -> Option<String> {
     Some(fold(name)).filter(|key| !key.is_empty())
 }
 

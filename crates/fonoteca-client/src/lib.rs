@@ -32,11 +32,14 @@ mod opra;
 mod play;
 mod plays;
 mod prefs;
-#[cfg(not(target_family = "wasm"))]
+// The web preview of the new UI takes only the lists the settings offer.
+#[cfg(any(not(target_family = "wasm"), feature = "next"))]
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
 mod quality;
 mod queue;
 mod queue_drag;
 mod radio;
+mod rows;
 #[cfg(not(target_family = "wasm"))]
 mod scrobble;
 #[cfg(not(target_family = "wasm"))]

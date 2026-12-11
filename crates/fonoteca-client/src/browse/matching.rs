@@ -23,7 +23,7 @@ pub(crate) struct Found(Rc<RefCell<HashMap<String, Option<Child>>>>);
 
 /// The library's song for `track` among `songs`, or none: the one with its
 /// recording ID, else the one with its title and an artist of it.
-pub(super) fn pick<'a>(track: &lb::PlaylistTrack, songs: &'a [Child]) -> Option<&'a Child> {
+pub(crate) fn pick<'a>(track: &lb::PlaylistTrack, songs: &'a [Child]) -> Option<&'a Child> {
     let recording = (track.recording_mbid.as_deref())
         .and_then(|mbid| songs.iter().find(|song| is_recording(song, mbid)));
     recording.or_else(|| {
@@ -54,7 +54,7 @@ fn shares_artist(song: &Child, track: &lb::PlaylistTrack) -> bool {
 /// Letters with their accents and their case taken off, and nothing else:
 /// "Beyoncé's Halo" and "beyonces halo" are the same. Spaces and
 /// punctuation go too, so a title differing only in them is the same.
-pub(super) fn fold(text: &str) -> String {
+pub(crate) fn fold(text: &str) -> String {
     const ACCENTED: [(&str, &str); 19] = [
         ("àáâãäåāăą", "a"),
         ("çćĉċč", "c"),
@@ -140,7 +140,10 @@ fn search_queries(track: &lb::PlaylistTrack) -> Vec<String> {
 }
 
 /// One search after another until a song is the track's.
-async fn search(client: &Client, track: &lb::PlaylistTrack) -> opensubsonic::Result<Option<Child>> {
+pub(crate) async fn search(
+    client: &Client,
+    track: &lb::PlaylistTrack,
+) -> opensubsonic::Result<Option<Child>> {
     let options = SearchOptions {
         song_count: Some(SEARCH_RESULTS),
         artist_count: Some(0),

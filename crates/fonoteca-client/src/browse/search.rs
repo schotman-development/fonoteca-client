@@ -65,7 +65,7 @@ pub(super) fn show_page(ui: &AppWindow, browser: &Shared) {
     {
         let mut b = browser.borrow_mut();
         let songs = b.search.songs.clone();
-        let rows = songs.iter().map(song_track).collect();
+        let rows = songs.iter().map(song_track).map(Track::from).collect();
         show_songs(&mut b, songs, rows);
         show_kept(ui, &b.search);
     }
@@ -169,9 +169,9 @@ fn show_found(ui: &AppWindow, browser: &Shared, found: SearchResult3) {
     let size = tile_pixels(ui);
     let artists = found.artist.iter().map(artist_tile).collect();
     let albums = (found.album.iter())
-        .map(|album| album_tile(album, album_names(album)))
+        .map(|album| album_tile(album, album_credits(album)))
         .collect();
-    let rows = found.song.iter().map(song_track).collect();
+    let rows = found.song.iter().map(song_track).map(Track::from).collect();
     let (wanted_artists, wanted_albums) = {
         let mut b = browser.borrow_mut();
         let (artists, wanted_artists) = seen_covers(&b, artists, size, false);
@@ -203,7 +203,7 @@ pub(super) fn show_lists(ui: &AppWindow, browser: &Shared) {
             .map(composer_tile)
             .collect();
         let works: Vec<Track> = named(&b.compositions, &query, |piece| &piece.name)
-            .map(|piece| composition_row(piece, None))
+            .map(|piece| composition_row(piece, None).into())
             .collect();
         let stations: Vec<AlbumTile> = b.saved.iter().collect();
         let saved: Vec<AlbumTile> = named(&stations, &query, |station| &station.title)
@@ -239,7 +239,7 @@ pub(super) fn show_lists(ui: &AppWindow, browser: &Shared) {
 
 /// The first of `items` whose `name` has every word of `query` start one
 /// of its words; none for an empty query.
-fn named<'a, T, N: AsRef<str>>(
+pub(crate) fn named<'a, T, N: AsRef<str>>(
     items: &'a [T],
     query: &str,
     name: impl Fn(&T) -> &N,
