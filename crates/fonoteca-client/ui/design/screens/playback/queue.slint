@@ -1,0 +1,421 @@
+// Client/Queue, in both forms: what has played, what plays and what is next, as rows that can be
+// moved, opened (a work shows its movements), selected and given a menu. Row menu, Reordering,
+// Selected, Long queue and Work playing are states of it. A desktop's queue is a panel over the
+// page; a phone's is a sheet of its own.
+import { Theme } from "../../theme.slint";
+import { Exception, Ink } from "../../exceptions.slint";
+import { PageSurface, VerticalRule } from "../../chrome.slint";
+import { Form, MenuEntry, MenuEntryKind, SelectionBar, SelectionOffer, SheetHandle } from "../../overlays.slint";
+import { QueueRowKind, QueueRowState, QueueRow, QueueMovementRow, QueueHeading, QueuePanelHeader, QueueInsertionLine, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
+import { Cover } from "../../media.slint";
+import { PhoneSheetBar } from "../../player.slint";
+import { Shell } from "../home-browse-search/shell.slint";
+import { PlayingTrack } from "../albums.slint";
+import { Panel, Scrim } from "../../overlays.slint";
+import { Sheet } from "../../overlays.slint";
+
+export enum QueueEntryKind { heading, song, work, movement, more }
+
+export struct QueueEntry {
+    kind: QueueEntryKind,
+    title: string,
+    // A song's or work's line under its name; a heading's note at its far end; a movement's length.
+    details: string,
+    cover: image,
+    state: QueueRowState,
+    // A work whose movements are listed under it.
+    open: bool,
+}
+
+export struct QueueMenuEntry {
+    label: string,
+    icon: string,
+    // Takes something out of the queue.
+    removes: bool,
+}
+
+// The last line of a long queue: how many entries are left out.
+component QueueMoreNote inherits HorizontalLayout {
+    in property <string> text;
+    padding-left: Theme.spacing-12;
+    padding-right: Theme.spacing-12;
+    padding-top: Theme.spacing-16;
+    padding-bottom: Theme.spacing-16;
+    Text {
+        text: root.text;
+        font-size: Theme.font-size-14;
+        color: Theme.text-tertiary;
+    }
+}
+
+// What the finger carries while rows are moved: the first row's cover and how many go along.
+// The base files have no drag ghost; it is a floating panel until they do (gap in the report).
+component QueueDragGhost inherits Panel {
+    in property <image> cover;
+    in property <string> label;
+    floating: true;
+    inset: 0;
+    height: Theme.size-64;
+    width: ghost-row.preferred-width;
+
+    ghost-row := HorizontalLayout {
+        height: Theme.size-64;
+        padding-left: Theme.spacing-12;
+        padding-right: Theme.spacing-20;
+        spacing: Theme.spacing-12;
+        alignment: start;
+        Cover {
+            y: (Theme.size-64 - self.height) / 2;
+            width: Theme.size-48;
+            height: Theme.size-48;
+            source: root.cover;
+        }
+        Text {
+            text: root.label;
+            font-size: Theme.font-size-16;
+            font-weight: Theme.font-weight-semibold;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component QueueList inherits VerticalLayout {
+    in property <Form> form;
+    in property <[QueueEntry]> entries;
+    // The row lifted by its grip, and the row the line shows it would land before.
+    in property <int> dragged: -1;
+    in property <int> drop-before: -1;
+    callback entry-clicked(int);
+    // With where the row is in the window, for the menu to open beside it.
+    callback menu-clicked(int, length);
+    callback toggle-clicked(int);
+    callback grip-pressed(int);
+    // How far the pointer is from where it took hold, however the rows have shifted under it since.
+    callback grip-moved(int, length);
+    callback grip-released(int);
+
+    private property <Form> row-form: root.form;
+    private property <length> grip-origin;
+
+    alignment: start;
+
+    for entry[index] in root.entries: VerticalLayout {
+        if root.drop-before == index: QueueInsertionLine {
+            form: root.row-form;
+        }
+        if entry.kind == QueueEntryKind.heading: QueueHeading {
+            form: root.row-form;
+            title: entry.title;
+            note: entry.details;
+        }
+        if entry.kind == QueueEntryKind.song || entry.kind == QueueEntryKind.work: QueueRow {
+            form: root.row-form;
+            kind: entry.kind == QueueEntryKind.song ? QueueRowKind.song : entry.open ? QueueRowKind.open-work : QueueRowKind.work;
+            state: root.dragged == index ? QueueRowState.lifted : entry.state;
+            title: entry.title;
+            details: entry.details;
+            cover: entry.cover;
+            clicked => {
+                root.entry-clicked(index);
+            }
+            menu-clicked => {
+                root.menu-clicked(index, self.absolute-position.y);
+            }
+            toggle-clicked => {
+                root.toggle-clicked(index);
+            }
+            grip-pressed => {
+                root.grip-origin = self.absolute-position.y;
+                root.grip-pressed(index);
+            }
+            grip-moved(distance) => {
+                root.grip-moved(index, distance + self.absolute-position.y - root.grip-origin);
+            }
+            grip-released => {
+                root.grip-released(index);
+            }
+        }
+        if entry.kind == QueueEntryKind.more: QueueMoreNote {
+            text: entry.title;
+        }
+        if entry.kind == QueueEntryKind.movement: QueueMovementRow {
+            form: root.row-form;
+            title: entry.title;
+            details: entry.details;
+            clicked => {
+                root.entry-clicked(index);
+            }
+        }
+    }
+    if root.drop-before == root.entries.length: QueueInsertionLine {
+        form: root.row-form;
+    }
+}
+
+component QueueActions inherits VerticalLayout {
+    in property <Form> form;
+    in property <[QueueMenuEntry]> entries;
+    callback picked(int);
+
+    for entry[index] in root.entries: MenuEntry {
+        form: root.form;
+        kind: entry.removes ? MenuEntryKind.danger : MenuEntryKind.plain;
+        label: entry.label;
+        icon: entry.icon;
+        triggered => {
+            root.picked(index);
+        }
+    }
+}
+
+export component QueueScreen inherits PageSurface {
+    in property <Form> form: Form.desktop;
+    in property <[string]> playlists;
+    in property <PlayingTrack> playing-track;
+    in property <[QueueEntry]> entries;
+    in property <int> dragged: -1;
+    in property <int> drop-before: -1;
+    // The ghost follows the finger while rows are dragged: its label is empty when nothing is.
+    in property <string> ghost-label;
+    in property <image> ghost-cover;
+    in property <length> ghost-x;
+    in property <length> ghost-y;
+
+    // The menu of one row: a floating menu beside the row on a desktop, a sheet headed by the row
+    // on a phone. -1 is no menu.
+    in property <int> menu-index: -1;
+    in property <[QueueMenuEntry]> menu-entries;
+    in property <length> menu-y;
+
+    // What the desktop's page around the panel says.
+    in property <bool> can-go-back;
+    in property <bool> can-go-forward;
+
+    // Selecting: the bar says how much is selected, and its own menu opens over it.
+    in property <string> selection-label;
+    in property <bool> selection-menu-open;
+    in property <[QueueMenuEntry]> selection-menu-entries;
+
+    callback entry-clicked(int);
+    callback menu-clicked(int, length);
+    callback menu-dismissed();
+    callback toggle-clicked(int);
+    callback grip-pressed(int);
+    callback grip-moved(int, length);
+    callback grip-released(int);
+    callback menu-picked(int);
+    callback cleared();
+    callback closed();
+    callback selection-remove-clicked();
+    callback selection-menu-clicked();
+    callback selection-menu-picked(int);
+    callback selection-cleared();
+
+    private property <bool> phone: root.form == Form.phone;
+    private property <bool> menu-open: root.menu-index >= 0;
+    private property <bool> selecting: root.selection-label != "";
+    private property <length> desktop-panel-width: Exception.size-420;
+    private property <length> desktop-panel-x: root.width - root.desktop-panel-width;
+    private property <length> selection-bar-y: root.height - Exception.size-80 - Theme.size-48 - Theme.spacing-24;
+
+    // The page the queue was opened over is left to the host: a conditional element cannot hold @children.
+    if !root.phone: Shell {
+        width: root.width;
+        height: root.height;
+        playlists: root.playlists;
+        playing-track: root.playing-track;
+        can-go-back: root.can-go-back;
+        can-go-forward: root.can-go-forward;
+        Flickable { }
+    }
+
+    if !root.phone: HorizontalLayout {
+        x: root.desktop-panel-x - Theme.spacing-1;
+        y: 0px;
+        width: root.desktop-panel-width + Theme.spacing-1;
+        height: root.height - Exception.size-80;
+        VerticalRule { }
+        // Named for the layout test, which looks past what the panel covers.
+        queue-panel := PageSurface {
+            VerticalLayout {
+                QueuePanelHeader {
+                    clear-clicked => {
+                        root.cleared();
+                    }
+                    close-clicked => {
+                        root.closed();
+                    }
+                }
+                Flickable {
+                    vertical-stretch: 1;
+                    // Or a drag of a row's grip would scroll the list instead.
+                    interactive: root.dragged < 0;
+                    QueueList {
+                        padding-top: Theme.spacing-8;
+                        padding-bottom: Theme.spacing-9;
+                        padding-left: Theme.spacing-9;
+                        padding-right: Theme.spacing-8;
+                        form: Form.desktop;
+                        entries: root.entries;
+                        dragged: root.dragged;
+                        drop-before: root.drop-before;
+                        entry-clicked(index) => {
+                            root.entry-clicked(index);
+                        }
+                        menu-clicked(index, y) => {
+                            root.menu-clicked(index, y - root.absolute-position.y);
+                        }
+                        toggle-clicked(index) => {
+                            root.toggle-clicked(index);
+                        }
+                        grip-pressed(index) => {
+                            root.grip-pressed(index);
+                        }
+                        grip-moved(index, distance) => {
+                            root.grip-moved(index, distance);
+                        }
+                        grip-released(index) => {
+                            root.grip-released(index);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.phone: VerticalLayout {
+        width: root.width;
+        height: root.height;
+        PhoneSheetBar {
+            title: @tr("Queue");
+            closed => {
+                root.closed();
+            }
+            cleared => {
+                root.cleared();
+            }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            interactive: root.dragged < 0;
+            QueueList {
+                padding-bottom: Theme.spacing-96;
+                form: Form.phone;
+                entries: root.entries;
+                dragged: root.dragged;
+                drop-before: root.drop-before;
+                entry-clicked(index) => {
+                    root.entry-clicked(index);
+                }
+                menu-clicked(index, y) => {
+                    root.menu-clicked(index, y - root.absolute-position.y);
+                }
+                toggle-clicked(index) => {
+                    root.toggle-clicked(index);
+                }
+                grip-pressed(index) => {
+                    root.grip-pressed(index);
+                }
+                grip-moved(index, distance) => {
+                    root.grip-moved(index, distance);
+                }
+                grip-released(index) => {
+                    root.grip-released(index);
+                }
+            }
+        }
+    }
+
+    if root.ghost-label != "": QueueDragGhost {
+        x: root.ghost-x;
+        y: root.ghost-y;
+        cover: root.ghost-cover;
+        label: root.ghost-label;
+    }
+
+    if root.selecting: SelectionBar {
+        form: root.form;
+        offers: SelectionOffer.remove-and-menu;
+        count: root.selection-label;
+        width: root.phone ? Exception.size-312 : Exception.size-272;
+        x: root.phone ? (root.width - self.width) / 2 : root.desktop-panel-x + (root.desktop-panel-width - self.width) / 2;
+        y: root.phone ? root.height - self.height - Theme.spacing-24 : root.selection-bar-y;
+        remove-clicked => {
+            root.selection-remove-clicked();
+        }
+        menu-clicked => {
+            root.selection-menu-clicked();
+        }
+        cleared => {
+            root.selection-cleared();
+        }
+    }
+
+    if !root.phone && root.menu-open: Panel {
+        floating: true;
+        x: root.desktop-panel-x + root.desktop-panel-width - self.width - Theme.size-44;
+        y: min(root.menu-y, root.height - self.height - Theme.spacing-8);
+        width: Exception.size-240;
+        height: self.preferred-height;
+        QueueActions {
+            form: Form.desktop;
+            entries: root.menu-entries;
+            picked(index) => {
+                root.menu-picked(index);
+            }
+        }
+    }
+
+    if !root.phone && root.selecting && root.selection-menu-open: Panel {
+        floating: true;
+        x: root.desktop-panel-x + (root.desktop-panel-width + Exception.size-272) / 2 - self.width;
+        y: root.selection-bar-y - self.height - Theme.spacing-4;
+        width: Exception.size-240;
+        height: self.preferred-height;
+        QueueActions {
+            form: Form.desktop;
+            entries: root.selection-menu-entries;
+            picked(index) => {
+                root.selection-menu-picked(index);
+            }
+        }
+    }
+
+    if root.phone && root.menu-open: Sheet {
+        width: root.width;
+        height: root.height;
+        dismissed => {
+            root.menu-dismissed();
+        }
+        PhoneListRow {
+            lead: PhoneLead.square-cover;
+            end: PhoneEnd.none;
+            title: root.entries[root.menu-index].title;
+            detail: root.entries[root.menu-index].details;
+            cover: root.entries[root.menu-index].cover;
+        }
+        QueueActions {
+            form: Form.phone;
+            entries: root.menu-entries;
+            picked(index) => {
+                root.menu-picked(index);
+            }
+        }
+    }
+
+    if root.phone && root.selecting && root.selection-menu-open: Sheet {
+        width: root.width;
+        height: root.height;
+        dismissed => {
+            root.menu-dismissed();
+        }
+        QueueActions {
+            form: Form.phone;
+            entries: root.selection-menu-entries;
+            picked(index) => {
+                root.selection-menu-picked(index);
+            }
+        }
+    }
+}

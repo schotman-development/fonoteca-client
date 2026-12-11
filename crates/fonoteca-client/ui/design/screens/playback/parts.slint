@@ -1,0 +1,58 @@
+// What the playback screens share: the sheet that rises over a phone's now playing page, and the
+// two lists that fill a floating panel or a sheet (the steps of the signal path, the output devices).
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { Form, MenuEntry, SheetHandle } from "../../overlays.slint";
+import { SignalQuality, StatusTone } from "../../media.slint";
+import { SignalPathStep } from "../../player.slint";
+import { Panel, Scrim } from "../../overlays.slint";
+
+export struct OutputDevice {
+    label: string,
+    // The line under the name, such as what the device cannot do.
+    detail: string,
+    icon: string,
+    // The device that plays now.
+    current: bool,
+}
+
+export struct SignalStep {
+    step: string,
+    quality-label: string,
+    quality: SignalQuality,
+}
+
+export component DeviceList inherits VerticalLayout {
+    in property <Form> form;
+    in property <[OutputDevice]> devices;
+    callback picked(int);
+
+    for device[index] in root.devices: MenuEntry {
+        form: root.form;
+        label: device.label;
+        detail: device.detail;
+        icon: device.icon;
+        checked: device.current;
+        triggered => {
+            root.picked(index);
+        }
+    }
+}
+
+export component SignalSteps inherits VerticalLayout {
+    in property <Form> form;
+    in property <[SignalStep]> steps;
+
+    spacing: Theme.spacing-16;
+    alignment: start;
+
+    for step in root.steps: SignalPathStep {
+        form: root.form;
+        step: step.step;
+        quality: step.quality-label;
+        tone: step.quality == SignalQuality.lossless ? StatusTone.success
+            : step.quality == SignalQuality.enhanced ? StatusTone.accent
+            : step.quality == SignalQuality.high-quality ? StatusTone.muted
+            : StatusTone.warning;
+    }
+}

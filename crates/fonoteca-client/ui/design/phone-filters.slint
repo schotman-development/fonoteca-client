@@ -1,0 +1,32 @@
+// Client/Shared/Phone filters line: the Filters button and the sort of a phone
+// list, in the 48px touch height. Active means the filters are at work.
+import { Theme } from "theme.slint";
+import { Button, ButtonKind, ButtonSize } from "actions.slint";
+
+export component PhoneFiltersLine inherits HorizontalLayout {
+    in property <bool> filters-active;
+    in property <string> sort-label;
+    callback filters-clicked();
+    callback sort-clicked();
+
+    preferred-width: Theme.size-380;
+    alignment: start;
+
+    Button {
+        kind: root.filters-active ? ButtonKind.active : ButtonKind.ghost;
+        label: "Filters";
+        size: ButtonSize.large;
+        icon: "settings";
+        // The drawn button starts its icon 16 in, not 18.
+        icon-inset: Theme.spacing-16;
+        clicked => { root.filters-clicked(); }
+    }
+    Button {
+        kind: ButtonKind.ghost;
+        label: root.sort-label;
+        size: ButtonSize.large;
+        has-trailing-icon: true;
+        trailing-icon: "chevron-down";
+        clicked => { root.sort-clicked(); }
+    }
+}

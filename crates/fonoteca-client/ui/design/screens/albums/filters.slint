@@ -1,0 +1,261 @@
+// The Albums filters: the data they hold, the desktop editor above the grid, and the pages of the
+// phone's filter sheet. Composed from base components; the raised box is the base Panel.
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { Form, MatchLine, FieldSelect, OperatorSelect, ValueInput, AddRule, PhoneRule, MenuChoice, MenuHeading, MenuHeadingPlace, PickerSearch, FilterField, TextField, Panel, RuleRow } from "../../overlays.slint";
+import { Button, ButtonKind, ButtonSize, Checkbox } from "../../actions.slint";
+import { FilterValueRow, FilterValueState, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
+
+export struct FilterRule {
+    field: string,
+    operator: string,
+    value: string,
+}
+
+export struct ListChoice {
+    label: string,
+    heading: bool,
+    checked: bool,
+}
+
+export struct PickerValue {
+    label: string,
+    count: string,
+    state: FilterValueState,
+}
+
+// What the filters offer to choose from next: values of a rule, a preset, a field for a new rule
+// or a saved set of filters. The desktop floats it over the page, the phone swaps the sheet's page.
+export enum FilterPicker { none, values, presets, fields, saved-filters }
+
+// Headings and choices of one menu or sheet.
+export component ChoiceList inherits VerticalLayout {
+    in property <Form> form;
+    in property <[ListChoice]> choices;
+    callback picked(int);
+
+    for choice[index] in root.choices: VerticalLayout {
+        if choice.heading: MenuHeading {
+            place: MenuHeadingPlace.menu;
+            label: choice.label;
+        }
+        if !choice.heading: MenuChoice {
+            form: root.form;
+            label: choice.label;
+            checked: choice.checked;
+            triggered => {
+                root.picked(index);
+            }
+        }
+    }
+}
+
+// The values a rule can take, with how many albums each would leave.
+export component ValueList inherits VerticalLayout {
+    in property <Form> form;
+    in property <[PickerValue]> values;
+    callback picked(int);
+
+    for value[index] in root.values: FilterValueRow {
+        form: root.form;
+        text: value.label;
+        count: value.count;
+        state: value.state;
+        clicked => {
+            root.picked(index);
+        }
+    }
+}
+
+component PhoneRuleEditor inherits PhoneRule {
+    in property <string> shown-value;
+    callback edited(string);
+
+    value: root.shown-value;
+    changed shown-value => {
+        root.value = root.shown-value;
+    }
+    changed value => {
+        root.edited(root.value);
+    }
+}
+
+// The desktop's filters above the grid: how the rules combine, the rules in their box, and
+// what ends them.
+export component DesktopFilters inherits VerticalLayout {
+    in property <string> match-label;
+    in property <bool> favorites-only;
+    in property <[FilterRule]> rules;
+    callback match-clicked();
+    callback favorites-toggled(bool);
+    callback saved-filters-clicked();
+    callback rule-field-clicked(int);
+    callback rule-operator-clicked(int);
+    callback rule-value-clicked(int);
+    callback rule-removed(int);
+    callback rule-added();
+    callback cleared();
+
+    spacing: Theme.spacing-8;
+
+    HorizontalLayout {
+        height: Theme.size-40;
+        alignment: space-between;
+        MatchLine {
+            form: Form.desktop;
+            sentence: "Albums that match";
+            match: root.match-label;
+            match-clicked => {
+                root.match-clicked();
+            }
+        }
+        HorizontalLayout {
+            spacing: Theme.spacing-16;
+            Checkbox {
+                label: "Favorites only";
+                chosen: root.favorites-only;
+                toggled(chosen) => {
+                    root.favorites-toggled(chosen);
+                }
+            }
+            Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.small;
+                label: "Saved filters";
+                has-trailing-icon: true;
+                trailing-icon: "chevron-down";
+                clicked => {
+                    root.saved-filters-clicked();
+                }
+            }
+        }
+    }
+    Panel {
+        inset: Theme.spacing-8;
+        VerticalLayout {
+            if root.rules.length == 0: HorizontalLayout {
+                height: Theme.size-48;
+                Text {
+                    text: "No rules. Add one to narrow the albums.";
+                    color: Theme.text-tertiary;
+                    font-size: Theme.font-size-15;
+                    vertical-alignment: center;
+                }
+            }
+            for rule[index] in root.rules: RuleRow {
+                field: rule.field;
+                operator: rule.operator;
+                remove-icon: "trash";
+                field-clicked => {
+                    root.rule-field-clicked(index);
+                }
+                operator-clicked => {
+                    root.rule-operator-clicked(index);
+                }
+                removed => {
+                    root.rule-removed(index);
+                }
+                ValueInput {
+                    opens-picker: true;
+                    text: rule.value;
+                    clicked => {
+                        root.rule-value-clicked(index);
+                    }
+                }
+            }
+            HorizontalLayout {
+                height: Theme.size-48;
+                padding-top: Theme.spacing-8;
+                padding-bottom: Theme.spacing-8;
+                alignment: space-between;
+                AddRule {
+                    clicked => {
+                        root.rule-added();
+                    }
+                }
+                if root.rules.length > 0: Button {
+                    kind: ButtonKind.ghost;
+                    size: ButtonSize.small;
+                    label: "Clear all";
+                    clicked => {
+                        root.cleared();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The phone sheet's first page: the same filters at a finger's size.
+export component PhoneFilters inherits VerticalLayout {
+    in property <string> match-label;
+    in property <bool> favorites-only;
+    in property <[FilterRule]> rules;
+    callback match-clicked();
+    callback favorites-toggled(bool);
+    callback saved-filters-clicked();
+    callback rule-field-clicked(int);
+    callback rule-operator-clicked(int);
+    callback rule-value-edited(int, string);
+    callback rule-removed(int);
+    callback rule-added();
+
+    Checkbox {
+        phone: true;
+        label: "Favorites only";
+        chosen: root.favorites-only;
+        toggled(chosen) => {
+            root.favorites-toggled(chosen);
+        }
+    }
+    VerticalLayout {
+        padding-top: Theme.spacing-16;
+        padding-bottom: Theme.spacing-16;
+        spacing: Theme.spacing-8;
+        MatchLine {
+            form: Form.phone;
+            sentence: "Albums that match";
+            match: root.match-label;
+            match-clicked => {
+                root.match-clicked();
+            }
+        }
+        VerticalLayout {
+            spacing: Theme.spacing-16;
+            for rule[index] in root.rules: PhoneRuleEditor {
+                field: rule.field;
+                operator: rule.operator;
+                shown-value: rule.value;
+                edited(text) => {
+                    root.rule-value-edited(index, text);
+                }
+                field-clicked => {
+                    root.rule-field-clicked(index);
+                }
+                operator-clicked => {
+                    root.rule-operator-clicked(index);
+                }
+                removed => {
+                    root.rule-removed(index);
+                }
+            }
+        }
+        HorizontalLayout {
+            height: Theme.size-48;
+            alignment: start;
+            AddRule {
+                clicked => {
+                    root.rule-added();
+                }
+            }
+        }
+    }
+    PhoneListRow {
+        lead: PhoneLead.none;
+        end: PhoneEnd.chevron;
+        title: "Saved filters";
+        clicked => {
+            root.saved-filters-clicked();
+        }
+    }
+}

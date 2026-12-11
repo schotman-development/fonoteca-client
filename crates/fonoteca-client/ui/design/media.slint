@@ -1,0 +1,816 @@
+// Artwork, tiles and status marks (figcraft page 3, Atoms/ and Components/Client/Tiles and friends).
+import { Margins } from "margins.slint";
+import { Theme } from "theme.slint";
+import { Exception, Ink } from "exceptions.slint";
+import { Icon } from "icon.slint";
+import { Form } from "overlays.slint";
+
+// The Icon family owns the drawn icons; these are the few media.slint needs, taken from the
+// same vectors, until that family exports them.
+enum GlyphKind { check, download, folder, more, play, playing, smart }
+
+component MediaGlyph inherits Path {
+    in property <GlyphKind> kind;
+    in property <brush> colour;
+
+    // Glyphs are drawn in the box of their smallest icon size and scale with the rendered size.
+    private property <float> box: root.kind == GlyphKind.playing ? 18 : root.kind == GlyphKind.more ? 16 : root.kind == GlyphKind.folder ? 20 : 14;
+    private property <bool> is-outline: root.kind == GlyphKind.check || root.kind == GlyphKind.download || root.kind == GlyphKind.folder || root.kind == GlyphKind.smart;
+
+    viewbox-x: 0;
+    viewbox-y: 0;
+    viewbox-width: root.box;
+    viewbox-height: root.box;
+    stroke: root.is-outline ? root.colour : transparent;
+    stroke-width: root.width * Exception.glyph-stroke-ratio;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    fill: root.is-outline ? transparent : root.colour;
+    commands: root.kind == GlyphKind.check ? "M 2.917 7.292 L 5.833 10.208 L 11.083 4.083"
+        : root.kind == GlyphKind.download ? "M 7 2.042 L 7 8.75 M 4.083 5.833 L 7 8.75 L 9.917 5.833 M 2.333 11.375 L 11.667 11.375"
+        : root.kind == GlyphKind.smart ? "M 7.583 1.75 L 2.917 8.167 L 6.417 8.167 L 5.833 12.25 L 10.5 5.833 L 7 5.833 L 7.583 1.75"
+        : root.kind == GlyphKind.play ? "M 4.083 2.625 L 11.375 7 L 4.083 11.375 L 4.083 2.625"
+        : root.kind == GlyphKind.playing ? "M 3.75 7.5 L 6 7.5 L 6 15 L 3.75 15 L 3.75 7.5 M 7.875 3 L 10.125 3 L 10.125 15 L 7.875 15 L 7.875 3 M 12 9.75 L 14.25 9.75 L 14.25 15 L 12 15 L 12 9.75"
+        : root.kind == GlyphKind.more ? "M 3.333 7 C 3.885 7 4.333 7.448 4.333 8 C 4.333 8.552 3.885 9 3.333 9 C 2.781 9 2.333 8.552 2.333 8 C 2.333 7.448 2.781 7 3.333 7 M 8 7 C 8.552 7 9 7.448 9 8 C 9 8.552 8.552 9 8 9 C 7.448 9 7 8.552 7 8 C 7 7.448 7.448 7 8 7 M 12.667 7 C 13.219 7 13.667 7.448 13.667 8 C 13.667 8.552 13.219 9 12.667 9 C 12.115 9 11.667 8.552 11.667 8 C 11.667 7.448 12.115 7 12.667 7"
+        : "M 2.5 5.417 C 2.5 4.583 3.167 3.75 4.167 3.75 L 7.5 3.75 L 9.167 5.417 L 15.833 5.417 C 16.833 5.417 17.5 6.25 17.5 7.083 L 17.5 14.583 C 17.5 15.583 16.833 16.25 15.833 16.25 L 4.167 16.25 C 3.167 16.25 2.5 15.583 2.5 14.583 L 2.5 5.417";
+}
+
+// ---------------------------------------------------------------- Atoms
+
+export enum CoverShape { square, round }
+
+// Artwork on the chip tone. The Overlay slot of the design is this component's children.
+export component Cover inherits Rectangle {
+    in property <image> source;
+    in property <CoverShape> shape: CoverShape.square;
+    // The instance sets the corner, as in the design; round ignores it.
+    in property <length> corner-radius: Theme.radius-4;
+
+    preferred-width: Theme.size-64;
+    preferred-height: Theme.size-64;
+    background: Theme.state-chip;
+    border-radius: root.shape == CoverShape.round ? min(root.width, root.height) / 2 : root.corner-radius;
+    clip: true;
+
+    Image {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        image-fit: cover;
+    }
+
+    @children
+}
+
+// No artwork: a folder, a disc or a type, or a person when round.
+export component MissingCover inherits Rectangle {
+    in property <CoverShape> shape: CoverShape.square;
+    in property <length> corner-radius: Theme.radius-4;
+    // An empty icon shows the named Icon, and with no name either the folder.
+    in property <image> icon;
+    // An Icon name: "album" for a disc, "radio" for a station, "artist" for a person.
+    in property <string> icon-name;
+    in property <length> glyph-size: Theme.size-20;
+
+    preferred-width: Theme.size-40;
+    preferred-height: Theme.size-40;
+    background: Theme.state-chip;
+    border-radius: root.shape == CoverShape.round ? min(root.width, root.height) / 2 : root.corner-radius;
+    clip: true;
+
+    if root.icon.width > 0: Image {
+        width: root.glyph-size;
+        height: root.glyph-size;
+        source: root.icon;
+        colorize: Theme.text-tertiary;
+    }
+    if root.icon.width == 0 && root.icon-name != "": Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        name: root.icon-name;
+        size: root.glyph-size;
+        colour: Theme.text-tertiary;
+    }
+    if root.icon.width == 0 && root.icon-name == "": MediaGlyph {
+        width: root.glyph-size;
+        height: root.glyph-size;
+        kind: GlyphKind.folder;
+        colour: Theme.text-tertiary;
+    }
+}
+
+export enum AvatarSize { compact, regular, large }
+
+export component Avatar inherits Rectangle {
+    in property <string> initials;
+    in property <AvatarSize> size: AvatarSize.regular;
+
+    private property <length> diameter: root.size == AvatarSize.compact ? Theme.size-28 : root.size == AvatarSize.regular ? Theme.size-32 : Theme.size-48;
+
+    width: root.diameter;
+    height: root.diameter;
+    background: Theme.accent-subtle;
+    border-radius: root.diameter / 2;
+
+    Text {
+        text: root.initials;
+        color: Theme.accent-text;
+        font-weight: Theme.font-weight-semibold;
+        font-size: root.size == AvatarSize.compact ? Theme.font-size-12 : root.size == AvatarSize.regular ? Theme.font-size-13 : Exception.font-size-20;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export enum MosaicSize { small, large, free }
+export enum MosaicBacking { chip, none }
+
+// Four covers stand in for artwork a playlist does not have. Free takes the side and the corner
+// from the instance.
+export component Mosaic inherits Rectangle {
+    in property <[image]> covers;
+    in property <MosaicSize> size: MosaicSize.free;
+    in property <MosaicBacking> backing: MosaicBacking.chip;
+    in property <length> corner-radius: Theme.radius-6;
+
+    private property <length> side: root.size == MosaicSize.small ? Theme.size-48 : root.size == MosaicSize.large ? Theme.size-64 : Exception.size-160;
+
+    preferred-width: root.side;
+    preferred-height: root.side;
+    // Only Free is sized by its instance; the other sizes hold their side in any layout.
+    min-width: root.size == MosaicSize.free ? 0px : root.side;
+    max-width: root.size == MosaicSize.free ? Exception.unbounded : root.side;
+    min-height: root.size == MosaicSize.free ? 0px : root.side;
+    max-height: root.size == MosaicSize.free ? Exception.unbounded : root.side;
+    background: root.backing == MosaicBacking.chip ? Theme.state-chip : transparent;
+    border-radius: root.corner-radius;
+    clip: true;
+
+    for index in 4: Cover {
+        x: mod(index, 2) * root.width / 2;
+        y: floor(index / 2) * root.height / 2;
+        width: root.width / 2;
+        height: root.height / 2;
+        source: root.covers[index];
+        corner-radius: 0px;
+    }
+}
+
+export enum StatusTone { success, warning, danger, accent, muted }
+
+// A dot in the colour of the tone and a muted word.
+export component Status inherits HorizontalLayout {
+    in property <StatusTone> tone: StatusTone.success;
+    in property <string> label: "Status";
+
+    spacing: Theme.spacing-6;
+    alignment: start;
+
+    Rectangle {
+        width: Exception.size-7;
+        height: Exception.size-7;
+        y: (parent.height - self.height) / 2;
+        border-radius: self.width / 2;
+        background: root.tone == StatusTone.success ? Theme.status-success
+            : root.tone == StatusTone.warning ? Theme.status-warning
+            : root.tone == StatusTone.danger ? Theme.status-danger
+            : root.tone == StatusTone.accent ? Theme.accent-solid
+            : Theme.text-tertiary;
+    }
+    Text {
+        text: root.label;
+        color: Theme.text-secondary;
+        font-size: Theme.font-size-14;
+        font-weight: Theme.font-weight-regular;
+        min-height: Theme.line-height-20;
+        vertical-alignment: center;
+    }
+}
+
+// A bar on a track; the instance takes the size.
+export component Progress inherits Rectangle {
+    // From 0 to 1.
+    in property <float> value;
+
+    preferred-width: Theme.size-120;
+    preferred-height: Exception.size-4;
+    background: Theme.border-default;
+    border-radius: Theme.radius-2;
+    clip: true;
+
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.value, 0, 1);
+        background: Theme.accent-solid;
+    }
+}
+
+export enum SignalQuality { lossless, enhanced, high-quality, low-quality }
+
+// The signal path's light on a player.
+export component SignalDot inherits Rectangle {
+    in property <SignalQuality> quality: SignalQuality.lossless;
+
+    width: Exception.size-7;
+    height: Exception.size-7;
+    border-radius: self.width / 2;
+    background: root.quality == SignalQuality.lossless ? Theme.status-success
+        : root.quality == SignalQuality.enhanced ? Theme.accent-solid
+        : root.quality == SignalQuality.high-quality ? Theme.text-tertiary
+        : Theme.status-warning;
+}
+
+// Stands where a line of text will. The instance takes the line's height and the bar's width.
+export component SkeletonLine inherits Rectangle {
+    preferred-width: Exception.size-132;
+    preferred-height: Exception.size-22;
+
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        width: parent.width;
+        height: Theme.size-10;
+        background: Theme.state-chip;
+        border-radius: Exception.radius-5;
+    }
+}
+
+// ---------------------------------------------------------------- Veils
+
+export enum PlayingRow { track, phone-queue, phone-list, phone-list-round }
+
+// Lies on the cover of what plays; the row sets its size and corner.
+export component PlayingVeil inherits Rectangle {
+    in property <PlayingRow> place: PlayingRow.track;
+
+    private property <length> side: root.place == PlayingRow.track ? Theme.size-40 : Theme.size-48;
+    private property <length> glyph-size: root.place == PlayingRow.track || root.place == PlayingRow.phone-queue ? Theme.size-18 : Theme.size-20;
+
+    width: root.side;
+    height: root.side;
+    background: Ink.scrim;
+    border-radius: root.place == PlayingRow.phone-list-round ? root.side / 2 : root.place == PlayingRow.phone-list ? Theme.radius-6 : Theme.radius-4;
+
+    MediaGlyph {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.glyph-size;
+        height: root.glyph-size;
+        kind: GlyphKind.playing;
+        colour: Ink.on-artwork;
+    }
+}
+
+export enum ListenVeilSize { compact, regular }
+
+// Lies on a cover's overlay while the pointer is on it; the size is the cover's side.
+export component ListenVeil inherits Rectangle {
+    in property <ListenVeilSize> size: ListenVeilSize.compact;
+
+    private property <length> side: root.size == ListenVeilSize.compact ? Theme.size-32 : Theme.size-40;
+
+    width: root.side;
+    height: root.side;
+    background: Ink.scrim;
+
+    MediaGlyph {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.size == ListenVeilSize.compact ? Theme.size-14 : Theme.size-18;
+        height: self.width;
+        kind: GlyphKind.play;
+        colour: Ink.on-artwork;
+    }
+}
+
+// ---------------------------------------------------------------- Tiles
+
+export enum BadgeMeaning { downloaded, saved, smart }
+
+// Kept on this device, a station already saved, or a playlist its rules fill.
+export component TileBadge inherits Rectangle {
+    in property <BadgeMeaning> meaning: BadgeMeaning.downloaded;
+
+    width: Exception.badge-size;
+    height: Exception.badge-size;
+    background: Ink.scrim;
+    border-radius: self.width / 2;
+
+    MediaGlyph {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: Theme.size-14;
+        height: Theme.size-14;
+        kind: root.meaning == BadgeMeaning.downloaded ? GlyphKind.download : root.meaning == BadgeMeaning.saved ? GlyphKind.check : GlyphKind.smart;
+        colour: Ink.on-artwork;
+    }
+}
+
+export enum TileArtwork { cover, person, mosaic, folder }
+export enum TileForm { desktop, phone-shelf, phone-grid }
+
+// The one tile: artwork with a name and a line under it. Album, person, playlist and folder
+// tiles below only choose the artwork. Selection mode is `selectable`; a ticked tile is
+// `selected`. The whole tile is the hit area, as drawn.
+export component MediaTile inherits Rectangle {
+    in property <TileArtwork> artwork: TileArtwork.cover;
+    in property <TileForm> form: TileForm.desktop;
+    in property <string> title;
+    in property <string> detail;
+    // A person without a picture shows these.
+    in property <string> initials;
+    in property <image> source;
+    in property <[image]> covers;
+    // The folder tile's own glyph; empty shows the folder.
+    in property <image> icon;
+    // What a tile with no cover shows, as an Icon name: "album" a disc, "radio" a station.
+    in property <string> icon-name;
+    // A name that wraps to two lines, as a playlist's does.
+    in property <bool> wrap-title;
+    // The tile whose menu is open keeps its menu button and veil.
+    in property <bool> menu-open;
+    in property <bool> selectable;
+    in property <bool> selected;
+    // Draws the hovered look without a pointer, for galleries and tests.
+    in property <bool> show-hover;
+    in property <bool> has-badge;
+    in property <BadgeMeaning> badge;
+    callback clicked();
+    callback menu-clicked();
+
+    private property <bool> is-phone: root.form != TileForm.desktop;
+    private property <bool> pressed-long;
+    private property <bool> wraps-title: root.wrap-title || root.artwork == TileArtwork.mosaic;
+    private property <bool> is-round: root.artwork == TileArtwork.person;
+    private property <length> art-side: root.is-phone ? Theme.size-184 : Theme.size-154;
+    private property <length> corner: root.is-round ? root.art-side / 2 : Theme.radius-8;
+    // A round picture keeps its marks inside the circle's bounding corner.
+    private property <length> inset: !root.is-round ? Theme.spacing-10 : root.is-phone ? Exception.round-inset-phone : Exception.round-inset-desktop;
+    private property <bool> hovering: !root.is-phone && !root.selectable && (root.show-hover || root.menu-open || touch.has-hover || menu-touch.has-hover);
+
+    preferred-width: root.art-side;
+    preferred-height: column.preferred-height;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.detail;
+    accessible-checkable: root.selectable;
+    accessible-checked: root.selected;
+    accessible-action-default => { root.clicked(); }
+
+    // A phone has no pointer over a tile, so holding it down opens the menu.
+    long-press := Timer {
+        interval: 500ms;
+        running: root.is-phone && touch.pressed;
+        triggered => {
+            self.running = false;
+            root.pressed-long = true;
+            root.menu-clicked();
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        changed pressed => {
+            if !self.pressed { long-press.running = false; }
+        }
+        clicked => {
+            if root.pressed-long {
+                root.pressed-long = false;
+            } else {
+                root.clicked();
+            }
+        }
+    }
+
+    column := VerticalLayout {
+        alignment: start;
+
+        Rectangle {
+            height: root.art-side;
+
+            if root.artwork == TileArtwork.mosaic: Mosaic {
+                width: parent.width;
+                height: parent.height;
+                backing: MosaicBacking.none;
+                covers: root.covers;
+                corner-radius: root.corner;
+            }
+            if root.artwork == TileArtwork.folder: MissingCover {
+                width: parent.width;
+                height: parent.height;
+                icon: root.icon;
+                icon-name: root.icon-name;
+                glyph-size: Theme.size-40;
+                corner-radius: root.corner;
+            }
+            if (root.artwork == TileArtwork.cover || root.is-round) && root.source.width > 0: Cover {
+                width: parent.width;
+                height: parent.height;
+                source: root.source;
+                shape: root.is-round ? CoverShape.round : CoverShape.square;
+                corner-radius: root.corner;
+            }
+            if (root.artwork == TileArtwork.cover || root.is-round) && root.source.width == 0 && root.initials != "": Rectangle {
+                width: parent.width;
+                height: parent.height;
+                background: Theme.state-chip;
+                border-radius: root.corner;
+                Text {
+                    text: root.initials;
+                    color: Theme.text-tertiary;
+                    font-size: Exception.font-size-40;
+                    font-weight: Theme.font-weight-semibold;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+            if (root.artwork == TileArtwork.cover || root.is-round) && root.source.width == 0 && root.initials == "": MissingCover {
+                width: parent.width;
+                height: parent.height;
+                icon-name: root.icon-name != "" ? root.icon-name : root.is-round ? "artist" : "album";
+                glyph-size: Theme.size-40;
+                shape: root.is-round ? CoverShape.round : CoverShape.square;
+                corner-radius: root.corner;
+            }
+
+            Rectangle {
+                visible: root.hovering;
+                background: Ink.hover-veil;
+                border-radius: root.corner;
+            }
+            Rectangle {
+                visible: root.hovering;
+                x: parent.width - self.width - root.inset;
+                y: parent.height - self.height - root.inset;
+                width: Exception.menu-size;
+                height: Exception.menu-size;
+                background: Ink.on-artwork;
+                border-radius: self.width / 2;
+
+                MediaGlyph {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: Theme.size-16;
+                    height: Theme.size-16;
+                    kind: GlyphKind.more;
+                    colour: Ink.menu-glyph;
+                }
+                menu-touch := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.menu-clicked(); }
+                }
+            }
+            if root.selected: Rectangle {
+                border-width: Theme.border-width-3;
+                border-color: Theme.accent-solid;
+                border-radius: root.corner;
+            }
+            if root.selectable || root.selected: Rectangle {
+                x: root.inset;
+                y: root.inset;
+                width: Exception.mark-size;
+                height: Exception.mark-size;
+                border-radius: self.width / 2;
+                background: root.selected ? Theme.accent-solid : Ink.scrim;
+                border-width: root.selected ? 0px : Theme.border-width-2;
+                border-color: Ink.on-artwork;
+                drop-shadow-color: root.selected ? transparent : Ink.mark-shadow;
+                drop-shadow-blur: Exception.shadow-blur;
+                drop-shadow-offset-y: Exception.shadow-offset;
+
+                if root.selected: MediaGlyph {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: Theme.size-16;
+                    height: Theme.size-16;
+                    kind: GlyphKind.check;
+                    colour: Theme.accent-on-solid;
+                }
+            }
+            if root.has-badge: TileBadge {
+                x: parent.width - self.width - root.inset;
+                y: root.inset;
+                meaning: root.badge;
+            }
+        }
+
+        Rectangle { height: Theme.spacing-10; }
+
+        Text {
+            text: root.title;
+            color: Theme.text-primary;
+            font-size: root.is-phone ? Theme.font-size-16 : Theme.font-size-15;
+            font-weight: Theme.font-weight-semibold;
+            min-height: max(self.preferred-height, root.is-phone ? Theme.line-height-22 : Theme.line-height-21);
+            horizontal-alignment: root.is-round ? center : left;
+            vertical-alignment: top;
+            // A playlist's name wraps; every other name is cut to one line.
+            wrap: root.wraps-title ? word-wrap : no-wrap;
+            overflow: root.wraps-title ? clip : elide;
+        }
+        Text {
+            text: root.detail;
+            color: Theme.text-tertiary;
+            font-size: Theme.font-size-14;
+            font-weight: Theme.font-weight-regular;
+            min-height: Theme.line-height-19;
+            horizontal-alignment: root.is-round ? center : left;
+            vertical-alignment: top;
+            // The tile is as tall as one line, so a longer detail is cut as a name is, not clipped.
+            wrap: no-wrap;
+            overflow: elide;
+        }
+    }
+}
+
+export component AlbumTile inherits MediaTile {
+    artwork: TileArtwork.cover;
+}
+
+export component PlaylistTile inherits MediaTile {
+    artwork: TileArtwork.mosaic;
+}
+
+export component FolderTile inherits MediaTile {
+    artwork: TileArtwork.folder;
+}
+
+// A person's picture, name and detail, still empty.
+export component SkeletonTile inherits Rectangle {
+    in property <TileForm> form: TileForm.desktop;
+
+    private property <bool> is-phone: root.form != TileForm.desktop;
+    private property <length> side: root.is-phone ? Theme.size-184 : Theme.size-154;
+    private property <length> title-height: root.is-phone ? Theme.line-height-22 : Theme.line-height-21;
+
+    preferred-width: root.side;
+    preferred-height: root.side + Theme.spacing-10 + root.title-height + Theme.line-height-19;
+
+    Rectangle {
+        x: 0;
+        y: 0;
+        width: root.side;
+        height: root.side;
+        background: Theme.state-chip;
+        border-radius: self.width / 2;
+    }
+    // The lines stand centred under the picture, as wide as a short and a shorter name.
+    SkeletonLine {
+        x: (parent.width - self.width) / 2;
+        y: root.side + Theme.spacing-10;
+        width: root.side * 0.6;
+        height: root.title-height;
+    }
+    SkeletonLine {
+        x: (parent.width - self.width) / 2;
+        y: root.side + Theme.spacing-10 + root.title-height;
+        width: root.side * 0.35;
+        height: Theme.line-height-19;
+    }
+}
+
+// One tile of a grid or a shelf. The grid or shelf says what its tiles show; a cover tile with
+// no cover shows `icon-name`, or a disc.
+export struct TileSummary {
+    // A folder of tiles, shown as a folder whatever the others show.
+    is-folder: bool,
+    title: string,
+    detail: string,
+    initials: string,
+    cover: image,
+    covers: [image],
+    icon-name: string,
+    has-badge: bool,
+    badge: BadgeMeaning,
+    // Ticked while the grid is in selection mode.
+    selected: bool,
+}
+
+// Tiles as many to a row as the width holds, so a screen never chunks its own rows. Tiles are
+// placed by hand because a grid layout's column count would depend on its own width. A phone grid
+// takes the form TileForm.phone-grid. While `loading`, rows of empty tiles fade out.
+export component TileGrid inherits Rectangle {
+    in property <TileForm> form: TileForm.desktop;
+    in property <TileArtwork> artwork: TileArtwork.cover;
+    in property <[TileSummary]> tiles;
+    // Every tile is as tall as one whose name wraps to two lines, as a playlist's does.
+    in property <bool> wrap-titles;
+    in property <bool> loading;
+    // Selection mode: the tiles show their round marks.
+    in property <bool> selectable;
+    callback tile-clicked(int);
+    // The tile and where its menu button is on the window, so the glue can hang the menu from it.
+    callback menu-clicked(int, length, length);
+
+    private property <bool> is-phone: root.form != TileForm.desktop;
+    private property <length> tile-width: root.is-phone ? Theme.size-184 : Theme.size-154;
+    private property <length> column-gap: root.is-phone ? Theme.spacing-12 : Theme.spacing-23;
+    private property <length> row-gap: root.is-phone ? Theme.spacing-20 : Theme.spacing-28;
+    private property <int> columns: max(1, floor((root.width + root.column-gap) / (root.tile-width + root.column-gap)));
+    private property <int> loading-rows: 4;
+    private property <int> count: root.loading ? root.columns * root.loading-rows : root.tiles.length;
+    private property <int> rows: ceil(root.count / root.columns);
+    // Every tile is as tall as one that holds a title and a detail line.
+    private property <length> tile-height: measure.preferred-height;
+
+    preferred-height: max(0, root.rows * (root.tile-height + root.row-gap) - root.row-gap);
+
+    measure := MediaTile {
+        visible: false;
+        form: root.form;
+        wrap-title: root.wrap-titles;
+        title: root.wrap-titles ? " \n " : " ";
+        detail: " ";
+    }
+
+    for index in root.count: Rectangle {
+        x: mod(index, root.columns) * (root.tile-width + root.column-gap);
+        y: floor(index / root.columns) * (root.tile-height + root.row-gap);
+        width: root.tile-width;
+        height: root.tile-height;
+
+        if root.loading: SkeletonTile {
+            form: root.form;
+            opacity: 1 - 0.7 * floor(index / root.columns) / root.loading-rows;
+        }
+        if !root.loading: MediaTile {
+            form: root.form;
+            artwork: root.tiles[index].is-folder ? TileArtwork.folder : root.tiles[index].covers.length > 0 ? TileArtwork.mosaic : root.artwork;
+            selectable: root.selectable;
+            selected: root.tiles[index].selected;
+            wrap-title: root.wrap-titles;
+            title: root.tiles[index].title;
+            detail: root.tiles[index].detail;
+            initials: root.tiles[index].initials;
+            source: root.tiles[index].cover;
+            covers: root.tiles[index].covers;
+            icon-name: root.tiles[index].icon-name;
+            has-badge: root.tiles[index].has-badge;
+            badge: root.tiles[index].badge;
+            clicked => { root.tile-clicked(index); }
+            menu-clicked => {
+                root.menu-clicked(index, self.absolute-position.x + self.width - Theme.spacing-10 - Exception.menu-size, self.absolute-position.y + root.tile-width - Theme.spacing-10 + Theme.spacing-4);
+            }
+        }
+    }
+}
+
+export enum BannerTint { green, blue, red }
+
+// A playlist ListenBrainz made: a wide picture under the colour of its kind, with its name over both.
+export component BannerTile inherits Rectangle {
+    in property <image> source;
+    in property <BannerTint> tint: BannerTint.green;
+    in property <Form> form: Form.desktop;
+    in property <string> title;
+    in property <string> detail;
+    callback clicked();
+
+    preferred-width: Exception.size-329;
+    preferred-height: root.form == Form.desktop ? Exception.size-164 : Exception.size-190;
+    border-radius: Theme.radius-8;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.detail;
+    accessible-action-default => { root.clicked(); }
+
+    Cover {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        corner-radius: 0px;
+    }
+    Rectangle {
+        background: (root.tint == BannerTint.green ? Ink.tint-green : root.tint == BannerTint.blue ? Ink.tint-blue : Ink.tint-red).with-alpha(Ink.tint-opacity);
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.spacing-2;
+
+        Text {
+            text: root.title;
+            color: Ink.on-artwork;
+            font-size: Theme.font-size-24;
+            font-weight: Theme.font-weight-semibold;
+            min-height: Theme.line-height-32;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.detail;
+            color: Ink.on-artwork;
+            font-size: Theme.font-size-14;
+            font-weight: Theme.font-weight-regular;
+            min-height: Theme.line-height-19;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A genre in a grid: the picture of an artist known for it, with its name and album count.
+export component GenreTile inherits Rectangle {
+    in property <image> source;
+    in property <Form> form: Form.desktop;
+    in property <string> title;
+    in property <string> detail: "0 albums";
+    // Draws the hovered look without a pointer, for galleries and tests.
+    in property <bool> show-hover;
+    callback clicked();
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    preferred-width: root.is-phone ? Theme.size-184 : Exception.size-329;
+    preferred-height: root.is-phone ? Exception.size-103 : Exception.size-185;
+    border-radius: Theme.radius-8;
+    clip: true;
+    accessible-role: button;
+    accessible-label: root.title;
+    accessible-description: root.detail;
+    accessible-action-default => { root.clicked(); }
+
+    Cover {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        corner-radius: 0px;
+    }
+    Rectangle {
+        background: @linear-gradient(180deg, transparent 20%, Ink.shade-end 100%);
+    }
+    Rectangle {
+        visible: root.show-hover || touch.has-hover;
+        background: Ink.hover-veil;
+    }
+    VerticalLayout {
+        alignment: end;
+        padding-left: root.is-phone ? Theme.spacing-12 : Theme.spacing-16;
+        padding-right: root.is-phone ? Theme.spacing-12 : Theme.spacing-16;
+        padding-bottom: root.is-phone ? Theme.spacing-8 : Theme.spacing-12;
+
+        Text {
+            text: root.title;
+            color: Ink.on-artwork;
+            font-size: root.is-phone ? Theme.font-size-18 : Theme.font-size-24;
+            font-weight: Theme.font-weight-semibold;
+            min-height: root.is-phone ? Theme.line-height-24 : Theme.line-height-32;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            text: root.detail;
+            color: Ink.on-artwork-muted;
+            font-size: Theme.font-size-14;
+            font-weight: Theme.font-weight-regular;
+            min-height: Theme.line-height-19;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// The top of a genre's page, as wide as the page.
+export component GenreBanner inherits Rectangle {
+    in property <image> source;
+    in property <Form> form: Form.desktop;
+    in property <string> title;
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    preferred-width: root.is-phone ? Theme.size-412 : Theme.size-1199;
+    preferred-height: root.is-phone ? Exception.size-200 : Exception.size-280;
+    background: Theme.state-chip;
+    clip: true;
+
+    Cover {
+        width: parent.width;
+        height: parent.height;
+        source: root.source;
+        corner-radius: 0px;
+    }
+    Rectangle {
+        background: @linear-gradient(180deg, transparent 20%, Ink.shade-end 100%);
+    }
+    VerticalLayout {
+        alignment: end;
+        padding-left: root.is-phone ? Theme.spacing-16 : Margins.page;
+        padding-right: root.is-phone ? Theme.spacing-16 : Margins.page;
+        padding-bottom: root.is-phone ? Theme.spacing-16 : Theme.spacing-24;
+
+        Text {
+            text: root.title;
+            color: Ink.on-artwork;
+            font-size: root.is-phone ? Theme.font-size-28 : Exception.font-size-40;
+            font-weight: Theme.font-weight-bold;
+            min-height: root.is-phone ? Exception.line-height-36 : Exception.line-height-48;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}

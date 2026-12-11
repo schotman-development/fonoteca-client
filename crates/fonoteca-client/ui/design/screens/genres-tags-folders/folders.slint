@@ -1,0 +1,205 @@
+// Client/Folders, in both forms: the library as the folders it is stored in. The root, an artist's
+// folder and an album's folder are one page at three depths, so the page lists either folders or,
+// in the folder of an album, its songs; a folder with nothing in it says so. Composed from base
+// components and Theme tokens only.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { PageSurface, SidebarPage, BottomBarPage, EmptyState } from "../../chrome.slint";
+import { Form, FilterField } from "../../overlays.slint";
+import { Button, ButtonKind, ButtonSize, PlaySplitButton } from "../../actions.slint";
+import { PageTitle } from "../../rows.slint";
+import { PlayingTrack } from "../albums.slint";
+import { CrumbPage } from "page.slint";
+import { TableColumn, TrackLine, FolderLine, TrackTable, TrackList, FolderTable, FolderList } from "parts.slint";
+
+export { TableColumn, TrackLine, FolderLine }
+
+export component FoldersScreen inherits PageSurface {
+    in property <Form> form <=> page.form;
+    in property <[string]> playlists <=> page.playlists;
+    in property <PlayingTrack> playing-track <=> page.playing-track;
+    in property <bool> can-go-back <=> page.can-go-back;
+    in property <bool> can-go-forward <=> page.can-go-forward;
+    in property <[string]> crumbs <=> page.crumbs;
+    callback back <=> page.back;
+    callback forward <=> page.forward;
+    callback search <=> page.search;
+    callback settings <=> page.settings;
+    callback account <=> page.account;
+    callback sidebar-page-selected <=> page.sidebar-page-selected;
+    callback bottom-bar-page-selected <=> page.bottom-bar-page-selected;
+    callback playlist-selected <=> page.playlist-selected;
+
+    // "Folders", or the name of the folder that is open.
+    in property <string> title: @tr("Folders");
+    in property <[FolderLine]> folders;
+    // Set in the folder of an album, which holds songs instead of folders.
+    in property <bool> showing-tracks;
+    in property <[TableColumn]> columns;
+    in property <[TrackLine]> tracks;
+    in-out property <string> filter-text;
+
+    callback columns-clicked();
+    callback play-clicked();
+    callback play-more-clicked();
+    callback folder-clicked(int);
+    callback folder-menu-clicked(int);
+    callback column-sorted(int);
+    callback track-clicked(int);
+    callback heart-clicked(int);
+    callback track-menu-clicked(int);
+
+    private property <bool> phone: root.form == Form.phone;
+    private property <bool> nothing-to-show: root.showing-tracks ? root.tracks.length == 0 : root.folders.length == 0;
+
+    page := CrumbPage {
+        width: root.width;
+        height: root.height;
+        has-current-crumb: false;
+        sidebar-page: SidebarPage.folders;
+        bottom-bar-page: BottomBarPage.library;
+        if !root.phone: VerticalLayout {
+            padding-top: Theme.spacing-8;
+            padding-bottom: Theme.spacing-24;
+            alignment: start;
+
+            VerticalLayout {
+                padding-left: Margins.page;
+                padding-right: Margins.page;
+                padding-bottom: Theme.spacing-8;
+                PageTitle {
+                    title: root.title;
+                    VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: Theme.spacing-8;
+                            FilterField {
+                                text <=> root.filter-text;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    kind: ButtonKind.ghost;
+                                    size: ButtonSize.medium;
+                                    icon: "columns";
+                                    label: @tr("Columns");
+                                    compact: root.width < Theme.compact-actions-breakpoint;
+                                    clicked => {
+                                        root.columns-clicked();
+                                    }
+                                }
+                            }
+                            PlaySplitButton {
+                                play-clicked => {
+                                    root.play-clicked();
+                                }
+                                more-clicked => {
+                                    root.play-more-clicked();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.nothing-to-show: EmptyState {
+                form: Form.desktop;
+                icon: "folder";
+                message: @tr("This folder is empty.");
+            }
+            if !root.nothing-to-show && !root.showing-tracks: FolderTable {
+                folders: root.folders;
+                folder-clicked(index) => {
+                    root.folder-clicked(index);
+                }
+                menu-clicked(index) => {
+                    root.folder-menu-clicked(index);
+                }
+            }
+            if !root.nothing-to-show && root.showing-tracks: TrackTable {
+                columns: root.columns;
+                tracks: root.tracks;
+                column-sorted(index) => {
+                    root.column-sorted(index);
+                }
+                track-clicked(index) => {
+                    root.track-clicked(index);
+                }
+                heart-clicked(index) => {
+                    root.heart-clicked(index);
+                }
+                menu-clicked(index) => {
+                    root.track-menu-clicked(index);
+                }
+            }
+        }
+        if root.phone: VerticalLayout {
+            padding-top: Theme.spacing-4;
+            padding-bottom: Theme.spacing-16;
+            spacing: Theme.spacing-4;
+            alignment: start;
+
+            VerticalLayout {
+                padding-left: Theme.spacing-16;
+                padding-right: Theme.spacing-16;
+                padding-bottom: Theme.spacing-8;
+                spacing: Theme.spacing-4;
+                PageTitle {
+                    form: Form.phone;
+                    title: root.title;
+                }
+                HorizontalLayout {
+                    spacing: Theme.spacing-8;
+                    alignment: start;
+                    PlaySplitButton {
+                        phone: true;
+                        play-clicked => {
+                            root.play-clicked();
+                        }
+                        more-clicked => {
+                            root.play-more-clicked();
+                        }
+                    }
+                    Button {
+                        kind: ButtonKind.ghost;
+                        size: ButtonSize.large;
+                        icon: "columns";
+                        label: @tr("Columns");
+                        clicked => {
+                            root.columns-clicked();
+                        }
+                    }
+                }
+                VerticalLayout {
+                    padding-top: Theme.spacing-4;
+                    FilterField {
+                        form: Form.phone;
+                        text <=> root.filter-text;
+                    }
+                }
+            }
+            if root.nothing-to-show: EmptyState {
+                form: Form.phone;
+                icon: "folder";
+                message: @tr("This folder is empty.");
+            }
+            if !root.nothing-to-show && !root.showing-tracks: FolderList {
+                folders: root.folders;
+                folder-clicked(index) => {
+                    root.folder-clicked(index);
+                }
+                menu-clicked(index) => {
+                    root.folder-menu-clicked(index);
+                }
+            }
+            if !root.nothing-to-show && root.showing-tracks: TrackList {
+                tracks: root.tracks;
+                track-clicked(index) => {
+                    root.track-clicked(index);
+                }
+                menu-clicked(index) => {
+                    root.track-menu-clicked(index);
+                }
+            }
+        }
+    }
+}

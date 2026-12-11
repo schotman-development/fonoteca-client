@@ -1,0 +1,124 @@
+// Client/Browse/History, in both forms: what was played, newest first, a page at a time. A first
+// page and a later page (the top bar's back and forward and the Previous and Next pair differ),
+// nothing played yet, and the songs still being looked up in the library are states of it.
+// Composed from base components and Theme tokens.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { Form } from "../../overlays.slint";
+import { EmptyState } from "../../chrome.slint";
+import { PageTitle, TrackRow, TrackLead, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
+import { Paging } from "../../actions.slint";
+import { SmartHistoryFrame } from "frame.slint";
+
+// One play. A song the library does not hold (yet) is drawn faded and cannot be opened.
+export struct HistoryEntry {
+    title: string,
+    artist: string,
+    album: string,
+    // How long ago, as short as the design draws it: "2m", "3h", "1d", "2w".
+    when: string,
+    cover: image,
+    in-library: bool,
+    loved: bool,
+}
+
+export component HistoryScreen inherits SmartHistoryFrame {
+    in property <[HistoryEntry]> entries;
+    // The songs are shown while the library is still being searched for them.
+    in property <bool> looking;
+    in property <bool> has-previous-page;
+    in property <bool> has-next-page: true;
+
+    callback entry-clicked(int);
+    callback entry-heart-clicked(int);
+    callback entry-menu-clicked(int);
+    callback previous-page-clicked();
+    callback next-page-clicked();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <bool> nothing-played: root.entries.length == 0;
+    private property <float> not-in-library-opacity: 0.6;
+    private property <length> page-side: root.is-phone ? Theme.spacing-16 : Margins.page;
+
+    VerticalLayout {
+        VerticalLayout {
+            padding-top: root.is-phone ? Theme.spacing-4 : Theme.spacing-8;
+            padding-bottom: root.is-phone ? Theme.spacing-8 : Theme.spacing-8;
+            padding-left: root.page-side;
+            padding-right: root.page-side;
+            spacing: Theme.spacing-4;
+            PageTitle {
+                form: root.is-phone ? Form.phone : Form.desktop;
+                title: "History";
+            }
+            if root.looking: Text {
+                text: "Finding these in your library…";
+                color: Theme.text-tertiary;
+                font-size: Theme.font-size-14;
+            }
+        }
+        if root.nothing-played: VerticalLayout {
+            padding-left: root.page-side;
+            padding-right: root.page-side;
+            padding-bottom: Theme.spacing-24;
+            EmptyState {
+                form: root.form;
+                icon: "history";
+                message: "Nothing played yet.";
+            }
+        }
+        if !root.nothing-played && !root.is-phone: VerticalLayout {
+            padding-left: Margins.table;
+            padding-right: Margins.table;
+            for entry[index] in root.entries: TrackRow {
+                lead: TrackLead.cover;
+                two-lines: true;
+                title: entry.title;
+                artists: entry.artist + " · " + entry.album;
+                length: entry.when;
+                loved: entry.loved;
+                cover: entry.cover;
+                opacity: entry.in-library && !root.looking ? 1 : root.not-in-library-opacity;
+                clicked => {
+                    root.entry-clicked(index);
+                }
+                heart-clicked => {
+                    root.entry-heart-clicked(index);
+                }
+                menu-clicked => {
+                    root.entry-menu-clicked(index);
+                }
+            }
+        }
+        if !root.nothing-played && root.is-phone: VerticalLayout {
+            for entry[index] in root.entries: PhoneListRow {
+                lead: PhoneLead.square-cover;
+                end: root.looking ? PhoneEnd.none : PhoneEnd.menu;
+                two-lines: true;
+                title: entry.title;
+                detail: entry.artist;
+                note: entry.when;
+                loved: entry.loved;
+                cover: entry.cover;
+                opacity: entry.in-library && !root.looking ? 1 : root.not-in-library-opacity;
+                clicked => {
+                    root.entry-clicked(index);
+                }
+                menu-clicked => {
+                    root.entry-menu-clicked(index);
+                }
+            }
+        }
+        if !root.nothing-played: Paging {
+            phone: root.is-phone;
+            has-previous: root.has-previous-page;
+            has-next: root.has-next-page;
+            previous-clicked => {
+                root.previous-page-clicked();
+            }
+            next-clicked => {
+                root.next-page-clicked();
+            }
+        }
+    }
+}

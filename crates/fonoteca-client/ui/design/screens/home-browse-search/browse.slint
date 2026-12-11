@@ -1,0 +1,38 @@
+// Client/Browse · Phone: the places that are not the library itself.
+import { SidebarPage, BottomBarPage } from "../../chrome.slint";
+import { Form } from "../../overlays.slint";
+import { Shell } from "shell.slint";
+import { HubEntry, HubList } from "hub-list.slint";
+
+export struct BrowseCounts {
+    genres: string,
+    tags: string,
+    radio: string,
+    history: string,
+    downloads: string,
+}
+
+export component BrowseScreen inherits Shell {
+    in property <BrowseCounts> counts;
+    callback place-clicked(SidebarPage);
+
+    private property <[HubEntry]> entries: [
+        { icon: "genre", title: "Genres", note: root.counts.genres },
+        { icon: "tag", title: "Tags", note: root.counts.tags },
+        { icon: "radio", title: "Radio", note: root.counts.radio },
+        { icon: "history", title: "History", note: root.counts.history },
+        { icon: "download", title: "Downloads", note: root.counts.downloads },
+    ];
+    private property <[SidebarPage]> places: [SidebarPage.genres, SidebarPage.tags, SidebarPage.radio, SidebarPage.history, SidebarPage.downloads];
+
+    form: Form.phone;
+    bottom-bar-page: BottomBarPage.browse;
+
+    HubList {
+        title: "Browse";
+        entries: root.entries;
+        entry-clicked(index) => {
+            root.place-clicked(root.places[index]);
+        }
+    }
+}

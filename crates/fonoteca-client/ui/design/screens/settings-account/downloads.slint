@@ -1,0 +1,139 @@
+// Client/Settings/Downloads: what is kept on this device, the quality and size it is kept at, and
+// the way to remove it all, which is asked first. Nothing downloaded is a state of it.
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { PageSurface } from "../../chrome.slint";
+import { Form, DialogHeading, DialogButtons, DialogAction } from "../../overlays.slint";
+import { Button, ButtonKind, ButtonSize } from "../../actions.slint";
+import { Setting, SettingControl } from "../../player.slint";
+import { SettingsShell, SettingsPage, SettingsPages, PlayingTrack } from "shell.slint";
+import { PageNote } from "parts.slint";
+import { DialogLayer } from "../../overlays.slint";
+
+export component DownloadsScreen inherits PageSurface {
+    in property <Form> form <=> frame.form;
+    in property <bool> can-go-back <=> frame.can-go-back;
+    in property <bool> can-go-forward <=> frame.can-go-forward;
+    in property <[string]> playlists <=> frame.playlists;
+    in property <PlayingTrack> playing-track <=> frame.playing-track;
+    callback page-selected <=> frame.page-selected;
+    callback tab-selected <=> frame.tab-selected;
+    callback playlist-selected <=> frame.playlist-selected;
+    callback playlists-more <=> frame.playlists-more;
+    callback back <=> frame.back;
+    callback forward <=> frame.forward;
+    callback settings <=> frame.settings;
+    callback account <=> frame.account;
+    callback search-clicked <=> frame.search-clicked;
+    in property <bool> has-downloads;
+    // "1.7 GB used by 23 songs."
+    in property <string> used-label;
+    // What waits to be downloaded and for what, such as "Waiting for wifi, 8 to go."; empty when
+    // nothing waits.
+    in property <string> waiting-label;
+    in property <string> quality-value;
+    in property <string> size-limit-value;
+    // Only a phone has mobile data to download over.
+    in property <bool> over-mobile-data;
+    in property <bool> remove-all-open;
+    callback settings-page-selected(int);
+    callback quality-clicked();
+    callback size-limit-clicked();
+    callback mobile-data-toggled(bool);
+    callback remove-all-clicked();
+    callback remove-all-confirmed();
+    callback remove-all-cancelled();
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    frame := SettingsShell {
+        width: root.width;
+        height: root.height;
+        crumbs: [@tr("Settings"), @tr("Downloads")];
+        SettingsPage {
+            form: root.form;
+            window-width: root.width;
+            title: @tr("Downloads");
+            current-page: SettingsPages.downloads;
+            column-top: Theme.spacing-8;
+            page-selected(index) => {
+                root.settings-page-selected(index);
+            }
+
+            if root.has-downloads: VerticalLayout {
+                spacing: Theme.spacing-2;
+                Text {
+                    text: root.used-label;
+                    color: Theme.text-primary;
+                    font-size: root.is-phone ? Theme.font-size-16 : Theme.font-size-15;
+                }
+                if root.waiting-label != "": PageNote {
+                    form: root.form;
+                    text: root.waiting-label;
+                }
+            }
+            if !root.has-downloads: PageNote {
+                form: root.form;
+                text: @tr("Nothing is downloaded.");
+            }
+            Setting {
+                form: root.form;
+                title: @tr("Download quality");
+                value: root.quality-value;
+                select-clicked => {
+                    root.quality-clicked();
+                }
+            }
+            if root.is-phone: Setting {
+                form: root.form;
+                control: SettingControl.switch;
+                title: @tr("Download over mobile data");
+                on: root.over-mobile-data;
+                toggled(state) => {
+                    root.mobile-data-toggled(state);
+                }
+            }
+            Setting {
+                form: root.form;
+                title: @tr("Size limit");
+                value: root.size-limit-value;
+                select-clicked => {
+                    root.size-limit-clicked();
+                }
+            }
+            HorizontalLayout {
+                alignment: start;
+                Button {
+                    kind: ButtonKind.secondary;
+                    size: root.is-phone ? ButtonSize.large : ButtonSize.medium;
+                    label: @tr("Remove all downloads");
+                    enabled: root.has-downloads;
+                    clicked => {
+                        root.remove-all-clicked();
+                    }
+                }
+            }
+        }
+    }
+
+    if root.remove-all-open: DialogLayer {
+        width: root.width;
+        height: root.height;
+        form: root.form;
+        DialogHeading {
+            form: root.form;
+            title: @tr("Remove all downloads?");
+        }
+        DialogButtons {
+            form: root.form;
+            action: DialogAction.danger;
+            action-label: @tr("Remove");
+            confirmed => {
+                root.remove-all-confirmed();
+            }
+            cancelled => {
+                root.remove-all-cancelled();
+            }
+        }
+    }
+}

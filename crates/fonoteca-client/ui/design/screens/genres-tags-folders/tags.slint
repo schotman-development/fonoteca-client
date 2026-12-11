@@ -1,0 +1,280 @@
+// Client/Tags, in both forms: the tags and the folders that hold them as tiles, with New tag. A
+// folder opened is this same page under its name; the page with nothing to show, a tile's menu with
+// Move to, and the New tag and Delete questions are states of it. Composed from base components and
+// Theme tokens only.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { PageSurface, SidebarPage, BottomBarPage, EmptyState } from "../../chrome.slint";
+import { Form, MenuEntry, MenuEntryKind, MenuChoice, SheetHandle, SheetHeading, DialogAction } from "../../overlays.slint";
+import { Button, ButtonKind, ButtonSize } from "../../actions.slint";
+import { PageTitle } from "../../rows.slint";
+import { PlayingTrack } from "../albums.slint";
+import { Panel, Sheet } from "../../overlays.slint";
+import { CrumbPage } from "page.slint";
+import { TileGrid, TileSummary, TileForm } from "../../media.slint";
+import { TagDialog } from "dialog.slint";
+
+export { TileSummary }
+
+export enum TagsMenu { none, entry, move-to }
+
+export component TagsScreen inherits PageSurface {
+    in property <Form> form <=> page.form;
+    in property <[string]> playlists <=> page.playlists;
+    in property <PlayingTrack> playing-track <=> page.playing-track;
+    in property <bool> can-go-back <=> page.can-go-back;
+    in property <bool> can-go-forward <=> page.can-go-forward;
+    in property <[string]> crumbs <=> page.crumbs;
+    callback back <=> page.back;
+    callback forward <=> page.forward;
+    callback search <=> page.search;
+    callback settings <=> page.settings;
+    callback account <=> page.account;
+    callback sidebar-page-selected <=> page.sidebar-page-selected;
+    callback bottom-bar-page-selected <=> page.bottom-bar-page-selected;
+    callback playlist-selected <=> page.playlist-selected;
+
+    // "Tags", or the name of the folder that is open.
+    in property <string> title: @tr("Tags");
+    in property <bool> folder-open;
+    in property <[TileSummary]> entries;
+
+    // The menu of one tile, and where a desktop menu hangs from.
+    in property <TagsMenu> menu;
+    in property <length> menu-x;
+    in property <length> menu-y;
+    in property <string> menu-title;
+    in property <bool> menu-is-folder;
+    // The folders a tag or folder can move into, as their paths.
+    in property <[string]> move-targets;
+
+    in property <bool> new-tag-open;
+    in-out property <string> new-tag-name;
+    in property <bool> delete-open;
+    in property <string> delete-title;
+
+    callback entry-clicked(int);
+    callback entry-menu-clicked(int, length, length);
+    callback new-tag-clicked();
+    callback folder-menu-clicked();
+    callback menu-dismissed();
+    callback new-tag-in-clicked();
+    callback rename-clicked();
+    callback move-to-clicked();
+    callback move-target-picked(int);
+    callback delete-clicked();
+    callback new-tag-created();
+    callback new-tag-cancelled();
+    callback delete-confirmed();
+    callback delete-cancelled();
+
+    private property <bool> phone: root.form == Form.phone;
+    private property <bool> nothing-to-show: root.entries.length == 0;
+    private property <length> submenu-gap: Theme.spacing-4;
+    private property <length> move-to-row-top: root.menu-is-folder ? Theme.size-72 : Theme.size-36;
+
+    page := CrumbPage {
+        width: root.width;
+        height: root.height;
+        has-current-crumb: false;
+        sidebar-page: SidebarPage.tags;
+        bottom-bar-page: BottomBarPage.browse;
+        VerticalLayout {
+            padding-top: root.phone ? Theme.spacing-4 : Theme.spacing-8;
+            padding-bottom: Theme.spacing-24;
+            padding-left: root.phone ? Theme.spacing-16 : Margins.page;
+            padding-right: root.phone ? Theme.spacing-16 : Margins.page;
+            spacing: root.phone ? Theme.spacing-4 : Theme.spacing-16;
+            alignment: start;
+
+            PageTitle {
+                form: root.phone ? Form.phone : Form.desktop;
+                title: root.title;
+                VerticalLayout {
+                    alignment: center;
+                    if !root.folder-open: Button {
+                        kind: root.phone ? ButtonKind.ghost : ButtonKind.secondary;
+                        size: root.phone ? ButtonSize.large : ButtonSize.small;
+                        icon: "plus";
+                        label: @tr("New tag");
+                        clicked => {
+                            root.new-tag-clicked();
+                        }
+                    }
+                    if root.folder-open: Button {
+                        kind: ButtonKind.ghost;
+                        size: root.phone ? ButtonSize.large : ButtonSize.small;
+                        icon: "more";
+                        clicked => {
+                            root.folder-menu-clicked();
+                        }
+                    }
+                }
+            }
+            if root.nothing-to-show: EmptyState {
+                form: root.form;
+                icon: "tag";
+                message: @tr("No tags yet.");
+            }
+            if !root.nothing-to-show: TileGrid {
+                form: root.form == Form.phone ? TileForm.phone-grid : TileForm.desktop;
+                tiles: root.entries;
+                tile-clicked(index) => {
+                    root.entry-clicked(index);
+                }
+                menu-clicked(index, x, y) => {
+                    root.entry-menu-clicked(index, x, y);
+                }
+            }
+        }
+    }
+
+    if !root.phone && root.menu != TagsMenu.none: Panel {
+        floating: true;
+        x: root.menu-x;
+        y: root.menu-y;
+        width: Exception.size-240;
+        height: self.preferred-height;
+        VerticalLayout {
+            if root.menu-is-folder: MenuEntry {
+                label: @tr("New tag in it");
+                triggered => {
+                    root.new-tag-in-clicked();
+                }
+            }
+            MenuEntry {
+                label: @tr("Rename");
+                triggered => {
+                    root.rename-clicked();
+                }
+            }
+            MenuEntry {
+                kind: MenuEntryKind.submenu;
+                label: @tr("Move to");
+                submenu-open: root.menu == TagsMenu.move-to;
+                triggered => {
+                    root.move-to-clicked();
+                }
+            }
+            MenuEntry {
+                kind: MenuEntryKind.danger;
+                label: @tr("Delete");
+                triggered => {
+                    root.delete-clicked();
+                }
+            }
+        }
+    }
+
+    if !root.phone && root.menu == TagsMenu.move-to: Panel {
+        floating: true;
+        x: root.menu-x + Exception.size-240 + root.submenu-gap;
+        y: root.menu-y + root.move-to-row-top;
+        width: Exception.size-264;
+        height: self.preferred-height;
+        VerticalLayout {
+            for target[index] in root.move-targets: MenuChoice {
+                label: target;
+                triggered => {
+                    root.move-target-picked(index);
+                }
+            }
+        }
+    }
+
+    if root.phone && root.menu == TagsMenu.entry: Sheet {
+        width: root.width;
+        height: root.height;
+        dismissed => {
+            root.menu-dismissed();
+        }
+        SheetHeading {
+            title: root.menu-title;
+        }
+        if root.menu-is-folder: MenuEntry {
+            form: Form.phone;
+            label: @tr("New tag in it");
+            triggered => {
+                root.new-tag-in-clicked();
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: @tr("Rename");
+            triggered => {
+                root.rename-clicked();
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: @tr("Move to");
+            triggered => {
+                root.move-to-clicked();
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            kind: MenuEntryKind.danger;
+            label: @tr("Delete");
+            triggered => {
+                root.delete-clicked();
+            }
+        }
+    }
+
+    if root.phone && root.menu == TagsMenu.move-to: Sheet {
+        width: root.width;
+        height: root.height;
+        dismissed => {
+            root.menu-dismissed();
+        }
+        MenuEntry {
+            form: Form.phone;
+            kind: MenuEntryKind.back;
+            label: @tr("Move to");
+            triggered => {
+                root.menu-dismissed();
+            }
+        }
+        for target[index] in root.move-targets: MenuChoice {
+            form: Form.phone;
+            label: target;
+            triggered => {
+                root.move-target-picked(index);
+            }
+        }
+    }
+
+    if root.new-tag-open: TagDialog {
+        width: root.width;
+        height: root.height;
+        form: root.form;
+        title: @tr("New tag");
+        has-name-field: true;
+        name <=> root.new-tag-name;
+        action-label: @tr("Create");
+        confirmed => {
+            root.new-tag-created();
+        }
+        cancelled => {
+            root.new-tag-cancelled();
+        }
+    }
+
+    if root.delete-open: TagDialog {
+        width: root.width;
+        height: root.height;
+        form: root.form;
+        title: root.delete-title;
+        note: @tr("The tracks stay.");
+        action: DialogAction.danger;
+        action-label: @tr("Delete");
+        confirmed => {
+            root.delete-confirmed();
+        }
+        cancelled => {
+            root.delete-cancelled();
+        }
+    }
+}

@@ -1,0 +1,100 @@
+// The strips a page of tiles and rankings is made of: a shelf of tiles that slides sideways, a
+// shelf of wide banners, and one ranked list.
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { Form } from "../../overlays.slint";
+import { ShelfHeading, RankedRow, RankedPicture } from "../../rows.slint";
+import { BannerTile, BannerTint } from "../../media.slint";
+
+export struct BannerEntry {
+    title: string,
+    detail: string,
+    cover: image,
+    tint: BannerTint,
+}
+
+export struct RankingEntry {
+    title: string,
+    detail: string,
+    plays: string,
+    cover: image,
+}
+
+export component BannerShelf inherits VerticalLayout {
+    in property <Form> form: Form.desktop;
+    in property <string> title;
+    in property <[BannerEntry]> banners;
+    in property <bool> has-refresh;
+    callback banner-clicked(int);
+    callback refresh-clicked();
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    ShelfHeading {
+        form: root.is-phone ? Form.phone : Form.desktop;
+        title: root.title;
+        has-see-all: false;
+        has-refresh: root.has-refresh;
+        has-arrows: false;
+        refresh-clicked => {
+            root.refresh-clicked();
+        }
+    }
+    strip := Flickable {
+        preferred-height: row.preferred-height;
+        content-height: self.height;
+        row := HorizontalLayout {
+            spacing: root.is-phone ? Theme.spacing-12 : Theme.spacing-26;
+            for banner[index] in root.banners: BannerTile {
+                width: root.is-phone ? Theme.size-380 : Exception.size-329;
+                form: root.is-phone ? Form.phone : Form.desktop;
+                title: banner.title;
+                detail: banner.detail;
+                source: banner.cover;
+                tint: banner.tint;
+                clicked => {
+                    root.banner-clicked(index);
+                }
+            }
+        }
+    }
+}
+
+export component RankingColumn inherits VerticalLayout {
+    in property <Form> form: Form.desktop;
+    in property <string> title;
+    in property <[RankingEntry]> entries;
+    in property <RankedPicture> picture: RankedPicture.none;
+    in property <bool> two-lines;
+    callback entry-clicked(int);
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    // A list shorter than its neighbours keeps its rows at the top beside theirs.
+    alignment: start;
+
+    VerticalLayout {
+        padding-bottom: Theme.spacing-4;
+        Text {
+            text: root.title;
+            color: Theme.text-primary;
+            font-size: root.is-phone ? Theme.font-size-16 : Theme.font-size-15;
+            font-weight: Theme.font-weight-semibold;
+            vertical-alignment: center;
+            min-height: root.is-phone ? Theme.line-height-22 : Theme.line-height-21;
+        }
+    }
+    for entry[index] in root.entries: RankedRow {
+        form: root.is-phone ? Form.phone : Form.desktop;
+        picture: root.picture;
+        two-lines: root.two-lines;
+        rank: "\{index + 1}";
+        title: entry.title;
+        detail: entry.detail;
+        plays: entry.plays;
+        cover: entry.cover;
+        clicked => {
+            root.entry-clicked(index);
+        }
+    }
+}

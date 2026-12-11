@@ -1,0 +1,41 @@
+// The frame the Tracks screens sit in: the base page frame with the Tracks page lit, and what
+// scrolls as its child.
+import { Form } from "../../overlays.slint";
+import { PageSurface, SidebarPage, BottomBarPage } from "../../chrome.slint";
+import { PlayingTrack } from "../../player.slint";
+import { PageFrame } from "../../frame.slint";
+
+export component TracksPage inherits PageSurface {
+    in property <Form> form <=> frame.form;
+    in property <[string]> playlists <=> frame.playlists;
+    in property <PlayingTrack> playing-track <=> frame.playing-track;
+    in property <bool> can-go-back <=> frame.can-go-back;
+    in property <bool> can-go-forward <=> frame.can-go-forward;
+    callback back <=> frame.back;
+    callback forward <=> frame.forward;
+    callback settings <=> frame.settings;
+    callback account <=> frame.account;
+    callback search <=> frame.search;
+    callback sidebar-page-selected <=> frame.page-selected;
+    callback bottom-bar-page-selected <=> frame.tab-selected;
+    callback playlist-selected <=> frame.playlist-selected;
+
+    frame := PageFrame {
+        width: root.width;
+        height: root.height;
+        sidebar-page: SidebarPage.tracks;
+        bottom-bar-page: BottomBarPage.library;
+        can-go-back: true;
+
+        Flickable {
+            vertical-stretch: 1;
+            // Left to itself the Flickable guesses its height without knowing how the rows wrap, and
+            // centres the taller page in it, above its own top.
+            content-height: page.preferred-height;
+            page := VerticalLayout {
+                alignment: start;
+                @children
+            }
+        }
+    }
+}

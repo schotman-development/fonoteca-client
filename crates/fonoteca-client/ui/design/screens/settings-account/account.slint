@@ -1,0 +1,206 @@
+// Client/Account: who is signed in, what is known of the account and what can be done to it.
+// Change password is a dialog over the page, and also stands alone, as it is drawn over Home.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { BottomBarPage } from "../../chrome.slint";
+import { PageSurface } from "../../chrome.slint";
+import { Form, TextField, DialogHeading, DialogButtons, DialogAction } from "../../overlays.slint";
+import { Button, ButtonKind, ButtonSize } from "../../actions.slint";
+import { SignedIn, AccountFact } from "../../player.slint";
+import { SettingsShell, SettingsPage, PlayingTrack } from "shell.slint";
+import { PageNote } from "parts.slint";
+import { DialogLayer } from "../../overlays.slint";
+
+export struct AccountFactEntry {
+    fact: string,
+    value: string,
+}
+
+// Client/Dialog/Password: the new password twice, and what is wrong with them while it is.
+export component PasswordDialog inherits DialogLayer {
+    in-out property <string> new-password;
+    in-out property <string> repeat-password;
+    // Why the passwords cannot be taken yet, such as "The passwords differ."; empty when nothing is.
+    in property <string> problem;
+    in property <bool> can-change;
+    callback confirmed();
+    callback cancelled();
+
+
+    DialogHeading {
+        form: root.form;
+        title: @tr("Change your password");
+    }
+    VerticalLayout {
+        spacing: Theme.spacing-12;
+        TextField {
+            form: root.form;
+            label: @tr("New password");
+            text <=> root.new-password;
+            password: true;
+        }
+        TextField {
+            form: root.form;
+            label: @tr("Repeat password");
+            text <=> root.repeat-password;
+            password: true;
+        }
+        if root.problem != "": PageNote {
+            form: root.form;
+            failed: true;
+            text: root.problem;
+        }
+    }
+    DialogButtons {
+        form: root.form;
+        action: DialogAction.primary;
+        action-label: @tr("Change");
+        action-enabled: root.can-change;
+        confirmed => {
+            root.confirmed();
+        }
+        cancelled => {
+            root.cancelled();
+        }
+    }
+}
+
+export component AccountScreen inherits PageSurface {
+    in property <Form> form <=> frame.form;
+    in property <bool> can-go-back <=> frame.can-go-back;
+    in property <bool> can-go-forward <=> frame.can-go-forward;
+    in property <[string]> playlists <=> frame.playlists;
+    in property <PlayingTrack> playing-track <=> frame.playing-track;
+    callback page-selected <=> frame.page-selected;
+    callback tab-selected <=> frame.tab-selected;
+    callback playlist-selected <=> frame.playlist-selected;
+    callback playlists-more <=> frame.playlists-more;
+    callback back <=> frame.back;
+    callback forward <=> frame.forward;
+    callback settings <=> frame.settings;
+    callback account <=> frame.account;
+    callback search-clicked <=> frame.search-clicked;
+    in property <string> initials;
+    // "Signed in as chris"
+    in property <string> headline;
+    // Where the sign-in is kept.
+    in property <string> kept;
+    in property <[AccountFactEntry]> facts;
+    // Signing out also frees what is downloaded, which the button says.
+    in property <string> sign-out-label;
+    in property <bool> password-open;
+    in-out property <string> new-password;
+    in-out property <string> repeat-password;
+    in property <string> password-problem;
+    in property <bool> can-change-password;
+    callback sign-out-clicked();
+    callback change-password-clicked();
+    callback change-server-clicked();
+    callback password-changed();
+    callback password-cancelled();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    // What is set side by side on a desktop goes below one another on a phone and in a window too narrow for it.
+    private property <bool> stacks: root.is-phone || page.is-narrow;
+    private property <ButtonSize> button-size: root.is-phone ? ButtonSize.large : ButtonSize.medium;
+
+    frame := SettingsShell {
+        width: root.width;
+        height: root.height;
+        crumbs: [];
+        bottom-bar-page: BottomBarPage.none;
+        page := SettingsPage {
+            form: root.form;
+            window-width: root.width;
+            title: @tr("Account");
+            has-navigation: false;
+            roomy-title: true;
+            body-left: Margins.page;
+            column-width: Exception.size-560;
+
+            SignedIn {
+                form: root.form;
+                initials: root.initials;
+                headline: root.headline;
+                kept: root.kept;
+            }
+            VerticalLayout {
+                spacing: Theme.spacing-12;
+                for entry in root.facts: AccountFact {
+                    form: root.stacks ? Form.phone : root.form;
+                    fact: entry.fact;
+                    value: entry.value;
+                }
+            }
+            VerticalLayout {
+                spacing: Theme.spacing-8;
+                HorizontalLayout {
+                    spacing: Theme.spacing-8;
+                    alignment: start;
+                    Button {
+                        kind: ButtonKind.secondary;
+                        size: root.button-size;
+                        label: root.sign-out-label;
+                        clicked => {
+                            root.sign-out-clicked();
+                        }
+                    }
+                    if !root.stacks: Button {
+                        kind: ButtonKind.secondary;
+                        size: root.button-size;
+                        label: @tr("Change password");
+                        clicked => {
+                            root.change-password-clicked();
+                        }
+                    }
+                    if !root.stacks: Button {
+                        kind: ButtonKind.secondary;
+                        size: root.button-size;
+                        label: @tr("Change server");
+                        clicked => {
+                            root.change-server-clicked();
+                        }
+                    }
+                }
+                // There is no room for a third button on the line, so two go on the next.
+                if root.stacks: HorizontalLayout {
+                    spacing: Theme.spacing-8;
+                    alignment: start;
+                    Button {
+                        kind: ButtonKind.secondary;
+                        size: root.button-size;
+                        label: @tr("Change password");
+                        clicked => {
+                            root.change-password-clicked();
+                        }
+                    }
+                    Button {
+                        kind: ButtonKind.secondary;
+                        size: root.button-size;
+                        label: @tr("Change server");
+                        clicked => {
+                            root.change-server-clicked();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.password-open: PasswordDialog {
+        width: root.width;
+        height: root.height;
+        form: root.form;
+        new-password <=> root.new-password;
+        repeat-password <=> root.repeat-password;
+        problem: root.password-problem;
+        can-change: root.can-change-password;
+        confirmed => {
+            root.password-changed();
+        }
+        cancelled => {
+            root.password-cancelled();
+        }
+    }
+}

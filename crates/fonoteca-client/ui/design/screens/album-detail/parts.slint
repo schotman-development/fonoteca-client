@@ -1,0 +1,205 @@
+// Pieces the album, classical album and tile-menu screens share: the page they sit in, the
+// actions under the title, the list of tracks and works, and the two layers menus draw on.
+import { Theme } from "../../theme.slint";
+import { Button, ButtonKind, ButtonSize, PlaySplitButton } from "../../actions.slint";
+import { PageSurface, Sidebar, SidebarPage, TopBar, PhoneTopBar, Trail, Breadcrumb, VerticalRule, BottomBar, BottomBarPage } from "../../chrome.slint";
+import { PageFrame } from "../../frame.slint";
+import { Form } from "../../overlays.slint";
+import { Margins } from "../../margins.slint";
+import { PlayerBar, MiniPlayer } from "../../player.slint";
+import { RowState, TrackRow, PhoneListRow, PhoneLead, WorkRow, WorkRows } from "../../rows.slint";
+import { PlayingTrack } from "../albums.slint";
+
+// One line of the list under an album's title: a song, or a work with the songs under it.
+export struct AlbumEntry {
+    is-work: bool,
+    state: RowState,
+    // Every second line of a group is tinted, counted from its first line; the glue counts.
+    striped: bool,
+    position: string,
+    title: string,
+    length: string,
+    loved: bool,
+    work: string,
+    years: string,
+    credits: string,
+    performed: string,
+}
+
+// The page every album screen sits in: the page frame with a trail of the parent and the record
+// shown. The children are what scrolls.
+export component DetailPage inherits PageSurface {
+    in property <Form> form <=> frame.form;
+    in property <[string]> playlists <=> frame.playlists;
+    in property <string> parent-label: @tr("Albums");
+    in property <string> current-label;
+    in property <SidebarPage> sidebar-page <=> frame.sidebar-page;
+    in property <BottomBarPage> bottom-bar-page <=> frame.bottom-bar-page;
+    in property <bool> can-go-back: true;
+    in property <bool> can-go-forward <=> frame.can-go-forward;
+    in property <PlayingTrack> playing-track <=> frame.playing-track;
+    callback back <=> frame.back;
+    callback forward <=> frame.forward;
+    callback search <=> frame.search;
+    callback settings <=> frame.settings;
+    callback account <=> frame.account;
+    callback sidebar-page-selected <=> frame.page-selected;
+    callback bottom-bar-page-selected <=> frame.tab-selected;
+    callback playlist-selected <=> frame.playlist-selected;
+
+    frame := PageFrame {
+        width: root.width;
+        height: root.height;
+        sidebar-page: SidebarPage.albums;
+        bottom-bar-page: BottomBarPage.library;
+        can-go-back: root.can-go-back;
+        crumbs: [root.parent-label, root.current-label];
+
+        Flickable {
+            vertical-stretch: 1;
+            // Without its own height the layout is squeezed to the window's, and the page overlaps itself.
+            VerticalLayout {
+                alignment: start;
+                // Without a width the layout takes its widest child's preferred one, and a page
+                // narrower than a header's preferred width scrolls sideways out of the window.
+                width: parent.width;
+                height: max(self.preferred-height, parent.height);
+                @children
+            }
+        }
+    }
+}
+
+// Play, download, booklet and more, under an album's title. The positions say where the menus
+// they open hang from.
+export component AlbumActions inherits HorizontalLayout {
+    in property <Form> form;
+    // "check" once the album is on the device.
+    in property <string> download-icon: "download";
+    // Empty while nothing downloads; "Downloading 42%" while it does.
+    in property <string> download-label;
+    in property <bool> has-booklet;
+    out property <length> play-x: play.absolute-position.x;
+    out property <length> play-bottom: play.absolute-position.y + play.height;
+    out property <length> more-x: more.absolute-position.x;
+    out property <length> more-bottom: more.absolute-position.y + more.height;
+    callback play-clicked();
+    callback play-options-clicked();
+    callback download-clicked();
+    callback booklet-clicked();
+    callback more-clicked();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <ButtonSize> button-size: root.is-phone ? ButtonSize.large : ButtonSize.medium;
+
+    spacing: Theme.spacing-4;
+    alignment: start;
+
+    play := PlaySplitButton {
+        phone: root.is-phone;
+        play-clicked => {
+            root.play-clicked();
+        }
+        more-clicked => {
+            root.play-options-clicked();
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Button {
+            kind: ButtonKind.ghost;
+            size: root.button-size;
+            icon: root.download-icon;
+            label: root.download-label;
+            compact: Margins.narrow;
+            clicked => {
+                root.download-clicked();
+            }
+        }
+    }
+    if root.has-booklet: VerticalLayout {
+        alignment: center;
+        Button {
+            kind: ButtonKind.ghost;
+            size: root.button-size;
+            icon: "booklet";
+            label: @tr("Booklet");
+            compact: root.is-phone || Margins.narrow;
+            clicked => {
+                root.booklet-clicked();
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        more := Button {
+            kind: ButtonKind.ghost;
+            size: root.button-size;
+            icon: "more";
+            clicked => {
+                root.more-clicked();
+            }
+        }
+    }
+}
+
+// The songs and works of an album, as table-like rows on a desktop and list rows on a phone.
+export component EntryList inherits VerticalLayout {
+    in property <Form> form;
+    in property <[AlbumEntry]> entries;
+    callback entry-clicked(int);
+    callback heart-clicked(int);
+    callback menu-clicked(int);
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    for entry[index] in root.entries: VerticalLayout {
+        if entry.is-work: WorkRow {
+            rows: root.is-phone ? WorkRows.phone-rows : WorkRows.track-rows;
+            state: entry.state;
+            work: entry.work;
+            years: entry.years;
+            credits: entry.credits;
+            performed: entry.performed;
+            length: entry.length;
+            clicked => {
+                root.entry-clicked(index);
+            }
+            menu-clicked => {
+                root.menu-clicked(index);
+            }
+        }
+        if !entry.is-work && !root.is-phone: TrackRow {
+            state: entry.state;
+            position: entry.position;
+            title: entry.title;
+            length: entry.length;
+            loved: entry.loved;
+            striped: entry.striped;
+            clicked => {
+                root.entry-clicked(index);
+            }
+            heart-clicked => {
+                root.heart-clicked(index);
+            }
+            menu-clicked => {
+                root.menu-clicked(index);
+            }
+        }
+        if !entry.is-work && root.is-phone: PhoneListRow {
+            lead: PhoneLead.number;
+            playing: entry.state == RowState.playing;
+            position: entry.position;
+            title: entry.title;
+            note: entry.length;
+            loved: entry.loved;
+            striped: entry.striped;
+            clicked => {
+                root.entry-clicked(index);
+            }
+            menu-clicked => {
+                root.menu-clicked(index);
+            }
+        }
+    }
+}

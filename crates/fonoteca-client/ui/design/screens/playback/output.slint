@@ -1,0 +1,148 @@
+// Client/Output devices and Client/Signal path: what the sound plays through, and what happened to
+// it on the way. On a desktop each is a panel over the page above the player bar; on a phone each
+// is a sheet over now playing. In use is the device with a check; Mixed is a path with steps of
+// every quality.
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { PageSurface } from "../../chrome.slint";
+import { Form } from "../../overlays.slint";
+import { Shell } from "../home-browse-search/shell.slint";
+import { PlayingTrack } from "../albums.slint";
+import { Panel, Scrim } from "../../overlays.slint";
+import { NowPlayingPage, NowPlayingTrack } from "now-playing.slint";
+import { OutputDevice, SignalStep, DeviceList, SignalSteps } from "parts.slint";
+import { Sheet } from "../../overlays.slint";
+
+export { OutputDevice, SignalStep }
+
+export component OutputDevicesScreen inherits PageSurface {
+    in property <Form> form: Form.desktop;
+    in property <[string]> playlists;
+    in property <PlayingTrack> playing-track;
+    in property <NowPlayingTrack> track;
+    in property <[OutputDevice]> devices;
+    callback device-picked(int);
+    // What the desktop's page around the panel says.
+    in property <bool> can-go-back;
+    in property <bool> can-go-forward;
+    // A phone's sheet was pulled down or the page behind it pressed.
+    callback closed();
+
+    if root.form == Form.desktop: Shell {
+        width: root.width;
+        height: root.height;
+        playlists: root.playlists;
+        playing-track: root.playing-track;
+        can-go-back: root.can-go-back;
+        can-go-forward: root.can-go-forward;
+        Flickable { }
+    }
+    if root.form == Form.desktop: Panel {
+        floating: true;
+        x: root.width - Exception.size-128 - self.width;
+        y: root.height - Exception.size-80 - Theme.spacing-4 - self.height;
+        width: Exception.size-320;
+        height: self.preferred-height;
+        DeviceList {
+            form: Form.desktop;
+            devices: root.devices;
+            picked(index) => {
+                root.device-picked(index);
+            }
+        }
+    }
+
+    if root.form == Form.phone: NowPlayingPage {
+        width: root.width;
+        height: root.height;
+        track: root.track;
+    }
+    if root.form == Form.phone: Sheet {
+        width: root.width;
+        height: root.height;
+        dismissed => {
+            root.closed();
+        }
+        DeviceList {
+            form: Form.phone;
+            devices: root.devices;
+            picked(index) => {
+                root.device-picked(index);
+            }
+        }
+    }
+}
+
+export component SignalPathScreen inherits PageSurface {
+    in property <Form> form: Form.desktop;
+    in property <[string]> playlists;
+    in property <PlayingTrack> playing-track;
+    in property <NowPlayingTrack> track;
+    in property <[SignalStep]> steps;
+    // What the desktop's page around the panel says.
+    in property <bool> can-go-back;
+    in property <bool> can-go-forward;
+    // A phone's sheet was pulled down or the page behind it pressed.
+    callback closed();
+
+    if root.form == Form.desktop: Shell {
+        width: root.width;
+        height: root.height;
+        playlists: root.playlists;
+        playing-track: root.playing-track;
+        can-go-back: root.can-go-back;
+        can-go-forward: root.can-go-forward;
+        Flickable { }
+    }
+    if root.form == Form.desktop: Scrim { background: transparent; dismissed => { root.closed(); } }
+    if root.form == Form.desktop: Panel {
+        floating: true;
+        x: root.width - Exception.size-128 - self.width;
+        y: root.height - Exception.size-80 - Theme.spacing-4 - self.height;
+        width: Exception.size-400;
+        height: self.preferred-height;
+        inset: Theme.spacing-20;
+        VerticalLayout {
+            spacing: Theme.spacing-16;
+            Text {
+                text: @tr("Signal path");
+                color: Theme.text-primary;
+                font-size: Theme.font-size-18;
+                font-weight: Theme.font-weight-semibold;
+            }
+            SignalSteps {
+                form: Form.desktop;
+                steps: root.steps;
+            }
+        }
+    }
+
+    if root.form == Form.phone: NowPlayingPage {
+        width: root.width;
+        height: root.height;
+        track: root.track;
+    }
+    if root.form == Form.phone: Sheet {
+        width: root.width;
+        height: root.height;
+        dismissed => {
+            root.closed();
+        }
+        VerticalLayout {
+            padding-top: Theme.spacing-16;
+            padding-left: Theme.spacing-16;
+            padding-right: Theme.spacing-16;
+            spacing: Theme.spacing-16;
+            Text {
+                text: @tr("Signal path");
+                color: Theme.text-primary;
+                font-size: Theme.font-size-22;
+                font-weight: Theme.font-weight-semibold;
+            }
+            SignalSteps {
+                form: Form.phone;
+                steps: root.steps;
+            }
+        }
+    }
+}

@@ -1,0 +1,185 @@
+// Client/Radio, in both forms: the listener's own stations and the shelves of stations the
+// directory offers, under the title with the Languages and Add station buttons. The language
+// list, the station menu and the dialog that adds a station float over it. Radio · Directory is
+// this screen scrolled down to the directory's shelves. Composed from base components only.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { SidebarPage, BottomBarPage, PageSurface, RadioHeadButtons } from "../../chrome.slint";
+import { Form } from "../../overlays.slint";
+import { PageTitle } from "../../rows.slint";
+import { PlayingTrack } from "../albums.slint";
+import { CrumbPage } from "../genres-tags-folders/page.slint";
+import { Station, StationShelfData, StationShelf, LanguageChoice, LanguagePopup, LanguageSheet, StationActions, SaveStationActions, AddStationDialog } from "parts.slint";
+
+export { Station, StationShelfData, LanguageChoice }
+
+export component RadioScreen inherits PageSurface {
+    in property <Form> form <=> page.form;
+    in property <[string]> playlists <=> page.playlists;
+    in property <PlayingTrack> playing-track <=> page.playing-track;
+    in property <bool> can-go-back <=> page.can-go-back;
+    in property <bool> can-go-forward <=> page.can-go-forward;
+    callback back <=> page.back;
+    callback forward <=> page.forward;
+    callback search <=> page.search;
+    callback settings <=> page.settings;
+    callback account <=> page.account;
+    callback sidebar-page-selected <=> page.sidebar-page-selected;
+    callback bottom-bar-page-selected <=> page.bottom-bar-page-selected;
+    callback playlist-selected <=> page.playlist-selected;
+
+    // The listener's own stations first, then what the directory offers.
+    in property <[StationShelfData]> shelves;
+
+    // The languages stations are asked for in, as a box under the button (a sheet on a phone).
+    in property <bool> languages-open;
+    in property <[LanguageChoice]> languages;
+    in property <length> languages-x;
+    in property <length> languages-y;
+
+    // The menu of the station whose tile asked for one, where the glue puts it.
+    in property <bool> station-menu-open;
+    // The station is not the listener's own, so the menu offers to keep it, as on a genre's page.
+    in property <bool> station-menu-saves;
+    in property <length> station-menu-x;
+    in property <length> station-menu-y;
+
+    in property <bool> adding-station;
+    // The dialog changes a station instead of adding one.
+    in property <bool> editing-station;
+    in-out property <string> new-station-name;
+    in-out property <string> new-station-address;
+    in-out property <string> new-station-home-page;
+
+    callback languages-clicked();
+    callback language-toggled(int, bool);
+    callback languages-dismissed();
+    callback add-station-clicked();
+    callback station-created();
+    callback station-cancelled();
+    callback station-clicked(int, int);
+    callback station-menu-clicked(int, int, length, length);
+    callback station-edited();
+    callback station-deleted();
+    callback station-saved();
+    callback see-all-clicked(int);
+
+    private property <bool> phone: root.form == Form.phone;
+
+    page := CrumbPage {
+        width: root.width;
+        height: root.height;
+        sidebar-page: SidebarPage.radio;
+        bottom-bar-page: BottomBarPage.browse;
+        VerticalLayout {
+            padding-top: root.phone ? Theme.spacing-4 : Theme.spacing-8;
+            padding-bottom: Theme.spacing-24;
+            padding-left: root.phone ? 0 : Margins.page;
+            padding-right: root.phone ? 0 : Margins.page;
+            spacing: root.phone ? Theme.spacing-24 : Theme.spacing-32;
+            alignment: start;
+
+            if !root.phone: PageTitle {
+                title: "Radio";
+                RadioHeadButtons {
+                    form: Form.desktop;
+                    languages => {
+                        root.languages-clicked();
+                    }
+                    add-station => {
+                        root.add-station-clicked();
+                    }
+                }
+            }
+            if root.phone: VerticalLayout {
+                padding-left: Theme.spacing-16;
+                padding-right: Theme.spacing-16;
+                spacing: Theme.spacing-4;
+                PageTitle {
+                    form: Form.phone;
+                    title: "Radio";
+                }
+                RadioHeadButtons {
+                    form: Form.phone;
+                    languages => {
+                        root.languages-clicked();
+                    }
+                    add-station => {
+                        root.add-station-clicked();
+                    }
+                }
+            }
+            for shelf[shelf-index] in root.shelves: StationShelf {
+                // The heading is inset on a phone while the tiles slide out to the edge.
+                padding-left: root.phone ? Theme.spacing-16 : 0;
+                form: root.form;
+                shelf: shelf;
+                station-clicked(index) => {
+                    root.station-clicked(shelf-index, index);
+                }
+                station-menu-clicked(index, x, y) => {
+                    root.station-menu-clicked(shelf-index, index, x, y);
+                }
+                see-all-clicked => {
+                    root.see-all-clicked(shelf-index);
+                }
+            }
+        }
+    }
+
+    if !root.phone && root.languages-open: LanguagePopup {
+        x: root.languages-x;
+        y: root.languages-y;
+        languages: root.languages;
+        language-toggled(index, chosen) => {
+            root.language-toggled(index, chosen);
+        }
+    }
+
+    if !root.phone && root.station-menu-open && root.station-menu-saves: SaveStationActions {
+        x: root.station-menu-x;
+        y: root.station-menu-y;
+        saved => {
+            root.station-saved();
+        }
+    }
+
+    if !root.phone && root.station-menu-open && !root.station-menu-saves: StationActions {
+        x: root.station-menu-x;
+        y: root.station-menu-y;
+        edited => {
+            root.station-edited();
+        }
+        deleted => {
+            root.station-deleted();
+        }
+    }
+
+    if root.phone && root.languages-open: LanguageSheet {
+        width: root.width;
+        height: root.height;
+        languages: root.languages;
+        language-toggled(index, chosen) => {
+            root.language-toggled(index, chosen);
+        }
+        dismissed => {
+            root.languages-dismissed();
+        }
+    }
+
+    if root.adding-station: AddStationDialog {
+        width: root.width;
+        height: root.height;
+        form: root.form;
+        editing: root.editing-station;
+        name <=> root.new-station-name;
+        stream-address <=> root.new-station-address;
+        home-page <=> root.new-station-home-page;
+        created => {
+            root.station-created();
+        }
+        cancelled => {
+            root.station-cancelled();
+        }
+    }
+}

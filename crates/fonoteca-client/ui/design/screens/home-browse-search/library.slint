@@ -1,0 +1,42 @@
+// Client/Library · Phone: the library's own lists.
+import { SidebarPage, BottomBarPage } from "../../chrome.slint";
+import { Form } from "../../overlays.slint";
+import { Shell } from "shell.slint";
+import { HubEntry, HubList } from "hub-list.slint";
+
+export struct LibraryCounts {
+    playlists: string,
+    albums: string,
+    artists: string,
+    tracks: string,
+    composers: string,
+    compositions: string,
+    folders: string,
+}
+
+export component LibraryScreen inherits Shell {
+    in property <LibraryCounts> counts;
+    callback place-clicked(SidebarPage);
+
+    private property <[HubEntry]> entries: [
+        { icon: "playlist", title: "Playlists", note: root.counts.playlists },
+        { icon: "album", title: "Albums", note: root.counts.albums },
+        { icon: "artist", title: "Artists", note: root.counts.artists },
+        { icon: "track", title: "Tracks", note: root.counts.tracks },
+        { icon: "composer", title: "Composers", note: root.counts.composers },
+        { icon: "work", title: "Compositions", note: root.counts.compositions },
+        { icon: "folder", title: "Folders", note: root.counts.folders },
+    ];
+    private property <[SidebarPage]> places: [SidebarPage.playlists, SidebarPage.albums, SidebarPage.artists, SidebarPage.tracks, SidebarPage.composers, SidebarPage.compositions, SidebarPage.folders];
+
+    form: Form.phone;
+    bottom-bar-page: BottomBarPage.library;
+
+    HubList {
+        title: "Library";
+        entries: root.entries;
+        entry-clicked(index) => {
+            root.place-clicked(root.places[index]);
+        }
+    }
+}

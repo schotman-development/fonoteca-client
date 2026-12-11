@@ -1,0 +1,58 @@
+// The frame the Smart playlist and History screens sit in: sidebar, top bar and trail with the
+// player under them on a desktop; top bar, mini player and bottom bar on a phone. The children
+// are what scrolls.
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { PageFrame } from "../../frame.slint";
+import { Form } from "../../overlays.slint";
+import { PageSurface, Sidebar, SidebarPage, TopBar, PhoneTopBar, BottomBar, BottomBarPage, Trail, Breadcrumb, VerticalRule } from "../../chrome.slint";
+import { PlayerBar, MiniPlayer } from "../../player.slint";
+import { PlayingTrack } from "../albums.slint";
+
+export component SmartHistoryFrame inherits PageSurface {
+    in property <Form> form <=> frame.form;
+    in property <[string]> playlists <=> frame.playlists;
+    in property <SidebarPage> current-page <=> frame.sidebar-page;
+    in property <BottomBarPage> bottom-bar-page <=> frame.bottom-bar-page;
+    // The steps after the app's name; the last is the page shown.
+    in property <[string]> trail <=> frame.crumbs;
+    in property <PlayingTrack> playing-track <=> frame.playing-track;
+    in property <bool> can-go-back <=> frame.can-go-back;
+    in property <bool> can-go-forward <=> frame.can-go-forward;
+    callback back <=> frame.back;
+    callback forward <=> frame.forward;
+    callback settings <=> frame.settings;
+    callback account <=> frame.account;
+    callback search <=> frame.search;
+    callback sidebar-page-selected <=> frame.page-selected;
+    callback bottom-bar-page-selected <=> frame.tab-selected;
+    callback playlist-selected <=> frame.playlist-selected;
+    callback playlists-more <=> frame.playlists-more;
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <length> page-width: root.is-phone ? root.width : root.width - Exception.size-240 - Theme.spacing-1;
+
+    frame := PageFrame {
+        width: root.width;
+        height: root.height;
+        sidebar-page: SidebarPage.history;
+        bottom-bar-page: BottomBarPage.browse;
+        can-go-back: true;
+
+        scroller := Flickable {
+            vertical-stretch: 1;
+            // A scrolling area takes its size from what it holds, so it would be as narrow as the page's widest line.
+            width: root.page-width;
+            // Left to itself the height that scrolls lags behind children that arrive later.
+            content-height: column.height;
+            // Without its own height the layout is squeezed to the window's, and the page overlaps itself.
+            column := VerticalLayout {
+                y: 0;
+                alignment: start;
+                width: root.page-width;
+                height: max(self.preferred-height, scroller.height);
+                @children
+            }
+        }
+    }
+}

@@ -1,0 +1,96 @@
+// What the Settings and Account screens share besides their frame: the dialog over a dimmed page,
+// the sheet that rises on a phone, a menu hung from the control it belongs to, and the lines of
+// copy that sit between settings.
+import { Theme } from "../../theme.slint";
+import { Form, MenuEntry, MenuEntryKind, MenuHeading, MenuHeadingPlace, SheetHandle } from "../../overlays.slint";
+import { Panel, Scrim } from "../../overlays.slint";
+import { ListChoice } from "../albums/filters.slint";
+
+export { ListChoice }
+
+// A line of a menu of actions: what it does, its icon and whether it opens more or deletes.
+export struct MenuAction {
+    label: string,
+    icon: string,
+    kind: MenuEntryKind,
+}
+
+// The list of actions one control offers, in the box of a desktop menu or a phone sheet.
+export component ActionList inherits VerticalLayout {
+    in property <Form> form;
+    in property <[MenuAction]> actions;
+    callback picked(int);
+
+    for action[index] in root.actions: MenuEntry {
+        form: root.form;
+        kind: action.kind;
+        label: action.label;
+        icon: action.icon;
+        triggered => {
+            root.picked(index);
+        }
+    }
+}
+
+// The choices of one setting, each a line with a tick on the one that holds.
+export component ChoiceLines inherits VerticalLayout {
+    in property <Form> form;
+    in property <[ListChoice]> choices;
+    callback picked(int);
+
+    for choice[index] in root.choices: VerticalLayout {
+        if choice.heading: MenuHeading {
+            place: MenuHeadingPlace.menu;
+            label: choice.label;
+        }
+        if !choice.heading: MenuEntry {
+            form: root.form;
+            label: choice.label;
+            checked: choice.checked;
+            triggered => {
+                root.picked(index);
+            }
+        }
+    }
+}
+
+// What a setting says on its own: a sentence between the settings, in the quiet or the danger tone.
+export component PageNote inherits Text {
+    in property <Form> form;
+    in property <bool> failed;
+
+    color: root.failed ? Theme.status-danger : Theme.text-secondary;
+    font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
+    wrap: word-wrap;
+}
+
+// The name of a group of settings, over its choices.
+export component GroupHeading inherits HorizontalLayout {
+    in property <Form> form;
+    in property <string> title;
+    in property <string> value;
+
+    spacing: Theme.spacing-8;
+    alignment: start;
+
+    Text {
+        text: root.title;
+        color: Theme.text-primary;
+        font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
+        font-weight: Theme.font-weight-semibold;
+    }
+    if root.value != "": Text {
+        text: root.value;
+        color: Theme.text-tertiary;
+        font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
+    }
+}
+
+// The room around a choice that answers a press: as tall as a finger needs it.
+export component ChoiceTarget inherits VerticalLayout {
+    in property <Form> form;
+
+    height: root.form == Form.phone ? Theme.size-48 : Theme.size-32;
+    alignment: center;
+    @children
+}

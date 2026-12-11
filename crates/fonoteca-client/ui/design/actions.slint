@@ -1,0 +1,917 @@
+// Actions and toggles: the base component for every control that is pressed, chosen or switched.
+// Sizes, spacing and colours come from Theme. A value written as a literal below is an
+// allow-list entry (allow-list.txt names it) or is reported as missing from it.
+import { Margins } from "margins.slint";
+import { Theme } from "theme.slint";
+import { Exception } from "exceptions.slint";
+import { Icon } from "icon.slint";
+
+// The surface every pressable component lays over its drawing: the pointer, the keyboard
+// (Space and Enter press it), a veil while hovered or pressed and a ring while it has focus.
+// The veil is a tint of the text colour so it shows on any fill, in Light and Dark.
+export component Pressable inherits Rectangle {
+    in property <bool> enabled: true;
+    in property <length> corner: 0px;
+    callback clicked();
+
+    background: !root.enabled ? transparent
+        : touch.pressed ? Theme.text-primary.with-alpha(0.16)
+        : touch.has-hover ? Theme.text-primary.with-alpha(0.08)
+        : transparent;
+    border-radius: root.corner;
+
+    scope := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == " " || event.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+    Rectangle {
+        visible: scope.has-focus;
+        border-radius: root.corner;
+        border-width: Theme.border-width-2;
+        border-color: Theme.border-focus;
+    }
+}
+
+export enum ButtonKind {
+    primary,
+    secondary,
+    ghost,
+    tinted,
+    danger,
+    active,
+}
+
+export enum ButtonSize {
+    small,
+    medium,
+    large,
+}
+
+// Atoms/Button. The design draws Content as Label, Icon and label, or Icon: here it follows
+// from which of `label` and `icon` are set. A button that is not enabled shows the disabled
+// look whatever its kind, as Kind=disabled does.
+export component Button {
+    in property <ButtonKind> kind: ButtonKind.primary;
+    in property <ButtonSize> size: ButtonSize.medium;
+    in property <string> label;
+    in property <string> icon;
+    in property <string> trailing-icon;
+    in property <bool> has-trailing-icon;
+    in property <bool> enabled: true;
+    // Draws the icon alone; the label stays the button's accessible name.
+    in property <bool> compact;
+    // How far in the icon sits when a label follows it.
+    in property <length> icon-inset: root.padding-before-icon;
+    callback clicked();
+
+    property <bool> has-label: root.label != "";
+    property <bool> has-icon: root.icon != "";
+    property <bool> icon-only: root.has-icon && (root.compact || !root.has-label);
+    property <bool> bordered: root.enabled && (root.kind == ButtonKind.secondary || root.kind == ButtonKind.danger);
+
+    property <length> side-padding: root.size == ButtonSize.small ? Theme.spacing-12 : root.size == ButtonSize.medium ? Theme.spacing-16 : Theme.spacing-20;
+    // The icon already sits inside its own box, so the label side keeps less room next to it.
+    property <length> padding-before-icon: root.size == ButtonSize.small ? Theme.spacing-10 : root.size == ButtonSize.medium ? Theme.spacing-14 : Theme.size-18;
+    property <length> icon-size: root.size == ButtonSize.small ? Theme.size-16 : root.size == ButtonSize.medium ? Theme.size-20 : Theme.size-24;
+    property <length> trailing-icon-size: root.size == ButtonSize.small ? Theme.size-14 : root.size == ButtonSize.medium ? Theme.size-16 : Theme.size-20;
+    property <length> label-size: root.size == ButtonSize.small ? Theme.font-size-14 : root.size == ButtonSize.medium ? Theme.font-size-15 : Theme.font-size-16;
+
+    property <color> foreground: !root.enabled ? Theme.border-strong
+        : root.kind == ButtonKind.primary ? Theme.accent-on-solid
+        : root.kind == ButtonKind.secondary ? Theme.text-primary
+        : root.kind == ButtonKind.ghost ? Theme.text-secondary
+        : root.kind == ButtonKind.danger ? Theme.status-danger
+        : Theme.accent-text;
+    property <color> background: !root.enabled ? transparent
+        : root.kind == ButtonKind.primary ? Theme.accent-solid
+        : root.kind == ButtonKind.tinted ? Theme.accent-subtle
+        : root.bordered ? Theme.surface-raised
+        : transparent;
+
+    height: root.size == ButtonSize.small ? Theme.size-32 : root.size == ButtonSize.medium ? Theme.size-40 : Theme.size-48;
+    // A squeezed button would draw its words over its neighbour.
+    min-width: root.icon-only ? root.height : content.min-width;
+    preferred-width: root.icon-only ? root.height : content.preferred-width;
+
+    Rectangle {
+        background: root.background;
+        border-radius: Theme.radius-8;
+        // Theme has no 1px border-width token yet (the generator skips strokes drawn at the default weight), so spacing-1 stands in.
+        border-width: Theme.spacing-1;
+        border-color: root.bordered ? Theme.border-strong : transparent;
+
+        content := HorizontalLayout {
+            alignment: center;
+            spacing: Theme.spacing-8;
+            padding-left: root.icon-only ? 0px : root.has-icon ? root.icon-inset : root.side-padding;
+            padding-right: root.icon-only ? 0px : root.side-padding;
+
+            if root.has-icon: VerticalLayout {
+                alignment: center;
+                Icon {
+                    name: root.icon;
+                    size: root.icon-size;
+                    colour: root.foreground;
+                }
+            }
+            if root.has-label && !root.icon-only: Text {
+                text: root.label;
+                color: root.foreground;
+                font-size: root.label-size;
+                font-weight: Theme.font-weight-semibold;
+                vertical-alignment: center;
+            }
+            if root.has-trailing-icon: VerticalLayout {
+                alignment: center;
+                Icon {
+                    name: root.trailing-icon;
+                    size: root.trailing-icon-size;
+                    colour: root.foreground;
+                }
+            }
+        }
+    }
+
+    Pressable {
+        corner: Theme.radius-8;
+        enabled: root.enabled;
+        accessible-role: button;
+        accessible-label: root.label != "" ? root.label : root.icon;
+        accessible-enabled: root.enabled;
+        clicked => {
+            root.clicked();
+        }
+        accessible-action-default => {
+            root.clicked();
+        }
+    }
+}
+
+export enum LinkSize {
+    small,
+    regular,
+}
+
+// Atoms/Link
+export component Link {
+    in property <string> label;
+    in property <LinkSize> size: LinkSize.regular;
+    callback clicked();
+
+    preferred-width: text.preferred-width;
+    preferred-height: text.preferred-height;
+
+    text := Text {
+        text: root.label;
+        color: Theme.accent-text;
+        font-size: root.size == LinkSize.small ? Theme.font-size-14 : Theme.font-size-15;
+        font-weight: Theme.font-weight-semibold;
+    }
+
+    Pressable {
+        corner: Theme.radius-4;
+        accessible-role: button;
+        accessible-label: root.label;
+        clicked => {
+            root.clicked();
+        }
+        accessible-action-default => {
+            root.clicked();
+        }
+    }
+}
+
+// Atoms/Tab. The active tab is bold, so the label's width is reserved with an invisible bold
+// copy: switching tabs never moves its neighbours.
+export component Tab {
+    in property <string> label;
+    in property <bool> active;
+    // Shown after the label when not empty.
+    in property <string> count;
+    callback clicked();
+
+    preferred-width: row.preferred-width;
+    height: bold-label.preferred-height + Theme.spacing-12;
+
+    row := HorizontalLayout {
+        alignment: start;
+        spacing: Theme.spacing-6;
+        padding-bottom: Theme.spacing-12;
+
+        Rectangle {
+            width: bold-label.preferred-width;
+            bold-label := Text {
+                text: root.label;
+                font-size: Theme.font-size-15;
+                font-weight: Theme.font-weight-semibold;
+                opacity: 0;
+            }
+            Text {
+                text: root.label;
+                color: root.active ? Theme.text-primary : Theme.text-tertiary;
+                font-size: Theme.font-size-15;
+                font-weight: root.active ? Theme.font-weight-semibold : Theme.font-weight-regular;
+            }
+        }
+        if root.count != "": Text {
+            text: root.count;
+            color: Theme.text-tertiary;
+            font-size: Theme.font-size-14;
+            vertical-alignment: top;
+        }
+    }
+
+    Rectangle {
+        y: root.height - self.height;
+        height: Theme.border-width-2;
+        background: root.active ? Theme.text-primary : transparent;
+    }
+
+    Pressable {
+        corner: Theme.radius-4;
+        accessible-role: tab;
+        accessible-label: root.label;
+        accessible-item-selected: root.active;
+        clicked => {
+            root.clicked();
+        }
+        accessible-action-default => {
+            root.clicked();
+        }
+    }
+}
+
+// Atoms/Pill
+export component Pill {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+
+    height: Theme.size-32;
+    preferred-width: text.preferred-width + 2 * Theme.spacing-14;
+
+    Rectangle {
+        background: root.active ? Theme.accent-subtle : Theme.state-chip;
+        border-radius: Theme.radius-16;
+
+        text := Text {
+            text: root.label;
+            color: root.active ? Theme.accent-text : Theme.text-secondary;
+            font-size: Theme.font-size-14;
+            font-weight: root.active ? Theme.font-weight-semibold : Theme.font-weight-regular;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    Pressable {
+        corner: Theme.radius-16;
+        accessible-role: button;
+        accessible-label: root.label;
+        clicked => {
+            root.clicked();
+        }
+        accessible-action-default => {
+            root.clicked();
+        }
+    }
+}
+
+// Client/Phone pill: the same pill in a 48px high touch target.
+export component PhonePill {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+
+    height: Theme.size-48;
+    preferred-width: pill.preferred-width;
+
+    pill := Pill {
+        label: root.label;
+        active: root.active;
+        y: (root.height - self.height) / 2;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Client/Bottom bar item
+export component BottomBarItem {
+    in property <string> icon;
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+
+    width: Exception.size-103;
+    height: Theme.size-48;
+
+    VerticalLayout {
+        alignment: center;
+        spacing: Theme.spacing-2;
+
+        Icon {
+            name: root.icon;
+            size: Theme.size-24;
+            colour: root.active ? Theme.accent-text : Theme.text-tertiary;
+            x: (parent.width - self.width) / 2;
+        }
+        Text {
+            text: root.label;
+            color: root.active ? Theme.accent-text : Theme.text-tertiary;
+            font-size: Exception.font-size-11;
+            font-weight: 500;
+            horizontal-alignment: center;
+        }
+    }
+
+    Pressable {
+        corner: Theme.radius-8;
+        accessible-role: button;
+        accessible-label: root.label;
+        clicked => {
+            root.clicked();
+        }
+        accessible-action-default => {
+            root.clicked();
+        }
+    }
+}
+
+// Atoms/Choice: one option of a radio group. Choosing it is the group's job.
+export component Choice {
+    in property <string> label;
+    in property <bool> chosen;
+    callback clicked();
+
+    height: Theme.size-20;
+    preferred-width: row.preferred-width;
+
+    row := HorizontalLayout {
+        alignment: start;
+        spacing: Theme.spacing-10;
+
+        Rectangle {
+            width: Theme.size-20;
+            background: root.chosen ? Theme.accent-solid : transparent;
+            border-radius: Theme.radius-10;
+            border-width: root.chosen ? 0px : Exception.border-width-1-5;
+            border-color: Theme.border-strong;
+
+            if root.chosen: Icon {
+                name: "check";
+                size: Theme.size-14;
+                colour: Theme.accent-on-solid;
+            }
+        }
+        Text {
+            text: root.label;
+            color: root.chosen ? Theme.text-primary : Theme.text-secondary;
+            font-size: Theme.font-size-14;
+            font-weight: root.chosen ? Theme.font-weight-semibold : Theme.font-weight-regular;
+            vertical-alignment: center;
+        }
+    }
+
+    Pressable {
+        corner: Theme.radius-10;
+        accessible-role: radio-button;
+        accessible-label: root.label;
+        accessible-checkable: true;
+        accessible-checked: root.chosen;
+        clicked => {
+            root.clicked();
+        }
+        accessible-action-default => {
+            root.clicked();
+        }
+    }
+}
+
+// Client/Shared/Checkbox. Without a label it is the mark alone.
+export component Checkbox {
+    in property <string> label;
+    in property <bool> chosen;
+    in property <bool> phone;
+    callback toggled(bool);
+
+    property <length> mark-size: root.phone ? Theme.size-24 : Theme.size-20;
+
+    height: root.label == "" ? root.mark-size : root.phone ? Theme.size-48 : Theme.size-36;
+    preferred-width: row.preferred-width;
+
+    row := HorizontalLayout {
+        alignment: start;
+        spacing: root.phone ? Theme.spacing-12 : Theme.spacing-10;
+
+        Rectangle {
+            width: root.mark-size;
+            height: root.mark-size;
+            y: (parent.height - self.height) / 2;
+            background: root.chosen ? Theme.accent-solid : Theme.surface-field;
+            border-radius: Theme.radius-4;
+            border-width: root.chosen ? 0px : Exception.border-width-1-5;
+            border-color: Theme.border-strong;
+
+            if root.chosen: Icon {
+                name: "check";
+                size: root.phone ? Theme.size-18 : Theme.size-14;
+                colour: Theme.accent-on-solid;
+            }
+        }
+        if root.label != "": Text {
+            text: root.label;
+            color: Theme.text-primary;
+            font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
+            vertical-alignment: center;
+        }
+    }
+
+    Pressable {
+        corner: Theme.radius-4;
+        accessible-role: checkbox;
+        accessible-label: root.label;
+        accessible-checkable: true;
+        accessible-checked: root.chosen;
+        clicked => {
+            root.toggled(!root.chosen);
+        }
+        accessible-action-default => {
+            root.toggled(!root.chosen);
+        }
+    }
+}
+
+// Client/Settings/Switch
+export component Switch {
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> phone;
+    callback toggled(bool);
+
+    property <length> knob-size: root.phone ? Theme.size-24 : Theme.size-18;
+    property <length> knob-inset: (root.height - root.knob-size) / 2;
+
+    width: root.phone ? Theme.size-52 : Theme.size-40;
+    height: root.phone ? Theme.size-32 : Theme.size-24;
+
+    Rectangle {
+        background: root.on ? Theme.accent-solid : Theme.border-strong;
+        border-radius: root.height / 2;
+
+        Rectangle {
+            x: root.on ? parent.width - self.width - root.knob-inset : root.knob-inset;
+            width: root.knob-size;
+            height: root.knob-size;
+            background: root.on ? Theme.accent-on-solid : Theme.surface-raised;
+            border-radius: self.height / 2;
+        }
+    }
+
+    Pressable {
+        corner: Theme.radius-12;
+        accessible-role: switch;
+        accessible-label: root.label;
+        accessible-checkable: true;
+        accessible-checked: root.on;
+        clicked => {
+            root.toggled(!root.on);
+        }
+        accessible-action-default => {
+            root.toggled(!root.on);
+        }
+    }
+}
+
+export enum AccentColour {
+    system,
+    blue,
+    purple,
+    pink,
+    red,
+    orange,
+    green,
+    teal,
+    graphite,
+}
+
+// Client/Settings/Accent swatch
+export component AccentSwatch {
+    in property <string> label;
+    in property <AccentColour> colour: AccentColour.system;
+    in property <bool> chosen;
+    in property <bool> phone;
+    callback clicked();
+
+    width: root.phone ? Theme.size-48 : Theme.size-40;
+    height: self.width;
+
+    Rectangle {
+        border-radius: self.width / 2;
+        border-width: root.chosen ? Theme.border-width-2 : 0px;
+        border-color: Theme.text-primary;
+
+        Rectangle {
+            width: root.phone ? Exception.size-34 : Theme.size-28;
+            height: self.width;
+            background: root.colour == AccentColour.blue ? Theme.swatch-blue
+                : root.colour == AccentColour.purple ? Theme.swatch-purple
+                : root.colour == AccentColour.pink ? Theme.swatch-pink
+                : root.colour == AccentColour.red ? Theme.swatch-red
+                : root.colour == AccentColour.orange ? Theme.swatch-orange
+                : root.colour == AccentColour.green ? Theme.swatch-green
+                : root.colour == AccentColour.teal ? Theme.swatch-teal
+                : root.colour == AccentColour.graphite ? Theme.swatch-graphite
+                : Theme.accent-solid;
+            border-radius: self.width / 2;
+
+            if root.colour == AccentColour.system: Icon {
+                name: "display";
+                size: root.phone ? Theme.size-18 : Theme.size-16;
+                colour: Theme.accent-on-solid;
+            }
+        }
+    }
+
+    Pressable {
+        corner: Theme.radius-24;
+        accessible-role: radio-button;
+        accessible-label: root.label;
+        accessible-checkable: true;
+        accessible-checked: root.chosen;
+        clicked => {
+            root.clicked();
+        }
+        accessible-action-default => {
+            root.clicked();
+        }
+    }
+}
+
+// Client/Shared/Play split button: the play part and the part that opens more ways to play.
+export component PlaySplitButton {
+    in property <string> label: "Play";
+    in property <bool> phone;
+    // Draws the play part as its icon alone.
+    in property <bool> compact;
+    callback play-clicked();
+    callback more-clicked();
+
+    height: root.phone ? Theme.size-48 : Theme.size-40;
+    preferred-width: row.preferred-width;
+
+    Rectangle {
+        background: Theme.accent-solid;
+        border-radius: Theme.radius-8;
+    }
+
+    row := HorizontalLayout {
+        Rectangle {
+            preferred-width: play-content.preferred-width;
+
+            play-content := HorizontalLayout {
+                alignment: start;
+                spacing: Theme.spacing-8;
+                padding-left: Theme.spacing-14;
+                padding-right: Theme.spacing-14;
+
+                Icon {
+                    name: "play";
+                    size: root.phone ? Theme.size-24 : Theme.size-20;
+                    colour: Theme.accent-on-solid;
+                    y: (parent.height - self.height) / 2;
+                }
+                if !root.compact: Text {
+                    text: root.label;
+                    color: Theme.accent-on-solid;
+                    font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
+                    font-weight: Theme.font-weight-semibold;
+                    vertical-alignment: center;
+                }
+            }
+
+            Pressable {
+                corner: Theme.radius-8;
+                accessible-role: button;
+                accessible-label: root.label;
+                clicked => {
+                    root.play-clicked();
+                }
+                accessible-action-default => {
+                    root.play-clicked();
+                }
+            }
+        }
+
+        // The seam is a quarter transparent bar, not a full-height border, so the two parts read as one button.
+        Rectangle {
+            width: Theme.spacing-1;
+            Rectangle {
+                height: root.phone ? Theme.size-32 : Theme.size-24;
+                y: (parent.height - self.height) / 2;
+                background: Theme.accent-on-solid;
+                opacity: 0.35;
+            }
+        }
+
+        Rectangle {
+            width: root.phone ? Theme.size-48 : Theme.size-36;
+
+            Icon {
+                name: "chevron-down";
+                size: root.phone ? Theme.size-20 : Theme.size-16;
+                colour: Theme.accent-on-solid;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+
+            Pressable {
+                corner: Theme.radius-8;
+                accessible-role: button;
+                accessible-label: @tr("More ways to play");
+                clicked => {
+                    root.more-clicked();
+                }
+                accessible-action-default => {
+                    root.more-clicked();
+                }
+            }
+        }
+    }
+}
+
+export enum PlayButtonSize {
+    small,
+    medium,
+    large,
+}
+
+// Client/Play button: 40, 48 and 72 px.
+export component PlayButton {
+    in property <PlayButtonSize> size: PlayButtonSize.small;
+    in property <bool> playing;
+    callback clicked();
+
+    width: root.size == PlayButtonSize.small ? Theme.size-40 : root.size == PlayButtonSize.medium ? Theme.size-48 : Theme.size-72;
+    height: self.width;
+
+    Rectangle {
+        background: Theme.accent-solid;
+        border-radius: self.width / 2;
+
+        Icon {
+            name: root.playing ? "pause" : "play";
+            size: root.size == PlayButtonSize.small ? Theme.size-20 : root.size == PlayButtonSize.medium ? Theme.size-24 : Theme.size-40;
+            colour: Theme.accent-on-solid;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+
+    Pressable {
+        corner: Theme.radius-24;
+        accessible-role: button;
+        accessible-label: root.playing ? @tr("Pause") : @tr("Play");
+        clicked => {
+            root.clicked();
+        }
+        accessible-action-default => {
+            root.clicked();
+        }
+    }
+}
+
+// Client/Sound button: an output device as an icon above its name.
+export component SoundButton {
+    in property <string> icon;
+    in property <string> label;
+    callback clicked();
+
+    height: Theme.size-44;
+    min-width: Theme.size-72;
+    preferred-width: Theme.size-72;
+
+    Rectangle {
+        border-radius: Theme.radius-8;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: Theme.spacing-2;
+            padding-left: Theme.spacing-4;
+            padding-right: Theme.spacing-4;
+
+            HorizontalLayout {
+                alignment: center;
+                Icon {
+                    name: root.icon;
+                    size: Theme.size-20;
+                }
+            }
+            Text {
+                text: root.label;
+                color: Theme.text-secondary;
+                font-size: Exception.font-size-11;
+                horizontal-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+
+    Pressable {
+        corner: Theme.radius-8;
+        accessible-role: button;
+        accessible-label: root.label;
+        clicked => {
+            root.clicked();
+        }
+        accessible-action-default => {
+            root.clicked();
+        }
+    }
+}
+
+// Client/Library/Star rating: 0 to 5 stars, each one a touch target. Choosing the rating
+// already shown is left to the screen, which decides whether that clears it.
+export component StarRating {
+    in property <int> rating;
+    in property <bool> phone;
+    callback rated(int);
+
+    height: root.phone ? Theme.size-48 : Theme.size-32;
+    preferred-width: 5 * (root.phone ? Theme.size-48 : Theme.size-28);
+
+    HorizontalLayout {
+        alignment: start;
+
+        for star-number in [1, 2, 3, 4, 5]: Rectangle {
+            width: root.phone ? Theme.size-48 : Theme.size-28;
+
+            Icon {
+                name: star-number <= root.rating ? "star-filled" : "star";
+                size: root.phone ? Theme.size-24 : Theme.size-18;
+                colour: star-number <= root.rating ? Theme.accent-solid : Theme.text-tertiary;
+                x: root.phone ? 0px : (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+
+            Pressable {
+                corner: Theme.radius-4;
+                accessible-role: button;
+                accessible-label: @tr("Rate {} of 5", star-number);
+                clicked => {
+                    root.rated(star-number);
+                }
+                accessible-action-default => {
+                    root.rated(star-number);
+                }
+            }
+        }
+    }
+}
+
+// Client/Slide dots: one dot per slide inside a 48px touch target.
+export component SlideDots {
+    in property <int> count: 3;
+    in property <int> current;
+    callback selected(int);
+
+    height: Theme.size-48;
+    preferred-width: root.count * Theme.size-48;
+
+    HorizontalLayout {
+        alignment: center;
+
+        for index in root.count: Rectangle {
+            width: Theme.size-48;
+
+            Rectangle {
+                width: Theme.spacing-8;
+                height: self.width;
+                background: index == root.current ? Theme.accent-solid : Theme.border-strong;
+                border-radius: self.width / 2;
+            }
+
+            Pressable {
+                corner: Theme.radius-24;
+                accessible-role: button;
+                accessible-label: @tr("Slide {}", index + 1);
+                clicked => {
+                    root.selected(index);
+                }
+                accessible-action-default => {
+                    root.selected(index);
+                }
+            }
+        }
+    }
+}
+
+// Client/Listening/Paging: the Previous and Next pair under a list.
+export component Paging {
+    in property <bool> phone;
+    in property <bool> has-previous: true;
+    in property <bool> has-next: true;
+    callback previous-clicked();
+    callback next-clicked();
+
+    preferred-height: row.preferred-height;
+
+    row := HorizontalLayout {
+        alignment: center;
+        spacing: Theme.spacing-8;
+        padding-top: Theme.spacing-24;
+        padding-bottom: Theme.spacing-24;
+        padding-left: root.phone ? Theme.spacing-16 : Margins.page;
+        padding-right: root.phone ? Theme.spacing-16 : Margins.page;
+
+        Button {
+            kind: ButtonKind.secondary;
+            size: root.phone ? ButtonSize.large : ButtonSize.medium;
+            label: @tr("Previous");
+            icon: "chevron-left";
+            enabled: root.has-previous;
+            clicked => {
+                root.previous-clicked();
+            }
+        }
+        Button {
+            kind: ButtonKind.secondary;
+            size: root.phone ? ButtonSize.large : ButtonSize.medium;
+            label: @tr("Next");
+            trailing-icon: "chevron-right";
+            has-trailing-icon: true;
+            enabled: root.has-next;
+            clicked => {
+                root.next-clicked();
+            }
+        }
+    }
+}
+
+// Components/Question pager: "1 of 3" with a step back and forward.
+export component QuestionPager {
+    in property <int> position: 1;
+    in property <int> total: 1;
+    callback previous-clicked();
+    callback next-clicked();
+
+    preferred-width: row.preferred-width;
+    height: Theme.size-32;
+
+    row := HorizontalLayout {
+        alignment: start;
+        spacing: Theme.spacing-6;
+
+        Text {
+            text: @tr("{} of {}", root.position, root.total);
+            color: Theme.text-secondary;
+            font-size: Theme.font-size-14;
+            vertical-alignment: center;
+        }
+        Button {
+            kind: ButtonKind.ghost;
+            size: ButtonSize.small;
+            icon: "chevron-left";
+            enabled: root.position > 1;
+            clicked => {
+                root.previous-clicked();
+            }
+        }
+        Button {
+            kind: ButtonKind.ghost;
+            size: ButtonSize.small;
+            icon: "chevron-right";
+            enabled: root.position < root.total;
+            clicked => {
+                root.next-clicked();
+            }
+        }
+    }
+}
+
+// Atoms/Kbd: a keyboard shortcut hint.
+export component Kbd {
+    in property <string> text;
+
+    preferred-width: hint.preferred-width;
+    preferred-height: hint.preferred-height;
+
+    hint := Text {
+        text: root.text;
+        color: Theme.text-tertiary;
+        font-size: Theme.font-size-12;
+    }
+}

@@ -1,0 +1,523 @@
+// Client/Now playing and Client/Lyrics, in both forms. On a desktop the sheet over the page holds
+// the lyrics (or the word that there are none) between the close chevron and the EQ and lyrics
+// switches; on a phone now playing is a page of its own, and the lyrics are a sheet of their own.
+// Live and Work are values of the source, Looking and Not given are values of the lyrics content.
+import { Theme } from "../../theme.slint";
+import { SharedChrome } from "../../frame.slint";
+import { Exception } from "../../exceptions.slint";
+import { PageSurface, Sidebar, SidebarPage, VerticalRule } from "../../chrome.slint";
+import { Form } from "../../overlays.slint";
+import { Button, ButtonKind, ButtonSize } from "../../actions.slint";
+import { Cover } from "../../media.slint";
+import { NowPlayingHeading, NowPlayingCloseBar, PhoneSheetBar, SheetTools, PhoneNowPlayingControls, PhoneNowPlayingTools, PlayerBar, PlayerSource, RepeatMode, SeekLook } from "../../player.slint";
+import { SignalQuality } from "../../media.slint";
+import { PlayingTrack } from "../albums.slint";
+import { LyricsContent, LyricsLineText, LyricsView } from "lyrics.slint";
+
+export { LyricsContent, LyricsLineText }
+
+// What the phone's now playing page shows and does with what plays.
+export struct NowPlayingTrack {
+    source: PlayerSource,
+    cover: image,
+    title: string,
+    // The artists; the performers of a work, the station's kind of a stream.
+    names: string,
+    album: string,
+    // The movement a work is at, such as "Allegro non troppo · 1 of 3".
+    part: string,
+    favourite: bool,
+    playing: bool,
+    shuffled: bool,
+    repeat: RepeatMode,
+    elapsed: string,
+    length: string,
+    progress: float,
+    peaks: [float],
+    seek-look: SeekLook,
+    quality: SignalQuality,
+    quality-label: string,
+    output-icon: string,
+    output-label: string,
+}
+
+// A phone's now playing: the cover, what plays, its controls and the tools at the foot.
+export component NowPlayingPage inherits PageSurface {
+    in property <NowPlayingTrack> track;
+    in property <bool> lyrics-shown;
+    callback closed();
+    callback favourite-toggled();
+    callback more-clicked();
+    callback play-pause();
+    callback previous();
+    callback next();
+    callback shuffle-toggled();
+    callback repeat-cycled();
+    callback seeked(float);
+    callback lyrics-toggled();
+    callback output-clicked();
+    callback signal-path-clicked();
+    callback queue-clicked();
+
+    private property <length> cover-side: max(0px, min(root.width - 2 * Theme.spacing-16, root.height - Theme.size-48 - Theme.spacing-20 - 3 * Theme.spacing-32 - heading.preferred-height - controls.preferred-height - tools.preferred-height));
+
+    VerticalLayout {
+        padding-bottom: Theme.spacing-20;
+        NowPlayingCloseBar {
+            closed => {
+                root.closed();
+            }
+        }
+        VerticalLayout {
+            padding-left: Theme.spacing-16;
+            padding-right: Theme.spacing-16;
+            alignment: space-between;
+
+            // What the page has left once the rest is placed goes to the cover, up to the page's width.
+            HorizontalLayout {
+                alignment: center;
+                Cover {
+                    width: root.cover-side;
+                    height: root.cover-side;
+                    source: root.track.cover;
+                    corner-radius: Theme.radius-10;
+                }
+            }
+            heading := NowPlayingHeading {
+                source: root.track.source;
+                title: root.track.title;
+                names: root.track.names;
+                album: root.track.album;
+                part: root.track.part;
+                favourite: root.track.favourite;
+                favourite-toggled => {
+                    root.favourite-toggled();
+                }
+                more-clicked => {
+                    root.more-clicked();
+                }
+            }
+            controls := PhoneNowPlayingControls {
+                source: root.track.source;
+                playing: root.track.playing;
+                shuffled: root.track.shuffled;
+                repeat: root.track.repeat;
+                elapsed: root.track.elapsed;
+                length: root.track.length;
+                progress: root.track.progress;
+                peaks: root.track.peaks;
+                seek-look: root.track.seek-look;
+                quality: root.track.quality;
+                quality-label: root.track.quality-label;
+                signal-path-clicked => {
+                    root.signal-path-clicked();
+                }
+                play-pause => {
+                    root.play-pause();
+                }
+                previous => {
+                    root.previous();
+                }
+                next => {
+                    root.next();
+                }
+                shuffle-toggled => {
+                    root.shuffle-toggled();
+                }
+                repeat-cycled => {
+                    root.repeat-cycled();
+                }
+                seeked(position) => {
+                    root.seeked(position);
+                }
+            }
+            tools := PhoneNowPlayingTools {
+                source: root.track.source;
+                lyrics-shown: root.lyrics-shown;
+                output-icon: root.track.output-icon;
+                output-label: root.track.output-label;
+                lyrics-toggled => {
+                    root.lyrics-toggled();
+                }
+                output-clicked => {
+                    root.output-clicked();
+                }
+                queue-clicked => {
+                    root.queue-clicked();
+                }
+            }
+        }
+    }
+}
+
+// The lyrics of a phone, in the sheet that comes up from now playing.
+export component PhoneLyrics inherits PageSurface {
+    in property <LyricsContent> content;
+    in property <[LyricsLineText]> lines;
+    in property <string> plain-text;
+    in property <string> advice;
+    callback closed();
+    callback line-clicked(int);
+    callback retried();
+
+    VerticalLayout {
+        PhoneSheetBar {
+            title: @tr("Lyrics");
+            has-clear: false;
+            closed => {
+                root.closed();
+            }
+        }
+        LyricsView {
+            form: Form.phone;
+            content: root.content;
+            lines: root.lines;
+            plain-text: root.plain-text;
+            advice: root.advice;
+            line-clicked(index) => {
+                root.line-clicked(index);
+            }
+            retried => {
+                root.retried();
+            }
+        }
+    }
+}
+
+// The desktop's sheet over the page: the cover behind it faded into the page colour, the close
+// chevron, the tools, and the lyrics centred in a column.
+component DesktopSheet inherits PageSurface {
+    in property <image> backdrop;
+    in property <bool> lyrics-shown: true;
+    in property <LyricsContent> content;
+    in property <[LyricsLineText]> lines;
+    in property <string> plain-text;
+    in property <string> advice;
+    callback closed();
+    callback eq-clicked();
+    callback lyrics-toggled();
+    callback line-clicked(int);
+    callback retried();
+
+    Image {
+        width: root.width;
+        height: root.height;
+        source: root.backdrop;
+        image-fit: cover;
+    }
+    PageSurface {
+        opacity: 0.8;
+    }
+    Button {
+        x: Theme.spacing-12;
+        y: Theme.spacing-12;
+        kind: ButtonKind.ghost;
+        size: ButtonSize.medium;
+        icon: "chevron-down";
+        clicked => {
+            root.closed();
+        }
+    }
+    SheetTools {
+        x: 0px;
+        y: Theme.spacing-12;
+        width: root.width - Theme.spacing-12;
+        lyrics-shown: root.lyrics-shown;
+        eq-clicked => {
+            root.eq-clicked();
+        }
+        lyrics-toggled => {
+            root.lyrics-toggled();
+        }
+    }
+    if root.lyrics-shown: LyricsView {
+        x: (root.width - self.width) / 2;
+        y: Theme.spacing-64;
+        width: min(Theme.size-720, root.width - 2 * Theme.spacing-24);
+        height: root.height - Theme.spacing-64;
+        form: Form.desktop;
+        content: root.content;
+        lines: root.lines;
+        plain-text: root.plain-text;
+        advice: root.advice;
+        line-clicked(index) => {
+            root.line-clicked(index);
+        }
+        retried => {
+            root.retried();
+        }
+    }
+}
+
+// Sidebar, the sheet and the player bar, as Now playing and Lyrics draw a desktop.
+component DesktopPlayback inherits PageSurface {
+    in property <[string]> playlists;
+    in property <PlayingTrack> playing-track;
+    in property <PlayerSource> source: PlayerSource.track;
+    in property <LyricsContent> content;
+    in property <[LyricsLineText]> lines;
+    in property <string> plain-text;
+    in property <string> advice;
+    in property <bool> lyrics-shown;
+    callback closed();
+    callback eq-clicked();
+    callback lyrics-toggled();
+    callback line-clicked(int);
+    callback retried();
+
+    HorizontalLayout {
+        Sidebar {
+            horizontal-stretch: 0;
+            current-page: SidebarPage.home;
+            playlists: root.playlists;
+            page-selected(page) => {
+                SharedChrome.page-selected(page);
+            }
+            playlist-selected(index) => {
+                SharedChrome.playlist-selected(index);
+            }
+            playlists-more => {
+                SharedChrome.playlists-more();
+            }
+        }
+        VerticalRule { }
+        VerticalLayout {
+            DesktopSheet {
+                vertical-stretch: 1;
+                backdrop: root.playing-track.cover;
+                lyrics-shown: root.lyrics-shown;
+                content: root.content;
+                lines: root.lines;
+                plain-text: root.plain-text;
+                advice: root.advice;
+                closed => {
+                    root.closed();
+                }
+                eq-clicked => {
+                    root.eq-clicked();
+                }
+                lyrics-toggled => {
+                    root.lyrics-toggled();
+                }
+                line-clicked(index) => {
+                    root.line-clicked(index);
+                }
+                retried => {
+                    root.retried();
+                }
+            }
+            PlayerBar {
+                source: root.source;
+                cover: root.playing-track.cover;
+                title: root.playing-track.title;
+                subtitle: root.playing-track.artist;
+                playing: root.playing-track.is-playing;
+                quality: root.playing-track.quality;
+                elapsed: root.playing-track.elapsed;
+                length: root.playing-track.length;
+                progress: root.playing-track.progress;
+                peaks: root.playing-track.peaks;
+                output-icon: root.playing-track.output-icon;
+                output-label: root.playing-track.output-label;
+                volume-label: root.playing-track.volume-label;
+                shuffled: SharedChrome.shuffled;
+                repeat: SharedChrome.repeat;
+                seek-look: SharedChrome.seek-look;
+                play-pause => {
+                    SharedChrome.play-pause();
+                }
+                previous => {
+                    SharedChrome.previous();
+                }
+                next => {
+                    SharedChrome.next();
+                }
+                shuffle-toggled => {
+                    SharedChrome.shuffle-toggled();
+                }
+                repeat-cycled => {
+                    SharedChrome.repeat-cycled();
+                }
+                queue-clicked => {
+                    SharedChrome.queue-clicked();
+                }
+                output-clicked => {
+                    SharedChrome.output-clicked();
+                }
+                volume-clicked => {
+                    SharedChrome.volume-clicked();
+                }
+                signal-path-clicked => {
+                    SharedChrome.signal-path-clicked();
+                }
+                more-clicked => {
+                    SharedChrome.more-clicked();
+                }
+                seeked(position) => {
+                    SharedChrome.seeked(position);
+                }
+            }
+        }
+    }
+}
+
+export component NowPlayingScreen inherits PageSurface {
+    in property <Form> form: Form.desktop;
+    in property <[string]> playlists;
+    // The desktop's player bar and sheet backdrop.
+    in property <PlayingTrack> playing-track;
+    // What a phone's page shows; Live and Work are its source.
+    in property <NowPlayingTrack> track;
+    in property <bool> lyrics-shown: true;
+    in property <LyricsContent> lyrics-content: LyricsContent.none;
+    in property <[LyricsLineText]> lyrics-lines;
+    in property <string> lyrics-plain-text;
+    callback retried();
+    callback signal-path-clicked();
+    callback closed();
+    callback eq-clicked();
+    callback lyrics-toggled();
+    callback line-clicked(int);
+    callback favourite-toggled();
+    callback more-clicked();
+    callback play-pause();
+    callback previous();
+    callback next();
+    callback shuffle-toggled();
+    callback repeat-cycled();
+    callback seeked(float);
+    callback output-clicked();
+    callback queue-clicked();
+
+    if root.form == Form.desktop: DesktopPlayback {
+        width: root.width;
+        height: root.height;
+        playlists: root.playlists;
+        playing-track: root.playing-track;
+        source: root.track.source;
+        content: root.lyrics-content;
+        lines: root.lyrics-lines;
+        plain-text: root.lyrics-plain-text;
+        lyrics-shown: root.lyrics-shown;
+        retried => {
+            root.retried();
+        }
+        closed => {
+            root.closed();
+        }
+        eq-clicked => {
+            root.eq-clicked();
+        }
+        lyrics-toggled => {
+            root.lyrics-toggled();
+        }
+        line-clicked(index) => {
+            root.line-clicked(index);
+        }
+    }
+    if root.form == Form.phone: NowPlayingPage {
+        width: root.width;
+        height: root.height;
+        track: root.track;
+        lyrics-shown: root.lyrics-shown;
+        closed => {
+            root.closed();
+        }
+        favourite-toggled => {
+            root.favourite-toggled();
+        }
+        more-clicked => {
+            root.more-clicked();
+        }
+        play-pause => {
+            root.play-pause();
+        }
+        previous => {
+            root.previous();
+        }
+        next => {
+            root.next();
+        }
+        shuffle-toggled => {
+            root.shuffle-toggled();
+        }
+        repeat-cycled => {
+            root.repeat-cycled();
+        }
+        seeked(position) => {
+            root.seeked(position);
+        }
+        lyrics-toggled => {
+            root.lyrics-toggled();
+        }
+        output-clicked => {
+            root.output-clicked();
+        }
+        queue-clicked => {
+            root.queue-clicked();
+        }
+        signal-path-clicked => {
+            root.signal-path-clicked();
+        }
+    }
+}
+
+export component LyricsScreen inherits PageSurface {
+    in property <Form> form: Form.desktop;
+    in property <[string]> playlists;
+    in property <PlayingTrack> playing-track;
+    in property <LyricsContent> content: LyricsContent.synced;
+    in property <[LyricsLineText]> lines;
+    in property <string> plain-text;
+    // The way out of a failure, in the server's own words; the default says it did not send them.
+    in property <string> advice;
+    callback closed();
+    callback eq-clicked();
+    callback lyrics-toggled();
+    callback line-clicked(int);
+    callback retried();
+
+    if root.form == Form.desktop: DesktopPlayback {
+        width: root.width;
+        height: root.height;
+        playlists: root.playlists;
+        playing-track: root.playing-track;
+        content: root.content;
+        lines: root.lines;
+        plain-text: root.plain-text;
+        advice: root.advice;
+        lyrics-shown: true;
+        closed => {
+            root.closed();
+        }
+        eq-clicked => {
+            root.eq-clicked();
+        }
+        lyrics-toggled => {
+            root.lyrics-toggled();
+        }
+        line-clicked(index) => {
+            root.line-clicked(index);
+        }
+        retried => {
+            root.retried();
+        }
+    }
+    if root.form == Form.phone: PhoneLyrics {
+        width: root.width;
+        height: root.height;
+        content: root.content;
+        lines: root.lines;
+        plain-text: root.plain-text;
+        advice: root.advice;
+        closed => {
+            root.closed();
+        }
+        line-clicked(index) => {
+            root.line-clicked(index);
+        }
+        retried => {
+            root.retried();
+        }
+    }
+}

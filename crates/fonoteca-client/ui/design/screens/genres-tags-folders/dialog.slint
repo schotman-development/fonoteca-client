@@ -1,0 +1,39 @@
+// What a tag asks before it acts: a name for a new one, or a yes to delete one. It sits a third of
+// the way down the window, as drawn.
+import { DialogLayer, DialogPlace, DialogHeading, DialogButtons, DialogAction, TextField } from "../../overlays.slint";
+
+export component TagDialog inherits DialogLayer {
+    place: DialogPlace.upper-third;
+    in property <string> title;
+    in property <string> note;
+    in property <bool> has-name-field;
+    in-out property <string> name;
+    in property <DialogAction> action: DialogAction.primary;
+    in property <string> action-label;
+    callback confirmed();
+    callback cancelled();
+
+    DialogHeading {
+        form: root.form;
+        title: root.title;
+        note: root.note;
+    }
+    if root.has-name-field: TextField {
+        form: root.form;
+        label: @tr("Name");
+        text <=> root.name;
+        autofocus: true;
+    }
+    DialogButtons {
+        form: root.form;
+        action: root.action;
+        action-label: root.action-label;
+        action-enabled: !root.has-name-field || root.name != "";
+        confirmed => {
+            root.confirmed();
+        }
+        cancelled => {
+            root.cancelled();
+        }
+    }
+}

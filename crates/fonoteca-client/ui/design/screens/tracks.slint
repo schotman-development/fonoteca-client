@@ -1,0 +1,587 @@
+// Client/Tracks, in both forms: every song of the library as a table of the columns the reader
+// picked (a list on the phone), with the filter, Filters, Columns and Play above it. The page with
+// nothing to show, the filters at work, the Columns menu, the menu of one song and its details
+// are states of it. Composed from base components and Theme tokens only.
+import { Margins } from "../margins.slint";
+import { Theme } from "../theme.slint";
+import { Exception } from "../exceptions.slint";
+import { Button, ButtonKind, ButtonSize, PlaySplitButton } from "../actions.slint";
+import { PageSurface, EmptyState } from "../chrome.slint";
+import { Form, FilterField, ListControls, NarrowingLine, MenuEntry, MenuEntryKind, MenuTick, SheetHandle, SheetHeading } from "../overlays.slint";
+import { RowState, SortDirection, ColumnAlign, TableHeader, ColumnHeading, TableRow, PageTitle, PhoneListRow, PhoneLead, PhoneEnd } from "../rows.slint";
+import { PhoneFiltersLine } from "../phone-filters.slint";
+import { PlayingTrack } from "albums.slint";
+import { Panel, Sheet } from "../overlays.slint";
+import { TracksPage } from "tracks/page.slint";
+import { TrackDetails, TrackField, TrackDetailsLayer } from "tracks/details.slint";
+
+export { PlayingTrack, TrackDetails, TrackField }
+
+// A column of the table; the first is the title's, which carries the cover.
+export struct TrackColumn {
+    label: string,
+    sort: SortDirection,
+    align: ColumnAlign,
+    width: length,
+}
+
+export struct TrackEntry {
+    title: string,
+    cover: image,
+    state: RowState,
+    // A second line of the table fills every other row; the glue counts them.
+    striped: bool,
+    loved: bool,
+    // One text for each column after the title's, in the columns' order.
+    cells: [string],
+    // The phone's second line (who plays it and on what album) and its length.
+    detail: string,
+    length: string,
+}
+
+export struct ColumnChoice {
+    label: string,
+    shown: bool,
+}
+
+export enum TracksMenu { none, track, columns }
+
+export component TracksScreen inherits PageSurface {
+    in property <Form> form <=> page.form;
+    in property <[string]> playlists <=> page.playlists;
+    in property <PlayingTrack> playing-track <=> page.playing-track;
+    in property <bool> can-go-back <=> page.can-go-back;
+    in property <bool> can-go-forward <=> page.can-go-forward;
+    callback back <=> page.back;
+    callback forward <=> page.forward;
+    callback settings <=> page.settings;
+    callback account <=> page.account;
+    callback search <=> page.search;
+    callback sidebar-page-selected <=> page.sidebar-page-selected;
+    callback bottom-bar-page-selected <=> page.bottom-bar-page-selected;
+    callback playlist-selected <=> page.playlist-selected;
+
+    in property <string> track-count;
+    in property <[TrackColumn]> columns;
+    in property <[TrackEntry]> tracks;
+
+    in-out property <string> filter-text;
+    // What the filters narrow the list to, one chip each.
+    in property <[string]> filters;
+    in property <string> sort-label;
+
+    // What is open over the list, and where a desktop menu hangs from the page's corner.
+    in property <TracksMenu> menu;
+    in property <length> menu-x;
+    in property <length> menu-y;
+    in property <[ColumnChoice]> column-choices;
+    // The song whose menu is open.
+    in property <TrackEntry> menu-track;
+    in property <bool> details-open;
+    in property <TrackDetails> details;
+
+    callback sort-clicked();
+    callback column-sorted(int);
+    callback track-clicked(int);
+    callback heart-clicked(int);
+    callback menu-clicked(int);
+    callback play-clicked();
+    callback play-more-clicked();
+    callback columns-clicked();
+    callback column-toggled(int, bool);
+    callback columns-done();
+    callback filters-clicked();
+    callback filter-removed(int);
+    callback filters-cleared();
+    callback smart-playlist-offered();
+    callback menu-dismissed();
+    callback play-from-here-clicked();
+    callback play-next-clicked();
+    callback add-to-queue-clicked();
+    callback start-radio-clicked();
+    callback love-clicked();
+    callback rate-clicked();
+    callback go-to-album-clicked();
+    callback go-to-artist-clicked();
+    callback details-clicked();
+    callback add-to-playlist-clicked();
+    callback tags-clicked();
+    callback download-clicked();
+    callback select-clicked();
+    callback detail-field-clicked(int);
+    callback details-closed();
+
+    private property <bool> phone: root.form == Form.phone;
+    private property <bool> compact-actions: root.width < Theme.compact-actions-breakpoint;
+    private property <bool> nothing-to-show: root.tracks.length == 0;
+    private property <bool> narrowed: root.filters.length > 0;
+    private property <Form> row-form: root.phone ? Form.phone : Form.desktop;
+
+    page := TracksPage {
+        width: root.width;
+        height: root.height;
+        if !root.phone: VerticalLayout {
+            padding-top: Theme.spacing-8;
+            padding-bottom: Theme.spacing-24;
+            spacing: 0;
+            alignment: start;
+
+            VerticalLayout {
+                padding-left: Margins.page;
+                padding-right: Margins.page;
+                padding-bottom: root.nothing-to-show ? Theme.spacing-24 : Theme.spacing-8;
+                spacing: Theme.spacing-12;
+                PageTitle {
+                    title: "Tracks";
+                    count: root.track-count;
+                    VerticalLayout {
+                        alignment: center;
+                        ListControls {
+                            filter-text <=> root.filter-text;
+                            filters-active: root.narrowed;
+                            has-sort: false;
+                            has-columns: true;
+                            compact: root.compact-actions;
+                            filters-clicked => {
+                                root.filters-clicked();
+                            }
+                            columns-clicked => {
+                                root.columns-clicked();
+                            }
+                            PlaySplitButton {
+                                compact: root.compact-actions;
+                                min-width: self.preferred-width;
+                                play-clicked => {
+                                    root.play-clicked();
+                                }
+                                more-clicked => {
+                                    root.play-more-clicked();
+                                }
+                            }
+                        }
+                    }
+                }
+                if root.narrowed: NarrowingLine {
+                    filters: root.filters;
+                    offer: @tr("Save as smart playlist");
+                    filter-removed(index) => {
+                        root.filter-removed(index);
+                    }
+                    cleared => {
+                        root.filters-cleared();
+                    }
+                    offered => {
+                        root.smart-playlist-offered();
+                    }
+                }
+                if root.nothing-to-show: EmptyState {
+                    form: Form.desktop;
+                    icon: "track";
+                    message: @tr("No tracks yet.");
+                }
+            }
+            if !root.nothing-to-show: VerticalLayout {
+                padding-left: Margins.table;
+                padding-right: Margins.table;
+                TableHeader {
+                    for column[index] in root.columns: ColumnHeading {
+                        width: column.width;
+                        label: column.label;
+                        sort: column.sort;
+                        align: column.align;
+                        clicked => {
+                            root.column-sorted(index);
+                        }
+                    }
+                }
+                for entry[index] in root.tracks: TableRow {
+                    state: entry.state;
+                    title: entry.title;
+                    cover: entry.cover;
+                    loved: entry.loved;
+                    title-column-width: root.columns[0].width;
+                    striped: entry.striped;
+                    clicked => {
+                        root.track-clicked(index);
+                    }
+                    heart-clicked => {
+                        root.heart-clicked(index);
+                    }
+                    menu-clicked => {
+                        root.menu-clicked(index);
+                    }
+                    for cell[cell-index] in entry.cells: Text {
+                        width: root.columns[cell-index + 1].width;
+                        max-height: Theme.size-40;
+                        text: cell;
+                        color: Theme.text-secondary;
+                        font-size: Theme.font-size-14;
+                        horizontal-alignment: root.columns[cell-index + 1].align == ColumnAlign.right ? right : left;
+                        vertical-alignment: center;
+                        wrap: word-wrap;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        if root.phone: VerticalLayout {
+            padding-top: Theme.spacing-4;
+            padding-bottom: Theme.spacing-16;
+            spacing: 0;
+            alignment: start;
+
+            VerticalLayout {
+                padding-left: Theme.spacing-16;
+                padding-right: Theme.spacing-16;
+                padding-bottom: root.nothing-to-show ? Theme.spacing-24 : Theme.spacing-8;
+                spacing: Theme.spacing-4;
+                PageTitle {
+                    form: Form.phone;
+                    title: "Tracks";
+                    count: root.track-count;
+                }
+                HorizontalLayout {
+                    spacing: Theme.spacing-8;
+                    alignment: start;
+                    PlaySplitButton {
+                        phone: true;
+                        play-clicked => {
+                            root.play-clicked();
+                        }
+                        more-clicked => {
+                            root.play-more-clicked();
+                        }
+                    }
+                    Button {
+                        kind: ButtonKind.ghost;
+                        size: ButtonSize.large;
+                        icon: "columns";
+                        label: @tr("Columns");
+                        clicked => {
+                            root.columns-clicked();
+                        }
+                    }
+                }
+                VerticalLayout {
+                    padding-top: Theme.spacing-8;
+                    FilterField {
+                        form: Form.phone;
+                        text <=> root.filter-text;
+                    }
+                }
+                PhoneFiltersLine {
+                    filters-active: root.narrowed;
+                    sort-label: root.sort-label;
+                    filters-clicked => {
+                        root.filters-clicked();
+                    }
+                    sort-clicked => {
+                        root.sort-clicked();
+                    }
+                }
+                if root.narrowed: NarrowingLine {
+                    form: Form.phone;
+                    filters: root.filters;
+                    offer: @tr("Save as smart playlist");
+                    filter-removed(index) => {
+                        root.filter-removed(index);
+                    }
+                    cleared => {
+                        root.filters-cleared();
+                    }
+                    offered => {
+                        root.smart-playlist-offered();
+                    }
+                }
+                if root.nothing-to-show: EmptyState {
+                    form: Form.phone;
+                    icon: "track";
+                    message: @tr("No tracks yet.");
+                }
+            }
+            for entry[index] in root.tracks: PhoneListRow {
+                lead: PhoneLead.square-cover;
+                two-lines: true;
+                wraps: true;
+                playing: entry.state == RowState.playing;
+                title: entry.title;
+                detail: entry.detail;
+                note: entry.length;
+                note-width: Theme.size-40;
+                loved: entry.loved;
+                cover: entry.cover;
+                striped: entry.striped;
+                clicked => {
+                    root.track-clicked(index);
+                }
+                menu-clicked => {
+                    root.menu-clicked(index);
+                }
+            }
+        }
+    }
+
+    if !root.phone && root.menu == TracksMenu.track: Panel {
+        floating: true;
+        x: root.menu-x;
+        y: root.menu-y;
+        width: Exception.size-240;
+        height: self.preferred-height;
+        VerticalLayout {
+            MenuEntry {
+                label: @tr("Play from here");
+                triggered => {
+                    root.play-from-here-clicked();
+                }
+            }
+            MenuEntry {
+                label: @tr("Play next");
+                triggered => {
+                    root.play-next-clicked();
+                }
+            }
+            MenuEntry {
+                label: @tr("Add to queue");
+                triggered => {
+                    root.add-to-queue-clicked();
+                }
+            }
+            MenuEntry {
+                label: @tr("Start radio");
+                triggered => {
+                    root.start-radio-clicked();
+                }
+            }
+            MenuEntry {
+                label: root.menu-track.loved ? @tr("Unlove") : @tr("Love");
+                triggered => {
+                    root.love-clicked();
+                }
+            }
+            MenuEntry {
+                kind: MenuEntryKind.submenu;
+                label: @tr("Rate");
+                triggered => {
+                    root.rate-clicked();
+                }
+            }
+            MenuEntry {
+                label: @tr("Go to album");
+                triggered => {
+                    root.go-to-album-clicked();
+                }
+            }
+            MenuEntry {
+                label: @tr("Go to artist");
+                triggered => {
+                    root.go-to-artist-clicked();
+                }
+            }
+            MenuEntry {
+                label: @tr("Details");
+                triggered => {
+                    root.details-clicked();
+                }
+            }
+            MenuEntry {
+                kind: MenuEntryKind.submenu;
+                label: @tr("Add to playlist");
+                triggered => {
+                    root.add-to-playlist-clicked();
+                }
+            }
+            MenuEntry {
+                label: @tr("Tags");
+                triggered => {
+                    root.tags-clicked();
+                }
+            }
+            MenuEntry {
+                label: @tr("Download");
+                triggered => {
+                    root.download-clicked();
+                }
+            }
+            MenuEntry {
+                label: @tr("Select");
+                triggered => {
+                    root.select-clicked();
+                }
+            }
+        }
+    }
+
+    if !root.phone && root.menu == TracksMenu.columns: Panel {
+        floating: true;
+        x: root.menu-x;
+        y: root.menu-y;
+        width: Exception.size-260;
+        height: Exception.size-420;
+        Flickable {
+            VerticalLayout {
+                for choice[index] in root.column-choices: MenuTick {
+                    label: choice.label;
+                    checked: choice.shown;
+                    toggled(shown) => {
+                        root.column-toggled(index, shown);
+                    }
+                }
+            }
+        }
+    }
+
+    if root.phone && root.menu == TracksMenu.track: Sheet {
+        width: root.width;
+        height: root.height;
+        dismissed => {
+            root.menu-dismissed();
+        }
+        PhoneListRow {
+            lead: PhoneLead.square-cover;
+            end: PhoneEnd.none;
+            two-lines: true;
+            title: root.menu-track.title;
+            detail: root.menu-track.detail;
+            cover: root.menu-track.cover;
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: @tr("Play from here");
+            triggered => {
+                root.play-from-here-clicked();
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: @tr("Play next");
+            triggered => {
+                root.play-next-clicked();
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: @tr("Add to queue");
+            triggered => {
+                root.add-to-queue-clicked();
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: @tr("Start radio");
+            triggered => {
+                root.start-radio-clicked();
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: root.menu-track.loved ? @tr("Unlove") : @tr("Love");
+            triggered => {
+                root.love-clicked();
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            kind: MenuEntryKind.submenu;
+            label: @tr("Rate");
+            triggered => {
+                root.rate-clicked();
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: @tr("Go to album");
+            triggered => {
+                root.go-to-album-clicked();
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: @tr("Go to artist");
+            triggered => {
+                root.go-to-artist-clicked();
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: @tr("Details");
+            triggered => {
+                root.details-clicked();
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            kind: MenuEntryKind.submenu;
+            label: @tr("Add to playlist");
+            triggered => {
+                root.add-to-playlist-clicked();
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: @tr("Tags");
+            triggered => {
+                root.tags-clicked();
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: @tr("Download");
+            triggered => {
+                root.download-clicked();
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: @tr("Select");
+            triggered => {
+                root.select-clicked();
+            }
+        }
+    }
+
+    if root.phone && root.menu == TracksMenu.columns: Sheet {
+        width: root.width;
+        height: root.height;
+        dismissed => {
+            root.columns-done();
+        }
+        SheetHeading {
+            title: @tr("Columns");
+            Button {
+                kind: ButtonKind.primary;
+                size: ButtonSize.large;
+                label: @tr("Done");
+                clicked => {
+                    root.columns-done();
+                }
+            }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            VerticalLayout {
+                for choice[index] in root.column-choices: MenuTick {
+                    form: Form.phone;
+                    label: choice.label;
+                    checked: choice.shown;
+                    toggled(shown) => {
+                        root.column-toggled(index, shown);
+                    }
+                }
+            }
+        }
+    }
+
+    if root.details-open: TrackDetailsLayer {
+        width: root.width;
+        height: root.height;
+        form: root.form;
+        details: root.details;
+        field-clicked(index) => {
+            root.detail-field-clicked(index);
+        }
+        closed => {
+            root.details-closed();
+        }
+    }
+}

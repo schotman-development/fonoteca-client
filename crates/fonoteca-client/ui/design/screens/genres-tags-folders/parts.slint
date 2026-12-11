@@ -1,0 +1,158 @@
+// The lists a tag and a folder open onto: songs as a column table (a list on the phone), and
+// folders as a one-column table (a list on the phone).
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { RowState, SortDirection, ColumnAlign, TableHeader, ColumnHeading, TableRow, FolderRow, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
+
+// A column of the table; the first is the title's, which carries the cover.
+export struct TableColumn {
+    label: string,
+    sort: SortDirection,
+    align: ColumnAlign,
+    width: length,
+}
+
+export struct TrackLine {
+    title: string,
+    cover: image,
+    state: RowState,
+    // Every second line is tinted; the glue counts them.
+    striped: bool,
+    loved: bool,
+    // One text for each column after the title's, in the columns' order.
+    cells: [string],
+    // The phone's second line (who plays it, on what album) and its length.
+    detail: string,
+    length: string,
+}
+
+export struct FolderLine {
+    name: string,
+    state: RowState,
+    striped: bool,
+}
+
+export component TrackTable inherits VerticalLayout {
+    in property <[TableColumn]> columns;
+    in property <[TrackLine]> tracks;
+    callback column-sorted(int);
+    callback track-clicked(int);
+    callback heart-clicked(int);
+    callback menu-clicked(int);
+
+    padding-left: Margins.table;
+    padding-right: Margins.table;
+
+    TableHeader {
+        for column[index] in root.columns: ColumnHeading {
+            width: column.width;
+            label: column.label;
+            sort: column.sort;
+            align: column.align;
+            clicked => {
+                root.column-sorted(index);
+            }
+        }
+    }
+    for entry[index] in root.tracks: TableRow {
+        state: entry.state;
+        title: entry.title;
+        cover: entry.cover;
+        loved: entry.loved;
+        title-column-width: root.columns[0].width;
+        striped: entry.striped;
+        clicked => {
+            root.track-clicked(index);
+        }
+        heart-clicked => {
+            root.heart-clicked(index);
+        }
+        menu-clicked => {
+            root.menu-clicked(index);
+        }
+        for cell[cell-index] in entry.cells: Text {
+            width: root.columns[cell-index + 1].width;
+            max-height: Theme.size-40;
+            text: cell;
+            color: Theme.text-secondary;
+            font-size: Theme.font-size-14;
+            horizontal-alignment: root.columns[cell-index + 1].align == ColumnAlign.right ? right : left;
+            vertical-alignment: center;
+            wrap: word-wrap;
+            overflow: elide;
+        }
+    }
+}
+
+export component TrackList inherits VerticalLayout {
+    in property <[TrackLine]> tracks;
+    callback track-clicked(int);
+    callback menu-clicked(int);
+
+    for entry[index] in root.tracks: PhoneListRow {
+        lead: PhoneLead.square-cover;
+        two-lines: true;
+        playing: entry.state == RowState.playing;
+        title: entry.title;
+        detail: entry.detail;
+        note: entry.length;
+        loved: entry.loved;
+        cover: entry.cover;
+        striped: entry.striped;
+        clicked => {
+            root.track-clicked(index);
+        }
+        menu-clicked => {
+            root.menu-clicked(index);
+        }
+    }
+}
+
+export component FolderTable inherits VerticalLayout {
+    in property <[FolderLine]> folders;
+    callback folder-clicked(int);
+    callback menu-clicked(int);
+
+    padding-left: Margins.table;
+    padding-right: Margins.table;
+
+    TableHeader {
+        ColumnHeading {
+            width: Exception.size-280;
+            label: @tr("Title");
+        }
+    }
+    for folder[index] in root.folders: FolderRow {
+        state: folder.state;
+        label-text: folder.name;
+        icon: "folder";
+        striped: folder.striped;
+        clicked => {
+            root.folder-clicked(index);
+        }
+        menu-clicked => {
+            root.menu-clicked(index);
+        }
+    }
+}
+
+export component FolderList inherits VerticalLayout {
+    in property <[FolderLine]> folders;
+    callback folder-clicked(int);
+    callback menu-clicked(int);
+
+    for folder[index] in root.folders: PhoneListRow {
+        lead: PhoneLead.icon;
+        icon: "folder";
+        end: PhoneEnd.menu;
+        title: folder.name;
+        striped: folder.striped;
+        clicked => {
+            root.folder-clicked(index);
+        }
+        menu-clicked => {
+            root.menu-clicked(index);
+        }
+    }
+}

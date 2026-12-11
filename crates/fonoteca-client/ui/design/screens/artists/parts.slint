@@ -1,0 +1,98 @@
+// Pieces the Artists list and the Artist page share: a grid of person or album tiles, a section of
+// tiles under its heading, and the actions under an artist's name.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { Button, ButtonKind, ButtonSize, PlaySplitButton } from "../../actions.slint";
+import { Form } from "../../overlays.slint";
+import { ShelfHeading } from "../../rows.slint";
+import { TileGrid, TileArtwork, TileForm } from "../../media.slint";
+import { TileSummary } from "../../media.slint";
+
+// A titled group of tiles: a shelf of an Overview or a block of the Releases.
+export struct TileSection {
+    title: string,
+    artwork: TileArtwork,
+    has-see-all: bool,
+    // More tiles than fit one row, so the shelf slides.
+    has-arrows: bool,
+    tiles: [TileSummary],
+}
+
+// A section of the Releases: its heading over a grid of its tiles.
+export component ReleaseSection inherits VerticalLayout {
+    in property <Form> form;
+    in property <TileSection> section;
+    callback tile-clicked(int);
+    callback see-all-clicked();
+
+    ShelfHeading {
+        form: root.form;
+        title: root.section.title;
+        has-see-all: root.section.has-see-all;
+        has-refresh: false;
+        has-arrows: false;
+        see-all-clicked => {
+            root.see-all-clicked();
+        }
+    }
+    TileGrid {
+        form: root.form == Form.phone ? TileForm.phone-grid : TileForm.desktop;
+        artwork: root.section.artwork;
+        tiles: root.section.tiles;
+        tile-clicked(index) => {
+            root.tile-clicked(index);
+        }
+    }
+}
+
+// Play, start radio and more, under an artist's name. A phone shows radio as its icon alone. The
+// positions say where the menu of More hangs from.
+export component ArtistActions inherits HorizontalLayout {
+    in property <Form> form;
+    out property <length> more-x: more.absolute-position.x;
+    out property <length> more-bottom: more.absolute-position.y + more.height;
+    callback play-clicked();
+    callback play-options-clicked();
+    callback radio-clicked();
+    callback more-clicked();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <ButtonSize> button-size: root.is-phone ? ButtonSize.large : ButtonSize.medium;
+
+    spacing: Theme.spacing-4;
+    alignment: start;
+
+    PlaySplitButton {
+        phone: root.is-phone;
+        play-clicked => {
+            root.play-clicked();
+        }
+        more-clicked => {
+            root.play-options-clicked();
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Button {
+            kind: ButtonKind.ghost;
+            size: root.button-size;
+            icon: "radio";
+            label: @tr("Start radio");
+            compact: root.is-phone || Margins.narrow;
+            clicked => {
+                root.radio-clicked();
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        more := Button {
+            kind: ButtonKind.ghost;
+            size: root.button-size;
+            icon: "more";
+            clicked => {
+                root.more-clicked();
+            }
+        }
+    }
+}

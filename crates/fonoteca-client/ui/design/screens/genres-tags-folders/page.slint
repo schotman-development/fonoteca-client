@@ -1,0 +1,52 @@
+// The frame the Genres, Tags and Folders pages sit in: sidebar, top bar, trail and player bar on a
+// desktop; top bar, mini player and bottom bar on a phone. The children are what scrolls.
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { PageSurface, Sidebar, SidebarPage, TopBar, PhoneTopBar, BottomBar, BottomBarPage, Trail, Breadcrumb, VerticalRule } from "../../chrome.slint";
+import { PageFrame } from "../../frame.slint";
+import { Form } from "../../overlays.slint";
+import { PlayerBar, MiniPlayer } from "../../player.slint";
+import { PlayingTrack } from "../albums.slint";
+
+// The page frame with the page's own place in the sidebar and a trail of `crumbs`; the children are
+// what scrolls.
+export component CrumbPage inherits PageSurface {
+    in property <Form> form <=> frame.form;
+    in property <SidebarPage> sidebar-page <=> frame.sidebar-page;
+    in property <BottomBarPage> bottom-bar-page <=> frame.bottom-bar-page;
+    in property <[string]> playlists <=> frame.playlists;
+    // The steps after the app's name; the last is where the page is.
+    in property <[string]> crumbs <=> frame.crumbs;
+    // Genre pages mark where they are in the trail; Tag and Folders pages put that in the title and keep every step a link.
+    in property <bool> has-current-crumb <=> frame.has-current-crumb;
+    in property <PlayingTrack> playing-track <=> frame.playing-track;
+    in property <bool> can-go-back <=> frame.can-go-back;
+    in property <bool> can-go-forward <=> frame.can-go-forward;
+    callback back <=> frame.back;
+    callback forward <=> frame.forward;
+    callback settings <=> frame.settings;
+    callback account <=> frame.account;
+    callback search <=> frame.search;
+    callback sidebar-page-selected <=> frame.page-selected;
+    callback bottom-bar-page-selected <=> frame.tab-selected;
+    callback playlist-selected <=> frame.playlist-selected;
+
+    frame := PageFrame {
+        width: root.width;
+        height: root.height;
+        can-go-back: true;
+        scroller := Flickable {
+            vertical-stretch: 1;
+            // Left to itself the height that scrolls lags behind children that arrive later, and the
+            // page is then centred on it with its top out of reach.
+            content-height: column.height;
+            // Without its own height the layout is squeezed to the window's, and the page overlaps itself.
+            column := VerticalLayout {
+                y: 0;
+                alignment: start;
+                height: max(self.preferred-height, scroller.height);
+                @children
+            }
+        }
+    }
+}

@@ -1,0 +1,84 @@
+// Client/Radio · Genre, in both forms: the stations of one genre, wrapped into rows under the
+// genre's name. A station's menu offers to keep it among the listener's own.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { SidebarPage, BottomBarPage, PageSurface } from "../../chrome.slint";
+import { Form } from "../../overlays.slint";
+import { PageTitle } from "../../rows.slint";
+import { PlayingTrack } from "../albums.slint";
+import { CrumbPage } from "../genres-tags-folders/page.slint";
+import { Station, StationGrid, SaveStationActions } from "parts.slint";
+
+export component RadioGenreScreen inherits PageSurface {
+    in property <Form> form <=> page.form;
+    in property <[string]> playlists <=> page.playlists;
+    in property <PlayingTrack> playing-track <=> page.playing-track;
+    in property <bool> can-go-back <=> page.can-go-back;
+    in property <bool> can-go-forward <=> page.can-go-forward;
+    callback back <=> page.back;
+    callback forward <=> page.forward;
+    callback search <=> page.search;
+    callback settings <=> page.settings;
+    callback account <=> page.account;
+    callback sidebar-page-selected <=> page.sidebar-page-selected;
+    callback bottom-bar-page-selected <=> page.bottom-bar-page-selected;
+    callback playlist-selected <=> page.playlist-selected;
+
+    in property <string> genre-name;
+    in property <[Station]> stations;
+
+    // The menu of the station whose tile asked for one, where the glue puts it.
+    in property <bool> station-menu-open;
+    in property <length> station-menu-x;
+    in property <length> station-menu-y;
+
+    callback station-clicked(int);
+    callback station-menu-clicked(int, length, length);
+    callback station-saved();
+
+    private property <bool> phone: root.form == Form.phone;
+    // As many tiles as fit between the page's margins, two on a phone.
+    private property <length> tile-column: Theme.size-154 + Theme.spacing-23;
+    private property <int> columns: root.phone ? 2 : max(1, floor((root.width - Exception.size-240 - Theme.spacing-1 - Margins.page - Margins.page + Theme.spacing-23) / root.tile-column));
+
+    page := CrumbPage {
+        width: root.width;
+        height: root.height;
+        sidebar-page: SidebarPage.radio;
+        bottom-bar-page: BottomBarPage.browse;
+        crumbs: ["Radio"];
+        VerticalLayout {
+            padding-top: root.phone ? Theme.spacing-4 : Theme.spacing-8;
+            padding-bottom: Theme.spacing-24;
+            padding-left: root.phone ? Theme.spacing-16 : Margins.page;
+            padding-right: root.phone ? Theme.spacing-16 : Margins.page;
+            spacing: Theme.spacing-24;
+            alignment: start;
+
+            PageTitle {
+                form: root.phone ? Form.phone : Form.desktop;
+                title: root.genre-name;
+            }
+            StationGrid {
+                form: root.form;
+                stations: root.stations;
+                columns: root.columns;
+                station-clicked(index) => {
+                    root.station-clicked(index);
+                }
+                station-menu-clicked(index, x, y) => {
+                    root.station-menu-clicked(index, x, y);
+                }
+            }
+        }
+    }
+
+    if !root.phone && root.station-menu-open: SaveStationActions {
+        x: root.station-menu-x;
+        y: root.station-menu-y;
+        saved => {
+            root.station-saved();
+        }
+    }
+}

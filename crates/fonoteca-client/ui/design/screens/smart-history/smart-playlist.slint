@@ -1,0 +1,271 @@
+// Client/Playlists/Smart playlist, in both forms: the editor of a playlist kept by rules (its
+// name, the rules it follows, the order and limit of its songs, a preview of them and the way to
+// save it). New (nothing chosen yet, Save waiting) and a playlist with a group of rules the editor
+// cannot show (kept as they are) are states of it. Composed from base components and Theme tokens.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { Form, TextField, MatchLine, FieldSelect, OperatorSelect, ValueInput, ValueChip, AddRule, PhoneRule } from "../../overlays.slint";
+import { Button, ButtonKind, ButtonSize } from "../../actions.slint";
+import { SmartPlaylistSaveLine, SmartPlaylistOrderAndLimit } from "../../chrome.slint";
+import { Panel, RuleRow } from "../../overlays.slint";
+import { SmartHistoryFrame } from "frame.slint";
+
+// One rule of the playlist. A rule that holds several values (the artists to pick from) gives
+// them in `values`, one chip each on a desktop, with `add-label` as the hint to add another; the
+// phone shows them as the `value` text. `placeholder` shows while `value` is empty.
+export struct SmartRule {
+    field: string,
+    operator: string,
+    value: string,
+    placeholder: string,
+    values: [string],
+    add-label: string,
+}
+
+// The base fields write what is typed into their own text, which cuts the link to the model; the
+// host's later changes are copied in again here.
+component RuleValueField inherits ValueInput {
+    in property <string> value;
+
+    text: root.value;
+    changed value => {
+        root.text = root.value;
+    }
+}
+
+component PhoneRuleEditor inherits PhoneRule {
+    in property <string> shown-value;
+    callback edited(string);
+
+    // The base value field is one line that asks for the whole text's width, which would widen the
+    // page past the phone for a rule with several values.
+    min-width: 0px;
+    value: root.shown-value;
+    changed shown-value => {
+        root.value = root.shown-value;
+    }
+    changed value => {
+        root.edited(root.value);
+    }
+}
+
+// What the rules find: how many songs and how long they play, then the first of them.
+component SongPreview inherits VerticalLayout {
+    in property <Form> form;
+    in property <string> summary;
+    in property <[string]> songs;
+    private property <bool> is-phone: root.form == Form.phone;
+
+    spacing: Theme.spacing-6;
+
+    Text {
+        text: root.summary;
+        color: Theme.text-primary;
+        font-size: root.is-phone ? Theme.font-size-22 : Theme.font-size-18;
+        font-weight: Theme.font-weight-semibold;
+        wrap: word-wrap;
+    }
+    for song in root.songs: Text {
+        text: song;
+        color: Theme.text-secondary;
+        font-size: root.is-phone ? Theme.font-size-16 : Theme.font-size-15;
+        wrap: word-wrap;
+    }
+}
+
+export component SmartPlaylistScreen inherits SmartHistoryFrame {
+    in property <bool> is-new;
+    in-out property <string> name;
+    // Draws the name box as focused without taking focus, for the New state's first look.
+    in property <bool> name-focused;
+    in property <string> match-label: "all";
+    in property <[SmartRule]> rules;
+    in property <string> order-label;
+    in-out property <string> limit;
+    in property <string> preview-summary;
+    in property <[string]> preview-songs;
+    // What the editor leaves alone, such as "1 group of rules kept as they are."; empty says nothing.
+    in property <string> kept-note;
+    in property <bool> can-save;
+
+    callback match-clicked();
+    callback rule-field-clicked(int);
+    callback rule-operator-clicked(int);
+    callback rule-value-edited(int, string);
+    callback rule-value-removed(int, int);
+    callback rule-removed(int);
+    callback rule-added();
+    callback order-clicked();
+    callback save();
+    callback save-as-normal-playlist();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <length> page-side: root.is-phone ? Theme.spacing-16 : Margins.page;
+    // A rule's field, comparison and value need more than a narrow desktop has beside the sidebar,
+    // so there they stand as on a phone.
+    private property <bool> stacks: root.is-phone || root.width < Theme.phone-breakpoint + Theme.size-120;
+
+    VerticalLayout {
+        padding-top: root.is-phone ? Theme.spacing-4 : Theme.spacing-8;
+        padding-bottom: Theme.spacing-24;
+        padding-left: root.page-side;
+        padding-right: root.page-side;
+        spacing: Theme.spacing-16;
+        alignment: start;
+
+        Text {
+            text: root.is-new ? "New smart playlist" : "Edit rules";
+            color: Theme.text-primary;
+            font-size: Theme.font-size-24;
+            font-weight: Theme.font-weight-bold;
+        }
+        if root.is-phone: TextField {
+            form: root.form;
+            label: "Name";
+            text <=> root.name;
+            look-focused: root.name-focused;
+        }
+        if !root.is-phone: HorizontalLayout {
+            TextField {
+                form: root.form;
+                label: "Name";
+                text <=> root.name;
+                look-focused: root.name-focused;
+                max-width: Exception.size-440;
+            }
+        }
+        VerticalLayout {
+            spacing: Theme.spacing-8;
+            MatchLine {
+                form: root.form;
+                sentence: "Songs that match";
+                match: root.match-label;
+                alignment: start;
+                match-clicked => {
+                    root.match-clicked();
+                }
+            }
+            if !root.stacks: HorizontalLayout {
+                Panel {
+                    max-width: Exception.size-880;
+                    inset: Theme.spacing-8;
+                    VerticalLayout {
+                        for rule[index] in root.rules: RuleRow {
+                            field: rule.field;
+                            operator: rule.operator;
+                            padding-right: Theme.spacing-8;
+                            field-clicked => {
+                                root.rule-field-clicked(index);
+                            }
+                            operator-clicked => {
+                                root.rule-operator-clicked(index);
+                            }
+                            removed => {
+                                root.rule-removed(index);
+                            }
+                            if rule.values.length == 0: RuleValueField {
+                                horizontal-stretch: 1;
+                                placeholder: rule.placeholder;
+                                value: rule.value;
+                                edited(text) => {
+                                    root.rule-value-edited(index, text);
+                                }
+                            }
+                            if rule.values.length > 0: ValueInput {
+                                horizontal-stretch: 1;
+                                several: true;
+                                for value[value-index] in rule.values: ValueChip {
+                                    label: value;
+                                    removed => {
+                                        root.rule-value-removed(index, value-index);
+                                    }
+                                }
+                                Text {
+                                    text: rule.add-label;
+                                    color: Theme.text-tertiary;
+                                    font-size: Theme.font-size-15;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                        HorizontalLayout {
+                            height: Theme.size-48;
+                            padding-top: Theme.spacing-8;
+                            padding-bottom: Theme.spacing-8;
+                            alignment: start;
+                            VerticalLayout {
+                                alignment: center;
+                                AddRule {
+                                    clicked => {
+                                        root.rule-added();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.stacks: VerticalLayout {
+                spacing: Theme.spacing-16;
+                for rule[index] in root.rules: PhoneRuleEditor {
+                    field: rule.field;
+                    operator: rule.operator;
+                    shown-value: rule.value;
+                    edited(text) => {
+                        root.rule-value-edited(index, text);
+                    }
+                    field-clicked => {
+                        root.rule-field-clicked(index);
+                    }
+                    operator-clicked => {
+                        root.rule-operator-clicked(index);
+                    }
+                    removed => {
+                        root.rule-removed(index);
+                    }
+                }
+                HorizontalLayout {
+                    height: Theme.size-48;
+                    alignment: start;
+                    VerticalLayout {
+                        alignment: center;
+                        AddRule {
+                            clicked => {
+                                root.rule-added();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        SmartPlaylistOrderAndLimit {
+            form: root.stacks ? Form.phone : root.form;
+            order: root.order-label;
+            limit <=> root.limit;
+            order-clicked => {
+                root.order-clicked();
+            }
+        }
+        SongPreview {
+            form: root.form;
+            summary: root.preview-summary;
+            songs: root.preview-songs;
+        }
+        if root.kept-note != "": Text {
+            text: root.kept-note;
+            color: Theme.text-secondary;
+            font-size: Theme.font-size-15;
+        }
+        SmartPlaylistSaveLine {
+            form: root.form;
+            ready: root.can-save;
+            save => {
+                root.save();
+            }
+            save-as-normal-playlist => {
+                root.save-as-normal-playlist();
+            }
+        }
+    }
+}

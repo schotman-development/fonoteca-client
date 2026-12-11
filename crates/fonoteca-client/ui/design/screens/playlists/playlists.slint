@@ -1,0 +1,266 @@
+// Client/Playlists, in both forms: the playlists and folders of the library as tiles under the page
+// title, or one folder's. The page with nothing in it, the menu of New playlist, New smart
+// playlist and New folder (with what a folder adds), the menu of one tile, the selection with its
+// menu and the New playlist dialog are states of it. Composed from base components and Theme tokens only.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { PageSurface, EmptyState, PlaylistTitleControls } from "../../chrome.slint";
+import { Form, MenuEntry, MenuEntryKind, SelectionBar, SelectionOffer } from "../../overlays.slint";
+import { PageTitle, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
+import { TileGrid, TileSummary, TileForm } from "../../media.slint";
+import { PlaylistsPage, PlayingTrack, MenuItem, ActionLines, ChoiceLines, HangingActions, PlaylistDialog, PlaylistDialogLayer } from "parts.slint";
+import { Sheet } from "../../overlays.slint";
+
+export { TileSummary, PlaylistDialog, PlayingTrack }
+
+// Which menu is open. `new` is the one of the title's more button; inside a folder the same
+// button also offers what can be done to the folder.
+export enum PlaylistsMenu { none, new, folder, tile, selection }
+
+export component PlaylistsScreen inherits PageSurface {
+    in property <Form> form <=> page.form;
+    in property <[string]> playlists <=> page.playlists;
+    in property <PlayingTrack> playing-track <=> page.playing-track;
+    in property <[string]> trail <=> page.trail;
+    in property <bool> can-go-back <=> page.can-go-back;
+    in property <bool> can-go-forward <=> page.can-go-forward;
+    callback back <=> page.back;
+    callback forward <=> page.forward;
+    callback settings <=> page.settings;
+    callback account <=> page.account;
+    callback search <=> page.search;
+    callback sidebar-page-selected <=> page.sidebar-page-selected;
+    callback bottom-bar-page-selected <=> page.bottom-bar-page-selected;
+    callback playlist-selected <=> page.playlist-selected;
+
+    // "Playlists", or the name of the folder that is open.
+    in property <string> title: @tr("Playlists");
+    in property <[TileSummary]> entries;
+    // Selection mode: set while anything is ticked, with how much is.
+    in property <bool> selecting;
+    in property <string> selected-count;
+    in property <PlaylistsMenu> menu: PlaylistsMenu.none;
+    // Where a desktop menu hangs: under the button or tile it was opened from.
+    in property <length> menu-x;
+    in property <length> menu-y;
+    // The tile a tile menu belongs to; a phone sheet names it above its lines.
+    in property <TileSummary> menu-tile;
+    // The line of the open menu whose submenu shows, or -1; and what the submenu offers.
+    in property <int> submenu-line: -1;
+    in property <[string]> submenu-choices;
+    in property <PlaylistDialog> dialog: PlaylistDialog.none;
+    // The name of what a delete is about.
+    in property <string> dialog-subject;
+    in-out property <string> dialog-name;
+
+    callback entry-clicked(int);
+    // The tile and where its menu button is on the window.
+    callback entry-menu-clicked(int, length, length);
+    callback filters-clicked();
+    callback more-clicked();
+    callback menu-dismissed();
+    callback selection-menu-clicked();
+    callback selection-cleared();
+    callback new-playlist-clicked();
+    callback new-smart-playlist-clicked();
+    callback new-folder-clicked();
+    callback rename-clicked();
+    callback delete-clicked();
+    callback play-now-clicked();
+    callback play-next-clicked();
+    callback add-to-queue-clicked();
+    callback tags-clicked();
+    // A line with a submenu: it opens.
+    callback submenu-clicked(int);
+    callback submenu-picked(int);
+    callback submenu-closed();
+    callback dialog-confirmed();
+    callback dialog-cancelled();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <bool> nothing-to-show: root.entries.length == 0;
+    private property <Form> row-form: root.is-phone ? Form.phone : Form.desktop;
+    private property <length> page-margin: root.is-phone ? Theme.spacing-16 : Margins.page;
+    private property <[MenuItem]> new-items: [
+        { label: @tr("New playlist"), kind: MenuEntryKind.plain },
+        { label: @tr("New smart playlist"), kind: MenuEntryKind.plain },
+        { label: @tr("New folder"), kind: MenuEntryKind.plain },
+    ];
+    private property <[MenuItem]> folder-items: [
+        { label: @tr("New playlist"), kind: MenuEntryKind.plain },
+        { label: @tr("New smart playlist"), kind: MenuEntryKind.plain },
+        { label: @tr("New folder"), kind: MenuEntryKind.plain },
+        { label: @tr("Rename"), kind: MenuEntryKind.plain },
+        { label: @tr("Move to"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 4 },
+        { label: @tr("Delete"), kind: MenuEntryKind.danger },
+    ];
+    private property <[MenuItem]> tile-items: [
+        { label: @tr("Play now"), kind: MenuEntryKind.plain },
+        { label: @tr("Play next"), kind: MenuEntryKind.plain },
+        { label: @tr("Add to queue"), kind: MenuEntryKind.plain },
+        { label: @tr("Move to folder"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 3 },
+    ];
+    private property <[MenuItem]> selection-items: [
+        { label: @tr("Play now"), kind: MenuEntryKind.plain },
+        { label: @tr("Play next"), kind: MenuEntryKind.plain },
+        { label: @tr("Add to queue"), kind: MenuEntryKind.plain },
+        { label: @tr("Add to playlist"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 3 },
+        { label: @tr("Tags"), kind: MenuEntryKind.plain },
+        { label: @tr("Move to folder"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 5 },
+    ];
+    private property <[MenuItem]> open-items: root.menu == PlaylistsMenu.new ? root.new-items
+        : root.menu == PlaylistsMenu.folder ? root.folder-items
+        : root.menu == PlaylistsMenu.tile ? root.tile-items
+        : root.selection-items;
+
+    // What a line of the open menu does, by the menu it is in.
+    function pick(index: int) {
+        if root.menu == PlaylistsMenu.new || root.menu == PlaylistsMenu.folder {
+            if index == 0 { root.new-playlist-clicked(); }
+            if index == 1 { root.new-smart-playlist-clicked(); }
+            if index == 2 { root.new-folder-clicked(); }
+            if index == 3 { root.rename-clicked(); }
+            if index == 4 { root.submenu-clicked(index); }
+            if index == 5 { root.delete-clicked(); }
+        } else {
+            if index == 0 { root.play-now-clicked(); }
+            if index == 1 { root.play-next-clicked(); }
+            if index == 2 { root.add-to-queue-clicked(); }
+            if root.menu == PlaylistsMenu.tile && index == 3 { root.submenu-clicked(index); }
+            if root.menu == PlaylistsMenu.selection && index == 3 { root.submenu-clicked(index); }
+            if root.menu == PlaylistsMenu.selection && index == 4 { root.tags-clicked(); }
+            if root.menu == PlaylistsMenu.selection && index == 5 { root.submenu-clicked(index); }
+        }
+    }
+
+    page := PlaylistsPage {
+        width: parent.width;
+        height: parent.height;
+
+        VerticalLayout {
+            padding-top: root.is-phone ? Theme.spacing-4 : Theme.spacing-8;
+            padding-bottom: Theme.spacing-24;
+            padding-left: root.page-margin;
+            padding-right: root.page-margin;
+            spacing: root.is-phone ? Theme.spacing-4 : Theme.spacing-16;
+            alignment: start;
+
+            PageTitle {
+                form: root.row-form;
+                title: root.title;
+                PlaylistTitleControls {
+                    form: root.form;
+                    filters => {
+                        root.filters-clicked();
+                    }
+                    more => {
+                        root.more-clicked();
+                    }
+                }
+            }
+            if root.nothing-to-show: EmptyState {
+                form: root.form;
+                icon: "playlist";
+                message: @tr("No playlists yet.");
+            }
+            if !root.nothing-to-show: TileGrid {
+                form: root.is-phone ? TileForm.phone-grid : TileForm.desktop;
+                tiles: root.entries;
+                wrap-titles: true;
+                selectable: root.selecting;
+                tile-clicked(index) => {
+                    root.entry-clicked(index);
+                }
+                menu-clicked(index, x, y) => {
+                    root.entry-menu-clicked(index, x, y);
+                }
+            }
+        }
+    }
+
+    // The bar sits above the player on a desktop and above the mini player on a phone.
+    if root.selecting: SelectionBar {
+        form: root.form;
+        offers: SelectionOffer.menu;
+        count: root.selected-count;
+        width: self.preferred-width;
+        x: (root.width - self.width) / 2 + (root.is-phone ? 0px : (Exception.size-240 + Theme.spacing-1) / 2);
+        y: root.height - self.height - (root.is-phone ? Theme.spacing-136 + Theme.spacing-16 : Exception.size-80 + Theme.spacing-24);
+        menu-clicked => {
+            root.selection-menu-clicked();
+        }
+        cleared => {
+            root.selection-cleared();
+        }
+    }
+
+    if !root.is-phone && root.menu != PlaylistsMenu.none: HangingActions {
+        width: root.width;
+        height: root.height;
+        menu-x: root.menu-x;
+        menu-y: root.menu-y;
+        items: root.open-items;
+        submenu-line: root.submenu-line;
+        submenu-choices: root.submenu-choices;
+        picked(index) => {
+            root.pick(index);
+        }
+        submenu-picked(index) => {
+            root.submenu-picked(index);
+        }
+    }
+
+    if root.is-phone && root.menu != PlaylistsMenu.none: Sheet {
+        width: root.width;
+        height: root.height;
+        dismissed => {
+            root.menu-dismissed();
+        }
+        if root.menu == PlaylistsMenu.tile: PhoneListRow {
+            lead: PhoneLead.square-cover;
+            end: PhoneEnd.none;
+            two-lines: true;
+            title: root.menu-tile.title;
+            detail: root.menu-tile.detail;
+            cover: root.menu-tile.cover;
+        }
+        if root.submenu-line < 0: ActionLines {
+            form: Form.phone;
+            items: root.open-items;
+            picked(index) => {
+                root.pick(index);
+            }
+        }
+        if root.submenu-line >= 0: MenuEntry {
+            form: Form.phone;
+            kind: MenuEntryKind.back;
+            label: root.open-items[root.submenu-line].label;
+            triggered => {
+                root.submenu-closed();
+            }
+        }
+        if root.submenu-line >= 0: ChoiceLines {
+            form: Form.phone;
+            choices: root.submenu-choices;
+            picked(index) => {
+                root.submenu-picked(index);
+            }
+        }
+    }
+
+    if root.dialog != PlaylistDialog.none: PlaylistDialogLayer {
+        width: root.width;
+        height: root.height;
+        form: root.form;
+        dialog: root.dialog;
+        playlist-name: root.dialog-subject;
+        name <=> root.dialog-name;
+        confirmed => {
+            root.dialog-confirmed();
+        }
+        cancelled => {
+            root.dialog-cancelled();
+        }
+    }
+}

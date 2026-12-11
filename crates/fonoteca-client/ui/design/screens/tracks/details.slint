@@ -1,0 +1,161 @@
+// What the Track screen shows of one song: every tag and fact the library holds, in a dialog on
+// a desktop and a sheet on a phone. Composed from base components only.
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { Button, ButtonKind, ButtonSize } from "../../actions.slint";
+import { Form, SheetHandle, SheetHeading, DialogHeading, DialogButtons, DialogAction } from "../../overlays.slint";
+import { DetailLine, DetailStyle } from "../../rows.slint";
+import { Panel, Scrim } from "../../overlays.slint";
+
+export struct TrackField {
+    name: string,
+    value: string,
+    style: DetailStyle,
+}
+
+export struct TrackDetails {
+    title: string,
+    note: string,
+    // The desktop sets the fields in two columns; the phone stacks the second under the first.
+    first-column: [TrackField],
+    second-column: [TrackField],
+}
+
+component FieldColumn inherits VerticalLayout {
+    in property <Form> form;
+    in property <[TrackField]> fields;
+    // Where this column's first field sits among all the fields, for the click's index.
+    in property <int> offset;
+    callback field-clicked(int);
+
+    spacing: Theme.spacing-12;
+    alignment: start;
+
+    for field[index] in root.fields: DetailLine {
+        form: root.form;
+        style: field.style;
+        name: field.name;
+        value: field.value;
+        clicked => {
+            root.field-clicked(root.offset + index);
+        }
+    }
+}
+
+export component TrackDetailsLayer inherits Scrim {
+    in property <Form> form;
+    in property <TrackDetails> details;
+    callback field-clicked(int);
+    callback closed();
+
+    private property <bool> phone: root.form == Form.phone;
+
+    if !root.phone: VerticalLayout {
+        padding: Theme.spacing-24;
+        alignment: center;
+        HorizontalLayout {
+            alignment: center;
+            Panel {
+                dialog: true;
+                width: Exception.size-880;
+                height: self.preferred-height;
+                VerticalLayout {
+                    spacing: Theme.spacing-20;
+                    DialogHeading {
+                        form: Form.desktop;
+                        title: root.details.title;
+                        note: root.details.note;
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.spacing-48;
+                        alignment: start;
+                        FieldColumn {
+                            width: Exception.size-392;
+                            fields: root.details.first-column;
+                            field-clicked(index) => {
+                                root.field-clicked(index);
+                            }
+                        }
+                        FieldColumn {
+                            width: Exception.size-392;
+                            fields: root.details.second-column;
+                            offset: root.details.first-column.length;
+                            field-clicked(index) => {
+                                root.field-clicked(index);
+                            }
+                        }
+                    }
+                    DialogButtons {
+                        form: Form.desktop;
+                        action: DialogAction.secondary;
+                        has-cancel: false;
+                        action-label: @tr("Close");
+                        confirmed => {
+                            root.closed();
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if root.phone: VerticalLayout {
+        padding-top: Theme.spacing-48;
+        alignment: end;
+        Panel {
+            sheet: true;
+            inset: 0;
+            VerticalLayout {
+                padding-bottom: Theme.spacing-16;
+                SheetHandle {
+                    pulled-down => {
+                        root.closed();
+                    }
+                }
+                SheetHeading {
+                    title: root.details.title;
+                    Button {
+                        kind: ButtonKind.ghost;
+                        size: ButtonSize.large;
+                        label: @tr("Close");
+                        clicked => {
+                            root.closed();
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    padding-left: Theme.spacing-16;
+                    padding-right: Theme.spacing-12;
+                    Text {
+                        text: root.details.note;
+                        color: Theme.text-secondary;
+                        font-size: Theme.font-size-14;
+                        wrap: word-wrap;
+                    }
+                }
+                Flickable {
+                    vertical-stretch: 1;
+                    VerticalLayout {
+                        padding: Theme.spacing-16;
+                        spacing: Theme.spacing-12;
+                        FieldColumn {
+                            form: Form.phone;
+                            fields: root.details.first-column;
+                            field-clicked(index) => {
+                                root.field-clicked(index);
+                            }
+                        }
+                        FieldColumn {
+                            form: Form.phone;
+                            fields: root.details.second-column;
+                            offset: root.details.first-column.length;
+                            field-clicked(index) => {
+                                root.field-clicked(index);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

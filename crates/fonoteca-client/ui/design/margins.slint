@@ -1,0 +1,12 @@
+// How far a desktop page keeps from the window's sides. The design draws only a wide desktop; a
+// narrower window gives the margins' room to what the page holds.
+import { Theme } from "theme.slint";
+
+export global Margins {
+    // The app says so for a window narrower than the design's wide desktop.
+    in property <bool> narrow;
+    // Titles and text.
+    out property <length> page: root.narrow ? Theme.spacing-24 : Theme.spacing-80;
+    // Tables and lists, whose rows are inset by themselves.
+    out property <length> table: root.narrow ? Theme.spacing-12 : Theme.spacing-68;
+}

@@ -1,0 +1,553 @@
+// Client/Album: one album's page, its record, its songs, who made it and what is like it, with
+// the menus its Play and More buttons open and the tile menu of the Albums grid. Desktop and
+// Phone are `form`; the menus are states of `menu`. Composed from base components and Theme tokens only.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { Link, LinkSize, StarRating } from "../../actions.slint";
+import { PageSurface, RecordHeader, RecordPicture } from "../../chrome.slint";
+import { Form, MenuEntry, MenuEntryKind, SheetHeading, Panel, Sheet } from "../../overlays.slint";
+import { ShelfHeading, SourceLine, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
+import { TileSummary, AlbumTile, MediaTile, TileArtwork, TileForm } from "../../media.slint";
+import { PlayingTrack } from "../albums.slint";
+import { HomeScreen, LibraryFigures } from "../home-browse-search/home.slint";
+import { BannerEntry, RankingEntry } from "../home-browse-search/shelves.slint";
+import { AlbumEntry, DetailPage, AlbumActions, EntryList } from "parts.slint";
+
+export enum AlbumMenu { none, play, more }
+
+// A person on the record and what they did on it.
+export struct AlbumCredit {
+    name: string,
+    role: string,
+    initials: string,
+    picture: image,
+}
+
+// The ways Play offers to put an album in the queue.
+component PlayWays inherits VerticalLayout {
+    in property <Form> form;
+    callback play-next-clicked();
+    callback add-to-queue-clicked();
+    callback shuffle-now-clicked();
+    callback shuffle-next-clicked();
+    callback shuffle-last-clicked();
+    callback start-radio-clicked();
+
+    MenuEntry {
+        form: root.form;
+        label: @tr("Play next");
+        triggered => {
+            root.play-next-clicked();
+        }
+    }
+    MenuEntry {
+        form: root.form;
+        label: @tr("Add to queue");
+        triggered => {
+            root.add-to-queue-clicked();
+        }
+    }
+    MenuEntry {
+        form: root.form;
+        label: @tr("Shuffle now");
+        triggered => {
+            root.shuffle-now-clicked();
+        }
+    }
+    MenuEntry {
+        form: root.form;
+        label: @tr("Shuffle next");
+        triggered => {
+            root.shuffle-next-clicked();
+        }
+    }
+    MenuEntry {
+        form: root.form;
+        label: @tr("Shuffle last");
+        triggered => {
+            root.shuffle-last-clicked();
+        }
+    }
+    MenuEntry {
+        form: root.form;
+        label: @tr("Start radio");
+        triggered => {
+            root.start-radio-clicked();
+        }
+    }
+}
+
+// What More offers beside the album: its rating, a playlist to put it in, its tags.
+component MoreWays inherits VerticalLayout {
+    in property <Form> form;
+    in property <int> rating;
+    callback rated(int);
+    callback add-to-playlist-clicked();
+    callback tags-clicked();
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    HorizontalLayout {
+        padding-left: root.is-phone ? Theme.spacing-16 : Exception.spacing-5;
+        height: root.is-phone ? Theme.size-56 : Theme.size-36;
+        VerticalLayout {
+            alignment: center;
+            StarRating {
+                phone: root.is-phone;
+                rating: root.rating;
+                rated(stars) => {
+                    root.rated(stars);
+                }
+            }
+        }
+    }
+    MenuEntry {
+        form: root.form;
+        kind: MenuEntryKind.submenu;
+        label: @tr("Add to playlist");
+        triggered => {
+            root.add-to-playlist-clicked();
+        }
+    }
+    MenuEntry {
+        form: root.form;
+        label: @tr("Tags");
+        triggered => {
+            root.tags-clicked();
+        }
+    }
+}
+
+// The four ways an Albums tile offers to play its album.
+component TileWays inherits VerticalLayout {
+    callback play-now-clicked();
+    callback play-next-clicked();
+    callback add-to-queue-clicked();
+    callback start-radio-clicked();
+
+    MenuEntry {
+        label: @tr("Play now");
+        triggered => {
+            root.play-now-clicked();
+        }
+    }
+    MenuEntry {
+        label: @tr("Play next");
+        triggered => {
+            root.play-next-clicked();
+        }
+    }
+    MenuEntry {
+        label: @tr("Add to queue");
+        triggered => {
+            root.add-to-queue-clicked();
+        }
+    }
+    MenuEntry {
+        label: @tr("Start radio");
+        triggered => {
+            root.start-radio-clicked();
+        }
+    }
+}
+
+export component AlbumScreen inherits PageSurface {
+    in property <Form> form;
+    in property <bool> can-go-back: true;
+    in property <bool> can-go-forward;
+    in property <[string]> playlists;
+    in property <PlayingTrack> playing-track;
+    in property <string> kind: @tr("Album");
+    in property <string> title;
+    in property <string> names;
+    in property <string> facts;
+    in property <image> art;
+    in property <string> about;
+    in property <string> source-name;
+    in property <string> download-icon: "download";
+    in property <string> download-label;
+    in property <bool> has-booklet: true;
+    in property <int> rating;
+    in property <[AlbumEntry]> entries;
+    in property <[AlbumCredit]> credits;
+    in property <[TileSummary]> similar;
+    in property <AlbumMenu> menu: AlbumMenu.none;
+    callback play-clicked();
+    callback play-options-clicked();
+    callback download-clicked();
+    callback booklet-clicked();
+    callback more-clicked();
+    callback about-more-clicked();
+    callback source-clicked();
+    callback entry-clicked(int);
+    callback entry-heart-clicked(int);
+    callback entry-menu-clicked(int);
+    callback credit-clicked(int);
+    callback credits-back-clicked();
+    callback credits-forward-clicked();
+    callback similar-clicked(int);
+    callback play-next-clicked();
+    callback add-to-queue-clicked();
+    callback shuffle-now-clicked();
+    callback shuffle-next-clicked();
+    callback shuffle-last-clicked();
+    callback start-radio-clicked();
+    callback rated(int);
+    callback add-to-playlist-clicked();
+    callback tags-clicked();
+    callback menu-dismissed();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <Form> row-form: root.is-phone ? Form.phone : Form.desktop;
+    private property <TileForm> tile-form: root.is-phone ? TileForm.phone-shelf : TileForm.desktop;
+    private property <length> tile-width: root.is-phone ? Theme.size-184 : Theme.size-154;
+    private property <length> page-margin: root.is-phone ? Theme.spacing-16 : Margins.page;
+
+    DetailPage {
+        width: parent.width;
+        height: parent.height;
+        form: root.form;
+        can-go-back: root.can-go-back;
+        can-go-forward: root.can-go-forward;
+        playlists: root.playlists;
+        current-label: root.title;
+        playing-track: root.playing-track;
+
+        VerticalLayout {
+            padding-top: root.is-phone ? Theme.spacing-4 : Theme.spacing-8;
+            padding-bottom: Theme.spacing-16;
+            padding-left: root.page-margin;
+            padding-right: root.page-margin;
+            spacing: Theme.spacing-16;
+
+            RecordHeader {
+                min-height: self.preferred-height;
+                form: root.form;
+                picture: RecordPicture.square;
+                kind: root.kind;
+                title: root.title;
+                names: root.names;
+                facts: root.facts;
+                art: root.art;
+
+                actions := AlbumActions {
+                    form: root.form;
+                    download-icon: root.download-icon;
+                    download-label: root.download-label;
+                    has-booklet: root.has-booklet;
+                    play-clicked => {
+                        root.play-clicked();
+                    }
+                    play-options-clicked => {
+                        root.play-options-clicked();
+                    }
+                    download-clicked => {
+                        root.download-clicked();
+                    }
+                    booklet-clicked => {
+                        root.booklet-clicked();
+                    }
+                    more-clicked => {
+                        root.more-clicked();
+                    }
+                }
+            }
+            if root.about != "": VerticalLayout {
+                min-height: self.preferred-height;
+                max-width: root.is-phone ? Exception.unbounded : Exception.size-800;
+                alignment: start;
+                spacing: Theme.spacing-8;
+
+                Text {
+                    text: root.about;
+                    wrap: word-wrap;
+                    color: Theme.text-primary;
+                    font-size: root.is-phone ? Theme.font-size-16 : Theme.font-size-15;
+                }
+                HorizontalLayout {
+                    height: root.is-phone ? Theme.size-48 : Theme.size-24;
+                    spacing: Theme.spacing-16;
+                    alignment: start;
+
+                    VerticalLayout {
+                        alignment: center;
+                        Link {
+                            label: @tr("More");
+                            size: LinkSize.small;
+                            clicked => {
+                                root.about-more-clicked();
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        SourceLine {
+                            link: root.source-name;
+                            link-clicked => {
+                                root.source-clicked();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        EntryList {
+            padding-left: root.is-phone ? 0px : Margins.table;
+            padding-right: root.is-phone ? 0px : Margins.table;
+            form: root.form;
+            entries: root.entries;
+            entry-clicked(index) => {
+                root.entry-clicked(index);
+            }
+            heart-clicked(index) => {
+                root.entry-heart-clicked(index);
+            }
+            menu-clicked(index) => {
+                root.entry-menu-clicked(index);
+            }
+        }
+        VerticalLayout {
+            padding-top: root.is-phone ? Theme.spacing-4 : Theme.spacing-8;
+            padding-bottom: root.is-phone ? Theme.spacing-16 : Theme.spacing-24;
+            padding-left: root.page-margin;
+            padding-right: root.page-margin;
+            spacing: root.is-phone ? Theme.spacing-24 : Theme.spacing-32;
+
+            if root.credits.length > 0: VerticalLayout {
+                ShelfHeading {
+                    form: root.row-form;
+                    title: @tr("Credits");
+                    has-see-all: false;
+                    has-refresh: false;
+                    has-arrows: !root.is-phone;
+                    back-clicked => {
+                        root.credits-back-clicked();
+                    }
+                    forward-clicked => {
+                        root.credits-forward-clicked();
+                    }
+                }
+                Flickable {
+                    height: credit-tiles.preferred-height;
+                    credit-tiles := HorizontalLayout {
+                        spacing: root.is-phone ? Theme.spacing-12 : Theme.spacing-23;
+                        alignment: start;
+
+                        for credit[index] in root.credits: MediaTile {
+                            width: root.tile-width;
+                            artwork: TileArtwork.person;
+                            form: root.tile-form;
+                            title: credit.name;
+                            detail: credit.role;
+                            initials: credit.initials;
+                            source: credit.picture;
+                            clicked => {
+                                root.credit-clicked(index);
+                            }
+                        }
+                    }
+                }
+            }
+            if root.similar.length > 0: VerticalLayout {
+                ShelfHeading {
+                    form: root.row-form;
+                    title: @tr("Similar albums");
+                    has-see-all: false;
+                    has-refresh: false;
+                    has-arrows: false;
+                }
+                Flickable {
+                    height: similar-tiles.preferred-height;
+                    similar-tiles := HorizontalLayout {
+                        spacing: root.is-phone ? Theme.spacing-12 : Theme.spacing-23;
+                        alignment: start;
+
+                        for album[index] in root.similar: AlbumTile {
+                            width: root.tile-width;
+                            form: root.tile-form;
+                            title: album.title;
+                            detail: album.detail;
+                            source: album.cover;
+                            clicked => {
+                                root.similar-clicked(index);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if !root.is-phone && root.menu == AlbumMenu.play: Panel {
+        floating: true;
+        width: Exception.size-240;
+        height: self.preferred-height;
+        x: min(actions.play-x, root.width - self.width - Theme.spacing-8);
+        y: min(actions.play-bottom + Theme.spacing-4, root.height - self.height - Theme.spacing-8);
+        PlayWays {
+            form: root.form;
+            play-next-clicked => {
+                root.play-next-clicked();
+            }
+            add-to-queue-clicked => {
+                root.add-to-queue-clicked();
+            }
+            shuffle-now-clicked => {
+                root.shuffle-now-clicked();
+            }
+            shuffle-next-clicked => {
+                root.shuffle-next-clicked();
+            }
+            shuffle-last-clicked => {
+                root.shuffle-last-clicked();
+            }
+            start-radio-clicked => {
+                root.start-radio-clicked();
+            }
+        }
+    }
+    if !root.is-phone && root.menu == AlbumMenu.more: Panel {
+        floating: true;
+        width: Exception.size-240;
+        height: self.preferred-height;
+        x: min(actions.more-x, root.width - self.width - Theme.spacing-8);
+        y: min(actions.more-bottom + Theme.spacing-4, root.height - self.height - Theme.spacing-8);
+        MoreWays {
+            form: root.form;
+            rating: root.rating;
+            rated(stars) => {
+                root.rated(stars);
+            }
+            add-to-playlist-clicked => {
+                root.add-to-playlist-clicked();
+            }
+            tags-clicked => {
+                root.tags-clicked();
+            }
+        }
+    }
+    if root.is-phone && root.menu == AlbumMenu.play: Sheet {
+        width: parent.width;
+        height: parent.height;
+        dismissed => {
+            root.menu-dismissed();
+        }
+        SheetHeading {
+            title: @tr("More ways to play");
+        }
+        PlayWays {
+            form: root.form;
+            play-next-clicked => {
+                root.play-next-clicked();
+            }
+            add-to-queue-clicked => {
+                root.add-to-queue-clicked();
+            }
+            shuffle-now-clicked => {
+                root.shuffle-now-clicked();
+            }
+            shuffle-next-clicked => {
+                root.shuffle-next-clicked();
+            }
+            shuffle-last-clicked => {
+                root.shuffle-last-clicked();
+            }
+            start-radio-clicked => {
+                root.start-radio-clicked();
+            }
+        }
+    }
+    if root.is-phone && root.menu == AlbumMenu.more: Sheet {
+        width: parent.width;
+        height: parent.height;
+        dismissed => {
+            root.menu-dismissed();
+        }
+        PhoneListRow {
+            lead: PhoneLead.square-cover;
+            end: PhoneEnd.none;
+            two-lines: true;
+            title: root.title;
+            detail: root.names;
+            cover: root.art;
+        }
+        MoreWays {
+            form: root.form;
+            rating: root.rating;
+            rated(stars) => {
+                root.rated(stars);
+            }
+            add-to-playlist-clicked => {
+                root.add-to-playlist-clicked();
+            }
+            tags-clicked => {
+                root.tags-clicked();
+            }
+        }
+    }
+}
+
+// Client/Album tile menu: the design draws the tile menu on the Home page, over a shelf tile.
+export component AlbumTilePopupScreen inherits PageSurface {
+    in property <[string]> playlists;
+    in property <PlayingTrack> playing-track;
+    in property <string> title;
+    in property <LibraryFigures> figures;
+    in property <[TileSummary]> recently-added;
+    in property <[TileSummary]> last-played-albums;
+    in property <[TileSummary]> top-rated-albums;
+    in property <[TileSummary]> last-listened-artists;
+    in property <[TileSummary]> saved-stations;
+    in property <[string]> periods;
+    in property <[RankingEntry]> top-albums;
+    in property <[RankingEntry]> top-artists;
+    in property <[RankingEntry]> top-genres;
+    in property <[BannerEntry]> created-for-you;
+    // Where the menu hangs: under the menu button of the tile it was opened from.
+    in property <length> menu-x;
+    in property <length> menu-y;
+    callback play-now-clicked();
+    callback play-next-clicked();
+    callback add-to-queue-clicked();
+    callback start-radio-clicked();
+
+    HomeScreen {
+        width: parent.width;
+        height: parent.height;
+        playlists: root.playlists;
+        playing-track: root.playing-track;
+        title: root.title;
+        figures: root.figures;
+        recently-added: root.recently-added;
+        last-played-albums: root.last-played-albums;
+        top-rated-albums: root.top-rated-albums;
+        last-listened-artists: root.last-listened-artists;
+        saved-stations: root.saved-stations;
+        periods: root.periods;
+        top-albums: root.top-albums;
+        top-artists: root.top-artists;
+        top-genres: root.top-genres;
+        created-for-you: root.created-for-you;
+    }
+    Panel {
+        floating: true;
+        width: Exception.size-240;
+        x: root.menu-x;
+        y: root.menu-y;
+        TileWays {
+            play-now-clicked => {
+                root.play-now-clicked();
+            }
+            play-next-clicked => {
+                root.play-next-clicked();
+            }
+            add-to-queue-clicked => {
+                root.add-to-queue-clicked();
+            }
+            start-radio-clicked => {
+                root.start-radio-clicked();
+            }
+        }
+    }
+}

@@ -1,0 +1,97 @@
+// Client/Classical album: an album of a composer's works, each work a line over its movements.
+// Desktop and Phone are `form`. Composed from base components and Theme tokens only.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { PageSurface, RecordHeader, RecordPicture } from "../../chrome.slint";
+import { Form } from "../../overlays.slint";
+import { PlayingTrack } from "../albums.slint";
+import { AlbumEntry, DetailPage, AlbumActions, EntryList } from "parts.slint";
+
+export component ClassicalAlbumScreen inherits PageSurface {
+    in property <Form> form;
+    in property <bool> can-go-back: true;
+    in property <bool> can-go-forward;
+    in property <[string]> playlists;
+    in property <PlayingTrack> playing-track;
+    in property <string> kind: @tr("Album");
+    in property <string> title;
+    in property <string> names;
+    in property <string> facts;
+    in property <image> art;
+    in property <string> download-icon: "download";
+    in property <string> download-label;
+    in property <[AlbumEntry]> entries;
+    callback play-clicked();
+    callback play-options-clicked();
+    callback download-clicked();
+    callback more-clicked();
+    callback entry-clicked(int);
+    callback entry-heart-clicked(int);
+    callback entry-menu-clicked(int);
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    DetailPage {
+        width: parent.width;
+        height: parent.height;
+        form: root.form;
+        can-go-back: root.can-go-back;
+        can-go-forward: root.can-go-forward;
+        playlists: root.playlists;
+        current-label: root.title;
+        playing-track: root.playing-track;
+
+        VerticalLayout {
+            padding-top: root.is-phone ? Theme.spacing-4 : Theme.spacing-8;
+            padding-bottom: Theme.spacing-16;
+            padding-left: root.is-phone ? Theme.spacing-16 : Margins.page;
+            padding-right: root.is-phone ? Theme.spacing-16 : Margins.page;
+
+            RecordHeader {
+                min-height: self.preferred-height;
+                form: root.form;
+                picture: RecordPicture.square;
+                kind: root.kind;
+                title: root.title;
+                names: root.names;
+                facts: root.facts;
+                art: root.art;
+
+                AlbumActions {
+                    form: root.form;
+                    download-icon: root.download-icon;
+                    download-label: root.download-label;
+                    has-booklet: false;
+                    play-clicked => {
+                        root.play-clicked();
+                    }
+                    play-options-clicked => {
+                        root.play-options-clicked();
+                    }
+                    download-clicked => {
+                        root.download-clicked();
+                    }
+                    more-clicked => {
+                        root.more-clicked();
+                    }
+                }
+            }
+        }
+        EntryList {
+            padding-left: root.is-phone ? 0px : Margins.table;
+            padding-right: root.is-phone ? 0px : Margins.table;
+            padding-bottom: Theme.spacing-24;
+            form: root.form;
+            entries: root.entries;
+            entry-clicked(index) => {
+                root.entry-clicked(index);
+            }
+            heart-clicked(index) => {
+                root.entry-heart-clicked(index);
+            }
+            menu-clicked(index) => {
+                root.entry-menu-clicked(index);
+            }
+        }
+    }
+}

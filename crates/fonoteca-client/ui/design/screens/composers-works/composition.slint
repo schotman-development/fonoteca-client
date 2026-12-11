@@ -1,0 +1,88 @@
+// Client/Composition, in both forms: one composition under its cover, name, composer and facts,
+// with every performance of it the library holds. A composition with movements and one without
+// differ only in the facts line. Composed from base components and Theme tokens only.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { SidebarPage, BottomBarPage, RecordHeader, RecordPicture } from "../../chrome.slint";
+import { Form } from "../../overlays.slint";
+import { RowState, PerformanceRow } from "../../rows.slint";
+import { Shell } from "../home-browse-search/shell.slint";
+
+export struct PerformanceEntry {
+    album: string,
+    performers: string,
+    performed: string,
+    // No recording date or place is known: the line is left out.
+    recording-known: bool,
+    year: string,
+    length: string,
+    cover: image,
+    state: RowState,
+    // The design tints every second line; the glue counts them.
+    striped: bool,
+}
+
+export component CompositionScreen inherits Shell {
+    in property <string> title;
+    in property <string> composer;
+    in property <string> facts;
+    in property <image> cover;
+    in property <[PerformanceEntry]> performances;
+    callback composer-clicked();
+    callback performance-clicked(int);
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    sidebar-page: SidebarPage.compositions;
+    bottom-bar-page: BottomBarPage.library;
+
+    flick := Flickable {
+        content-height: page.preferred-height;
+        content-width: self.width;
+
+        page := VerticalLayout {
+            padding-top: root.is-phone ? Theme.spacing-4 : Theme.spacing-8;
+            padding-bottom: Theme.spacing-24;
+            alignment: start;
+
+            VerticalLayout {
+                padding-left: root.is-phone ? Theme.spacing-16 : Margins.page;
+                padding-right: root.is-phone ? Theme.spacing-16 : Margins.page;
+                padding-bottom: Theme.spacing-16;
+                RecordHeader {
+                    has-actions: false;
+                    max-width: root.is-phone ? root.width - 2 * Theme.spacing-16 : root.width;
+                    form: root.form;
+                    picture: RecordPicture.square;
+                    kind: @tr("Composition");
+                    title: root.title;
+                    names: root.composer;
+                    facts: root.facts;
+                    art: root.cover;
+                    names-clicked => {
+                        root.composer-clicked();
+                    }
+                }
+            }
+            VerticalLayout {
+                padding-left: root.is-phone ? 0px : Margins.table;
+                padding-right: root.is-phone ? 0px : Margins.table;
+                for performance[index] in root.performances: PerformanceRow {
+                    form: root.is-phone ? Form.phone : Form.desktop;
+                    state: performance.state;
+                    album: performance.album;
+                    performers: performance.performers;
+                    performed: performance.performed;
+                    recording-known: performance.recording-known;
+                    year: performance.year;
+                    length: performance.length;
+                    cover: performance.cover;
+                    striped: performance.striped;
+                    clicked => {
+                        root.performance-clicked(index);
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,183 @@
+// Client/Downloads, in both forms: the albums and songs kept on this device, or the page saying
+// nothing is. Composed from base components and Theme tokens only.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { PageSurface, Sidebar, SidebarPage, TopBar, PhoneTopBar, BottomBar, BottomBarPage, Trail, VerticalRule, EmptyState } from "../../chrome.slint";
+import { PageTitle, ShelfHeading, RowState, TrackRow, TrackLead, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
+import { Form } from "../../overlays.slint";
+import { TileGrid, TileSummary, TileForm } from "../../media.slint";
+import { PlayerBar, PlayerSource, MiniPlayer } from "../../player.slint";
+import { PlayingTrack } from "../../player.slint";
+import { PageFrame } from "../../frame.slint";
+
+export { PlayingTrack }
+
+export struct DownloadedSong {
+    title: string,
+    artist: string,
+    length: string,
+    cover: image,
+    state: RowState,
+    loved: bool,
+}
+
+export component DownloadsScreen inherits PageSurface {
+    in property <Form> form <=> frame.form;
+    in property <[string]> playlists <=> frame.playlists;
+    in property <[TileSummary]> albums;
+    in property <[DownloadedSong]> songs;
+    in property <PlayingTrack> playing-track <=> frame.playing-track;
+    in property <bool> can-go-back <=> frame.can-go-back;
+    in property <bool> can-go-forward <=> frame.can-go-forward;
+
+    callback back <=> frame.back;
+    callback forward <=> frame.forward;
+    callback settings <=> frame.settings;
+    callback account <=> frame.account;
+    callback search <=> frame.search;
+    callback sidebar-page-selected <=> frame.page-selected;
+    callback bottom-bar-page-selected <=> frame.tab-selected;
+    callback playlist-selected <=> frame.playlist-selected;
+    callback playlists-more <=> frame.playlists-more;
+
+    callback album-clicked(int);
+    callback album-menu-clicked(int);
+    callback song-heart-clicked(int);
+    callback song-clicked(int);
+    callback song-menu-clicked(int);
+
+    private property <bool> phone: root.form == Form.phone;
+    private property <bool> nothing-downloaded: root.albums.length == 0 && root.songs.length == 0;
+    private property <Form> row-form: root.phone ? Form.phone : Form.desktop;
+
+    frame := PageFrame {
+        width: root.width;
+        height: root.height;
+        sidebar-page: SidebarPage.downloads;
+        bottom-bar-page: BottomBarPage.browse;
+        can-go-back: true;
+
+        if !root.phone:Flickable {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding-top: Theme.spacing-8;
+                padding-bottom: Theme.spacing-24;
+                alignment: start;
+                VerticalLayout {
+                    padding-left: Margins.page;
+                    padding-right: Margins.page;
+                    spacing: Theme.spacing-16;
+                    PageTitle {
+                        title: "Downloads";
+                    }
+                    if root.nothing-downloaded: EmptyState {
+                        form: Form.desktop;
+                        icon: "download";
+                        message: "Nothing is downloaded yet.";
+                    }
+                    if root.albums.length > 0: TileGrid {
+                        // Or a page taller than the window squeezes the grid under the songs.
+                        min-height: self.preferred-height;
+                        tiles: root.albums;
+                        tile-clicked(index) => {
+                            root.album-clicked(index);
+                        }
+                        menu-clicked(index) => {
+                            root.album-menu-clicked(index);
+                        }
+                    }
+                    if root.songs.length > 0: ShelfHeading {
+                        title: "Songs";
+                        has-see-all: false;
+                        has-refresh: false;
+                        has-arrows: false;
+                    }
+                }
+                VerticalLayout {
+                    padding-left: Margins.table;
+                    padding-right: Margins.table;
+                    for song[index] in root.songs: TrackRow {
+                        lead: TrackLead.cover;
+                        two-lines: true;
+                        title: song.title;
+                        artists: song.artist;
+                        length: song.length;
+                        cover: song.cover;
+                        state: song.state;
+                        loved: song.loved;
+                        clicked => {
+                            root.song-clicked(index);
+                        }
+                        heart-clicked => {
+                            root.song-heart-clicked(index);
+                        }
+                        menu-clicked => {
+                            root.song-menu-clicked(index);
+                        }
+                    }
+                }
+            }
+        }
+        if root.phone:Flickable {
+            vertical-stretch: 1;
+            VerticalLayout {
+                padding-top: Theme.spacing-4;
+                padding-bottom: Theme.spacing-16;
+                alignment: start;
+                VerticalLayout {
+                    padding-left: Theme.spacing-16;
+                    padding-right: Theme.spacing-16;
+                    spacing: Theme.spacing-12;
+                    PageTitle {
+                        form: Form.phone;
+                        title: "Downloads";
+                    }
+                    if root.nothing-downloaded: EmptyState {
+                        form: Form.phone;
+                        icon: "download";
+                        message: "Nothing is downloaded yet.";
+                    }
+                    if root.albums.length > 0: TileGrid {
+                        // Or a page taller than the window squeezes the grid under the songs.
+                        min-height: self.preferred-height;
+                        form: TileForm.phone-grid;
+                        tiles: root.albums;
+                        tile-clicked(index) => {
+                            root.album-clicked(index);
+                        }
+                        menu-clicked(index) => {
+                            root.album-menu-clicked(index);
+                        }
+                    }
+                    if root.songs.length > 0: ShelfHeading {
+                        form: Form.phone;
+                        title: "Songs";
+                        has-see-all: false;
+                        has-refresh: false;
+                        has-arrows: false;
+                    }
+                }
+                VerticalLayout {
+                    for song[index] in root.songs: PhoneListRow {
+                        lead: PhoneLead.square-cover;
+                        two-lines: true;
+                        playing: song.state == RowState.playing;
+                        title: song.title;
+                        detail: song.artist;
+                        note: song.length;
+                        cover: song.cover;
+                        striped: song.state == RowState.hovered;
+                        loved: song.loved;
+                        clicked => {
+                            root.song-clicked(index);
+                        }
+                        menu-clicked => {
+                            root.song-menu-clicked(index);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

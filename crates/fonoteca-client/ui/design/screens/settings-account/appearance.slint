@@ -1,0 +1,231 @@
+// Client/Settings/Appearance: the colour scheme, the accent colour and the look of the seek bar,
+// each with what it looks like.
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { PageSurface } from "../../chrome.slint";
+import { Form } from "../../overlays.slint";
+import { Choice, AccentSwatch, AccentColour } from "../../actions.slint";
+import { SeekBar, SeekLook } from "../../player.slint";
+import { SettingsShell, SettingsPage, SettingsPages, PlayingTrack } from "shell.slint";
+import { GroupHeading, ChoiceTarget } from "parts.slint";
+
+export enum ColourScheme { follow-system, light, dark }
+
+struct SchemeOption {
+    scheme: ColourScheme,
+    label: string,
+}
+
+struct SwatchOption {
+    colour: AccentColour,
+    label: string,
+}
+
+struct SeekOption {
+    look: SeekLook,
+    label: string,
+}
+
+// A line of accent swatches, the one chosen ringed.
+component SwatchRun inherits HorizontalLayout {
+    in property <[SwatchOption]> swatches;
+    in property <AccentColour> chosen;
+    in property <bool> phone;
+    callback picked(AccentColour);
+
+    spacing: root.phone ? Theme.spacing-8 : Theme.spacing-4;
+    alignment: start;
+
+    for swatch in root.swatches: AccentSwatch {
+        phone: root.phone;
+        label: swatch.label;
+        colour: swatch.colour;
+        chosen: swatch.colour == root.chosen;
+        clicked => {
+            root.picked(swatch.colour);
+        }
+    }
+}
+
+export component AppearanceScreen inherits PageSurface {
+    in property <Form> form <=> frame.form;
+    in property <bool> can-go-back <=> frame.can-go-back;
+    in property <bool> can-go-forward <=> frame.can-go-forward;
+    in property <[string]> playlists <=> frame.playlists;
+    in property <PlayingTrack> playing-track <=> frame.playing-track;
+    callback page-selected <=> frame.page-selected;
+    callback tab-selected <=> frame.tab-selected;
+    callback playlist-selected <=> frame.playlist-selected;
+    callback playlists-more <=> frame.playlists-more;
+    callback back <=> frame.back;
+    callback forward <=> frame.forward;
+    callback settings <=> frame.settings;
+    callback account <=> frame.account;
+    callback search-clicked <=> frame.search-clicked;
+    in property <ColourScheme> scheme;
+    in property <AccentColour> accent;
+    // What the chosen accent is called, said beside its name.
+    in property <string> accent-name;
+    in property <SeekLook> seek-look;
+    // A song's peaks and how far it has played, drawn on the seek bars that show their looks.
+    in property <[float]> sample-peaks;
+    in property <float> sample-progress;
+    callback settings-page-selected(int);
+    callback scheme-picked(ColourScheme);
+    callback accent-picked(AccentColour);
+    callback seek-look-picked(SeekLook);
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <[SchemeOption]> scheme-options: [
+        { scheme: ColourScheme.follow-system, label: @tr("Follow the system") },
+        { scheme: ColourScheme.light, label: @tr("Light") },
+        { scheme: ColourScheme.dark, label: @tr("Dark") },
+    ];
+    // The phone wraps the swatches after the sixth, so they come in the two lines it draws.
+    private property <[[SwatchOption]]> swatch-lines: [
+        [
+            { colour: AccentColour.system, label: @tr("System") },
+            { colour: AccentColour.blue, label: @tr("Blue") },
+            { colour: AccentColour.purple, label: @tr("Purple") },
+            { colour: AccentColour.pink, label: @tr("Pink") },
+            { colour: AccentColour.red, label: @tr("Red") },
+            { colour: AccentColour.orange, label: @tr("Orange") },
+        ],
+        [
+            { colour: AccentColour.green, label: @tr("Green") },
+            { colour: AccentColour.teal, label: @tr("Teal") },
+            { colour: AccentColour.graphite, label: @tr("Graphite") },
+        ],
+    ];
+    private property <[SeekOption]> seek-options: [
+        { look: SeekLook.waveform, label: @tr("Waveform") },
+        { look: SeekLook.simple-bar, label: @tr("Simple bar") },
+    ];
+
+    frame := SettingsShell {
+        width: root.width;
+        height: root.height;
+        crumbs: [@tr("Settings"), @tr("Appearance")];
+        SettingsPage {
+            form: root.form;
+            window-width: root.width;
+            title: @tr("Appearance");
+            current-page: SettingsPages.appearance;
+            column-top: Theme.spacing-8;
+            page-selected(index) => {
+                root.settings-page-selected(index);
+            }
+
+            VerticalLayout {
+                spacing: Theme.spacing-8;
+                GroupHeading {
+                    form: root.form;
+                    title: @tr("Color scheme");
+                }
+                if !root.is-phone: HorizontalLayout {
+                    spacing: Theme.spacing-28;
+                    alignment: start;
+                    for option in root.scheme-options: ChoiceTarget {
+                        form: root.form;
+                        Choice {
+                            label: option.label;
+                            chosen: option.scheme == root.scheme;
+                            clicked => {
+                                root.scheme-picked(option.scheme);
+                            }
+                        }
+                    }
+                }
+                if root.is-phone: VerticalLayout {
+                    for option in root.scheme-options: ChoiceTarget {
+                        form: root.form;
+                        Choice {
+                            label: option.label;
+                            chosen: option.scheme == root.scheme;
+                            clicked => {
+                                root.scheme-picked(option.scheme);
+                            }
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: Theme.spacing-8;
+                GroupHeading {
+                    form: root.form;
+                    title: @tr("Accent color");
+                    value: root.accent-name;
+                }
+                if !root.is-phone: HorizontalLayout {
+                    spacing: Theme.spacing-4;
+                    alignment: start;
+                    for line in root.swatch-lines: SwatchRun {
+                        swatches: line;
+                        chosen: root.accent;
+                        picked(colour) => {
+                            root.accent-picked(colour);
+                        }
+                    }
+                }
+                if root.is-phone: VerticalLayout {
+                    spacing: Theme.spacing-8;
+                    for line in root.swatch-lines: SwatchRun {
+                        phone: true;
+                        swatches: line;
+                        chosen: root.accent;
+                        picked(colour) => {
+                            root.accent-picked(colour);
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                spacing: Theme.spacing-8;
+                GroupHeading {
+                    form: root.form;
+                    title: @tr("Seek bar");
+                }
+                for option in root.seek-options: VerticalLayout {
+                    if !root.is-phone: HorizontalLayout {
+                        spacing: Theme.spacing-24;
+                        ChoiceTarget {
+                            form: root.form;
+                            width: Exception.size-140;
+                            Choice {
+                                label: option.label;
+                                chosen: option.look == root.seek-look;
+                                clicked => {
+                                    root.seek-look-picked(option.look);
+                                }
+                            }
+                        }
+                        SeekBar {
+                            form: root.form;
+                            look: option.look;
+                            peaks: root.sample-peaks;
+                            progress: root.sample-progress;
+                        }
+                    }
+                    if root.is-phone: VerticalLayout {
+                        ChoiceTarget {
+                            form: root.form;
+                            Choice {
+                                label: option.label;
+                                chosen: option.look == root.seek-look;
+                                clicked => {
+                                    root.seek-look-picked(option.look);
+                                }
+                            }
+                        }
+                        SeekBar {
+                            form: root.form;
+                            look: option.look;
+                            peaks: root.sample-peaks;
+                            progress: root.sample-progress;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

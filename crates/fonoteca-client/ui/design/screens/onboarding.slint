@@ -1,0 +1,446 @@
+// Client/Onboarding: the app opening, then the three questions that connect it: which server, how
+// to sign in, and ListenBrainz. Each question is its own screen; Desktop puts the brand panel at
+// its side, Phone puts the brand over it. Composed from base components and Theme tokens only.
+// The design's "Done" frames are the Home page, which the Home screens draw.
+import { Theme } from "../theme.slint";
+import { Exception } from "../exceptions.slint";
+import { Icon } from "../icon.slint";
+import { PageSurface, BrandPanel, BrandHeader, StepMarks, StepIntro, SkeletonServerRow, LogoInRings } from "../chrome.slint";
+import { Button, ButtonKind, ButtonSize, Choice, Link } from "../actions.slint";
+import { Form, TextField, Toast, ToastMeaning } from "../overlays.slint";
+import { PhoneListRow, PhoneLead, PhoneEnd } from "../rows.slint";
+import { Progress } from "../media.slint";
+
+export struct FoundServer {
+    name: string,
+    address: string,
+}
+
+// Where the search for a server stands: the frames of the first question.
+export enum ServerSearch { looking, found, none-found, address, checking, no-answer }
+
+export enum SignInMethod { api-key, password }
+
+component Centred inherits HorizontalLayout {
+    alignment: center;
+}
+
+// A link at the height of a touch target, in the middle of the column.
+component LinkLine inherits Centred {
+    in property <Form> form;
+    in property <string> label;
+    callback clicked();
+
+    min-height: root.form == Form.phone ? Theme.size-48 : Theme.size-32;
+
+    VerticalLayout {
+        alignment: center;
+        Link {
+            label: root.label;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+}
+
+// One question's page: the brand beside it (Desktop) or over it (Phone), the step column, and the
+// toast that says what went wrong. The screens inheriting it put their step in the column.
+component StepFrame inherits PageSurface {
+    in property <Form> form;
+    in property <int> step: 1;
+    in property <string> heading;
+    in property <string> sentence;
+    // Shown as an error toast at the foot while it is not empty.
+    in property <string> error-message;
+
+    out property <bool> is-phone: root.form == Form.phone;
+    out property <ButtonSize> button-size: root.is-phone ? ButtonSize.large : ButtonSize.medium;
+    // The design draws no tablet: a window without room for the panel beside the column has the
+    // brand over it, as a phone does.
+    private property <bool> has-brand-panel: !root.is-phone && root.width >= Exception.size-576 + Exception.size-420 + Theme.spacing-32;
+
+    // The design gives the step column a fixed top and no token names it, so it is made of two.
+    private property <length> desktop-step-top: Theme.size-228 + Theme.spacing-20;
+
+    HorizontalLayout {
+        if root.has-brand-panel: BrandPanel {
+            horizontal-stretch: 0;
+            width: Exception.size-576;
+        }
+        VerticalLayout {
+            padding-top: root.has-brand-panel ? root.desktop-step-top : Theme.spacing-24;
+            padding-left: root.is-phone ? Theme.spacing-16 : 0;
+            padding-right: root.is-phone ? Theme.spacing-16 : 0;
+            alignment: start;
+
+            Centred {
+                VerticalLayout {
+                    width: root.is-phone ? root.width - Theme.spacing-32 : Exception.size-420;
+                    spacing: Theme.spacing-16;
+                    alignment: start;
+
+                    if !root.has-brand-panel: BrandHeader {
+                        min-height: Exception.size-216;
+                    }
+                    Centred {
+                        StepMarks {
+                            step: root.step;
+                        }
+                    }
+                    StepIntro {
+                        form: root.form;
+                        heading: root.heading;
+                        sentence: root.sentence;
+                        min-height: root.is-phone ? Exception.size-84 : Exception.size-80;
+                    }
+                    @children
+                }
+            }
+        }
+    }
+    if root.error-message != "": Toast {
+        form: root.form;
+        meaning: ToastMeaning.error;
+        message: root.error-message;
+        x: (parent.width - self.width) / 2;
+        y: parent.height - self.height - (root.is-phone ? Theme.spacing-16 : Theme.spacing-24);
+    }
+}
+
+// Client/Onboarding/Opening: the logo in its rings, the name, and a bar that fills while the app
+// reads what it kept.
+export component OpeningScreen inherits PageSurface {
+    in property <Form> form;
+    // From 0 to 1.
+    in property <float> progress: 0.4;
+
+    private property <bool> is-phone: root.form == Form.phone;
+    // Page-level offsets that no token names; each is made of the nearest tokens.
+    private property <length> logo-top: root.is-phone ? Theme.size-228 + Theme.size-64 : Theme.size-72 + Theme.spacing-1;
+    private property <length> name-top: root.is-phone ? Exception.size-500 : Exception.size-607;
+
+    LogoInRings {
+        form: root.form;
+        width: self.preferred-width;
+        height: self.preferred-height;
+        x: (parent.width - self.width) / 2;
+        y: root.logo-top;
+    }
+    Text {
+        y: root.name-top;
+        width: parent.width;
+        text: "Fonoteca";
+        color: Theme.text-primary;
+        font-size: root.is-phone ? Exception.font-size-20 : Theme.font-size-28;
+        font-weight: Theme.font-weight-semibold;
+        horizontal-alignment: center;
+    }
+    Progress {
+        x: (parent.width - self.width) / 2;
+        y: root.name-top + Theme.size-64;
+        width: Exception.size-160;
+        height: Exception.size-3;
+        value: root.progress;
+    }
+}
+
+// Client/Onboarding/Server: finding the music server, on the network or by its address.
+export component ServerScreen inherits StepFrame {
+    in property <ServerSearch> search: ServerSearch.looking;
+    in property <[FoundServer]> servers;
+    in-out property <string> address;
+    // Draws the address box as focused without taking focus, for galleries and tests.
+    in property <bool> look-focused;
+    callback server-chosen(int);
+    callback look-again();
+    callback type-address-clicked();
+    callback address-help-clicked();
+    callback continue-clicked();
+    callback back-clicked();
+
+    private property <bool> is-asking-address: root.search == ServerSearch.address || root.search == ServerSearch.checking || root.search == ServerSearch.no-answer;
+
+    step: 1;
+    heading: "Connect to your music";
+    sentence: "Fonoteca plays the music on your own server: Fonoteca, Navidrome or Subsonic.";
+    error-message: root.search == ServerSearch.no-answer ? "We couldn't reach a music server there. Check the address and that your server is running." : "";
+
+    if root.search == ServerSearch.looking: Text {
+        text: "Looking on your network…";
+        color: Theme.text-tertiary;
+        font-size: Theme.font-size-14;
+    }
+    if root.search == ServerSearch.looking: SkeletonServerRow { }
+
+    if root.search == ServerSearch.found: Text {
+        text: "On your network";
+        color: Theme.text-tertiary;
+        font-size: Theme.font-size-14;
+    }
+    if root.search == ServerSearch.found: VerticalLayout {
+        for server[index] in root.servers: PhoneListRow {
+            lead: PhoneLead.icon;
+            icon: "display";
+            end: PhoneEnd.chevron;
+            two-lines: true;
+            in-tab-order: true;
+            title: server.name;
+            detail: server.address;
+            clicked => {
+                root.server-chosen(index);
+            }
+        }
+    }
+    if root.search == ServerSearch.found: Centred {
+        Button {
+            kind: ButtonKind.ghost;
+            size: root.button-size;
+            label: "Look again";
+            clicked => {
+                root.look-again();
+            }
+        }
+    }
+
+    if root.search == ServerSearch.none-found: Centred {
+        Icon {
+            name: "server-off";
+            size: Theme.size-40;
+            colour: Theme.text-tertiary;
+        }
+    }
+    if root.search == ServerSearch.none-found: VerticalLayout {
+        spacing: Theme.spacing-8;
+        Text {
+            text: "No servers found";
+            color: Theme.text-primary;
+            font-size: root.is-phone ? Theme.font-size-22 : Theme.font-size-18;
+            font-weight: Theme.font-weight-semibold;
+            min-height: root.is-phone ? Theme.line-height-30 : Theme.line-height-26;
+        }
+        Text {
+            text: "Check that your server is running and that this device is on the same network.";
+            color: Theme.text-secondary;
+            font-size: root.is-phone ? Theme.font-size-16 : Theme.font-size-15;
+            wrap: word-wrap;
+        }
+    }
+    if root.search == ServerSearch.none-found: Button {
+        kind: ButtonKind.primary;
+        size: root.button-size;
+        label: "Look again";
+        clicked => {
+            root.look-again();
+        }
+    }
+
+    if root.is-asking-address: TextField {
+        form: root.form;
+        named: false;
+        text <=> root.address;
+        autofocus: true;
+        look-focused: root.look-focused;
+        accepted => {
+            root.continue-clicked();
+        }
+    }
+    if root.is-asking-address: Button {
+        kind: ButtonKind.primary;
+        size: root.button-size;
+        label: root.search == ServerSearch.checking ? "Connecting…" : root.search == ServerSearch.no-answer ? "Try again" : "Continue";
+        enabled: root.search != ServerSearch.checking;
+        clicked => {
+            root.continue-clicked();
+        }
+    }
+
+    if !root.is-asking-address: LinkLine {
+        form: root.form;
+        label: "Type the address instead";
+        clicked => {
+            root.type-address-clicked();
+        }
+    }
+    if root.is-asking-address: LinkLine {
+        form: root.form;
+        label: "Where do I find my address?";
+        clicked => {
+            root.address-help-clicked();
+        }
+    }
+    if root.is-asking-address: Centred {
+        Button {
+            kind: ButtonKind.ghost;
+            size: root.button-size;
+            label: "Back";
+            clicked => {
+                root.back-clicked();
+            }
+        }
+    }
+}
+
+// Client/Onboarding/Sign in: how to prove who is listening, by API key or by name and password.
+export component SignInScreen inherits StepFrame {
+    // Where the music is, said back under the heading.
+    in property <string> address;
+    in-out property <SignInMethod> method: SignInMethod.api-key;
+    // False when the server takes one way only and the choice is not offered.
+    in property <bool> offers-method-choice: true;
+    // Warns that the connection to the server is not encrypted.
+    in property <bool> connection-is-plain;
+    in-out property <string> api-key;
+    in-out property <string> username;
+    in-out property <string> password;
+    // Draws the box being typed in as focused without taking focus, for galleries and tests.
+    in property <bool> look-focused;
+    callback sign-in-clicked();
+    callback back-clicked();
+
+    step: 2;
+    heading: "Sign in";
+    sentence: "Your music is at " + root.address;
+
+    if root.offers-method-choice: Centred {
+        spacing: Theme.spacing-24;
+        for choice[index] in ["API key", "Username and password"]: VerticalLayout {
+            min-height: root.is-phone ? Theme.size-48 : Theme.size-32;
+            alignment: center;
+            Choice {
+                label: choice;
+                chosen: (index == 0) == (root.method == SignInMethod.api-key);
+                clicked => {
+                    root.method = index == 0 ? SignInMethod.api-key : SignInMethod.password;
+                }
+            }
+        }
+    }
+    if root.connection-is-plain: HorizontalLayout {
+        spacing: Theme.spacing-10;
+        VerticalLayout {
+            alignment: start;
+            Icon {
+                name: "alert";
+                size: Theme.size-20;
+                colour: Theme.status-warning;
+            }
+        }
+        Text {
+            text: "This connection isn't encrypted. Others on your network could see your password.";
+            color: Theme.text-primary;
+            font-size: root.is-phone ? Theme.font-size-16 : Theme.font-size-15;
+            wrap: word-wrap;
+        }
+    }
+    if root.method == SignInMethod.api-key: TextField {
+        form: root.form;
+        label: "API key";
+        text <=> root.api-key;
+        password: true;
+        autofocus: true;
+        look-focused: root.look-focused;
+        accepted => {
+            root.sign-in-clicked();
+        }
+    }
+    if root.method == SignInMethod.password: TextField {
+        form: root.form;
+        label: "Username";
+        text <=> root.username;
+        autofocus: root.username == "";
+        accepted => {
+            root.sign-in-clicked();
+        }
+    }
+    if root.method == SignInMethod.password: TextField {
+        form: root.form;
+        label: "Password";
+        text <=> root.password;
+        password: true;
+        autofocus: root.username != "";
+        look-focused: root.look-focused;
+        accepted => {
+            root.sign-in-clicked();
+        }
+    }
+    Button {
+        kind: ButtonKind.primary;
+        size: root.button-size;
+        label: "Sign in";
+        enabled: root.method == SignInMethod.api-key ? root.api-key != "" : root.username != "" && root.password != "";
+        clicked => {
+            root.sign-in-clicked();
+        }
+    }
+    Centred {
+        Button {
+            kind: ButtonKind.ghost;
+            size: root.button-size;
+            label: "Back";
+            clicked => {
+                root.back-clicked();
+            }
+        }
+    }
+}
+
+// Client/Onboarding/ListenBrainz: the optional last question, the token that links the account.
+export component ListenBrainzScreen inherits StepFrame {
+    in-out property <string> token;
+    callback connect-clicked();
+    callback token-help-clicked();
+    callback back-clicked();
+    callback skip-clicked();
+
+    step: 3;
+    heading: "Add ListenBrainz";
+    sentence: "Optional: see your listening stats and keep your loved tracks in step.";
+
+    TextField {
+        form: root.form;
+        label: "User token";
+        placeholder: "Optional";
+        text <=> root.token;
+        password: true;
+        autofocus: true;
+        accepted => {
+            root.connect-clicked();
+        }
+    }
+    Button {
+        kind: ButtonKind.primary;
+        size: root.button-size;
+        label: "Connect";
+        enabled: root.token != "";
+        clicked => {
+            root.connect-clicked();
+        }
+    }
+    LinkLine {
+        form: root.form;
+        label: "Find your token on listenbrainz.org";
+        clicked => {
+            root.token-help-clicked();
+        }
+    }
+    Centred {
+        spacing: Theme.spacing-8;
+        Button {
+            kind: ButtonKind.ghost;
+            size: root.button-size;
+            label: "Back";
+            clicked => {
+                root.back-clicked();
+            }
+        }
+        Button {
+            kind: ButtonKind.ghost;
+            size: root.button-size;
+            label: "Skip";
+            clicked => {
+                root.skip-clicked();
+            }
+        }
+    }
+}

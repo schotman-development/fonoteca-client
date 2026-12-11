@@ -1,0 +1,241 @@
+// Client/Search · Desktop and Phone: the words typed, and what the library holds for them in
+// shelves and lists. The design's Start (nothing typed yet), Playlists and Nothing matches frames
+// are this screen with other data: an empty query, only some sections, and no section at all.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { SidebarPage, BottomBarPage, EmptyState } from "../../chrome.slint";
+import { Form, SearchField } from "../../overlays.slint";
+import { PageTitle, ShelfHeading, TrackRow, TrackLead, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
+import { TileArtwork } from "../../media.slint";
+import { Shell, CommandGroup } from "shell.slint";
+import { TileSummary } from "../../media.slint";
+import { TileShelf } from "../../rows.slint";
+
+export struct TrackResult {
+    title: string,
+    artists: string,
+    length: string,
+    cover: image,
+    loved: bool,
+}
+
+export struct CompositionResult {
+    title: string,
+    detail: string,
+    cover: image,
+    loved: bool,
+}
+
+export enum SearchSection { artists, albums, composers, playlists, saved-stations, radio-directory }
+
+component ResultTiles inherits VerticalLayout {
+    in property <Form> form;
+    in property <string> title;
+    in property <[TileSummary]> tiles;
+    in property <TileArtwork> artwork: TileArtwork.cover;
+    callback tile-clicked(int);
+
+    in property <length> side;
+    padding-left: root.side;
+
+    TileShelf {
+        form: root.form;
+        title: root.title;
+        tiles: root.tiles;
+        artwork: root.artwork;
+        has-see-all: false;
+        has-refresh: false;
+        has-arrows: false;
+        tile-clicked(index) => { root.tile-clicked(index); }
+    }
+}
+
+component SearchResults inherits Flickable {
+    in property <Form> form;
+    in property <string> query;
+    in property <[TileSummary]> artists;
+    in property <[TileSummary]> albums;
+    in property <[TrackResult]> tracks;
+    in property <[TileSummary]> composers;
+    in property <[CompositionResult]> compositions;
+    in property <[TileSummary]> playlists;
+    in property <[TileSummary]> saved-stations;
+    in property <[TileSummary]> radio-directory;
+    callback tile-clicked(SearchSection, int);
+    callback track-clicked(int);
+    callback track-menu-clicked(int);
+    callback track-loved-toggled(int);
+    callback composition-clicked(int);
+    callback composition-menu-clicked(int);
+    callback composition-loved-toggled(int);
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <Form> row-form: root.is-phone ? Form.phone : Form.desktop;
+    private property <bool> nothing-found: root.query != "" && root.artists.length + root.albums.length + root.tracks.length + root.composers.length + root.compositions.length + root.playlists.length + root.saved-stations.length + root.radio-directory.length == 0;
+    private property <length> section-side: root.is-phone ? Theme.spacing-16 : Margins.page;
+
+    vertical-stretch: 1;
+    content-height: page.preferred-height;
+
+    page := VerticalLayout {
+        spacing: root.is-phone ? Theme.spacing-24 : Theme.spacing-32;
+        alignment: start;
+        padding-top: root.is-phone ? Theme.spacing-4 : Theme.spacing-8;
+        padding-bottom: root.is-phone ? Theme.spacing-16 : Theme.spacing-24;
+
+        if root.nothing-found: VerticalLayout {
+            padding-left: root.section-side;
+            padding-right: root.is-phone ? 0 : root.section-side;
+            EmptyState {
+                form: root.form;
+                icon: "search";
+                message: "Nothing matches.";
+            }
+        }
+        if root.artists.length > 0: ResultTiles { form: root.form; side: root.section-side; title: "Artists"; tiles: root.artists; artwork: TileArtwork.person; tile-clicked(index) => { root.tile-clicked(SearchSection.artists, index); } }
+        if root.albums.length > 0: ResultTiles { form: root.form; side: root.section-side; title: "Albums"; tiles: root.albums; tile-clicked(index) => { root.tile-clicked(SearchSection.albums, index); } }
+        if root.tracks.length > 0: VerticalLayout {
+            VerticalLayout {
+                padding-left: root.section-side;
+                ShelfHeading { form: root.row-form; title: "Tracks"; has-see-all: false; has-refresh: false; has-arrows: false; }
+            }
+            VerticalLayout {
+                padding-left: root.is-phone ? 0 : Margins.table;
+                padding-right: root.is-phone ? 0 : Margins.table;
+                for track[index] in root.tracks: HorizontalLayout {
+                    if !root.is-phone: TrackRow {
+                        lead: TrackLead.cover;
+                        two-lines: true;
+                        striped: mod(index, 2) == 1;
+                        title: track.title;
+                        artists: track.artists;
+                        length: track.length;
+                        loved: track.loved;
+                        cover: track.cover;
+                        clicked => { root.track-clicked(index); }
+                        heart-clicked => { root.track-loved-toggled(index); }
+                        menu-clicked => { root.track-menu-clicked(index); }
+                    }
+                    if root.is-phone: PhoneListRow {
+                        lead: PhoneLead.square-cover;
+                        end: PhoneEnd.menu;
+                        two-lines: true;
+                        wraps: true;
+                        title: track.title;
+                        detail: track.artists;
+                        loved: track.loved;
+                        cover: track.cover;
+                        clicked => { root.track-clicked(index); }
+                        menu-clicked => { root.track-menu-clicked(index); }
+                    }
+                }
+            }
+        }
+        if root.composers.length > 0: ResultTiles { form: root.form; side: root.section-side; title: "Composers"; tiles: root.composers; artwork: TileArtwork.person; tile-clicked(index) => { root.tile-clicked(SearchSection.composers, index); } }
+        if root.compositions.length > 0: VerticalLayout {
+            VerticalLayout {
+                padding-left: root.section-side;
+                ShelfHeading { form: root.row-form; title: "Compositions"; has-see-all: false; has-refresh: false; has-arrows: false; }
+            }
+            VerticalLayout {
+                padding-left: root.is-phone ? 0 : Margins.table;
+                padding-right: root.is-phone ? 0 : Margins.table;
+                for composition[index] in root.compositions: HorizontalLayout {
+                    if !root.is-phone: TrackRow {
+                        lead: TrackLead.cover;
+                        two-lines: true;
+                        striped: mod(index, 2) == 1;
+                        has-length: false;
+                        has-actions: false;
+                        title: composition.title;
+                        artists: composition.detail;
+                        cover: composition.cover;
+                        loved: composition.loved;
+                        clicked => { root.composition-clicked(index); }
+                        heart-clicked => { root.composition-loved-toggled(index); }
+                        menu-clicked => { root.composition-menu-clicked(index); }
+                    }
+                    if root.is-phone: PhoneListRow {
+                        lead: PhoneLead.square-cover;
+                        end: PhoneEnd.chevron;
+                        two-lines: true;
+                        wraps: true;
+                        title: composition.title;
+                        detail: composition.detail;
+                        cover: composition.cover;
+                        clicked => { root.composition-clicked(index); }
+                    }
+                }
+            }
+        }
+        if root.playlists.length > 0: ResultTiles { form: root.form; side: root.section-side; title: "Playlists"; tiles: root.playlists; artwork: TileArtwork.mosaic; tile-clicked(index) => { root.tile-clicked(SearchSection.playlists, index); } }
+        if root.saved-stations.length > 0: ResultTiles { form: root.form; side: root.section-side; title: "Saved stations"; tiles: root.saved-stations; tile-clicked(index) => { root.tile-clicked(SearchSection.saved-stations, index); } }
+        if root.radio-directory.length > 0: ResultTiles { form: root.form; side: root.section-side; title: "Radio directory"; tiles: root.radio-directory; tile-clicked(index) => { root.tile-clicked(SearchSection.radio-directory, index); } }
+    }
+}
+
+export component SearchScreen inherits Shell {
+    in property <[TileSummary]> artists;
+    in property <[TileSummary]> albums;
+    in property <[TrackResult]> tracks;
+    in property <[TileSummary]> composers;
+    in property <[CompositionResult]> compositions;
+    in property <[TileSummary]> playlist-results;
+    in property <[TileSummary]> saved-stations;
+    in property <[TileSummary]> radio-directory;
+    callback tile-clicked(SearchSection, int);
+    callback track-clicked(int);
+    callback track-menu-clicked(int);
+    callback track-loved-toggled(int);
+    callback composition-clicked(int);
+    callback composition-menu-clicked(int);
+    callback composition-loved-toggled(int);
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    sidebar-page: SidebarPage.none;
+    bottom-bar-page: BottomBarPage.home;
+    search-autofocus: true;
+
+    // The desktop types in the top bar, which the shell already holds; the phone types in a
+    // field pinned over the results.
+    if root.is-phone: VerticalLayout {
+        padding-top: Theme.spacing-4;
+        padding-bottom: Theme.spacing-16;
+        padding-left: Theme.spacing-16;
+        padding-right: Theme.spacing-16;
+        SearchField {
+            form: Form.phone;
+            text <=> root.query;
+        }
+    }
+    if !root.is-phone: VerticalLayout {
+        padding-top: Theme.spacing-8;
+        padding-left: Margins.page;
+        padding-right: Margins.page;
+        padding-bottom: Theme.spacing-16;
+        PageTitle {
+            title: "Search";
+            count: root.query == "" ? "" : "“\{root.query}”";
+        }
+    }
+    SearchResults {
+        form: root.form;
+        query: root.query;
+        artists: root.artists;
+        albums: root.albums;
+        tracks: root.tracks;
+        composers: root.composers;
+        compositions: root.compositions;
+        playlists: root.playlist-results;
+        saved-stations: root.saved-stations;
+        radio-directory: root.radio-directory;
+        tile-clicked(section, index) => { root.tile-clicked(section, index); }
+        track-clicked(index) => { root.track-clicked(index); }
+        track-menu-clicked(index) => { root.track-menu-clicked(index); }
+        track-loved-toggled(index) => { root.track-loved-toggled(index); }
+        composition-clicked(index) => { root.composition-clicked(index); }
+        composition-menu-clicked(index) => { root.composition-menu-clicked(index); }
+        composition-loved-toggled(index) => { root.composition-loved-toggled(index); }
+    }
+}

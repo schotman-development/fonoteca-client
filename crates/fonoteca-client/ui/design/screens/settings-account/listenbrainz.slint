@@ -1,0 +1,94 @@
+// Client/Settings/ListenBrainz: whether a token is set for the account, the box to paste a new one
+// in, and the answer when ListenBrainz does not accept it.
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { PageSurface } from "../../chrome.slint";
+import { Form, TextField } from "../../overlays.slint";
+import { Button, ButtonKind, ButtonSize } from "../../actions.slint";
+import { SettingsShell, SettingsPage, SettingsPages, PlayingTrack } from "shell.slint";
+import { PageNote } from "parts.slint";
+
+export component ListenBrainzScreen inherits PageSurface {
+    in property <Form> form <=> frame.form;
+    in property <bool> can-go-back <=> frame.can-go-back;
+    in property <bool> can-go-forward <=> frame.can-go-forward;
+    in property <[string]> playlists <=> frame.playlists;
+    in property <PlayingTrack> playing-track <=> frame.playing-track;
+    callback page-selected <=> frame.page-selected;
+    callback tab-selected <=> frame.tab-selected;
+    callback playlist-selected <=> frame.playlist-selected;
+    callback playlists-more <=> frame.playlists-more;
+    callback back <=> frame.back;
+    callback forward <=> frame.forward;
+    callback settings <=> frame.settings;
+    callback account <=> frame.account;
+    callback search-clicked <=> frame.search-clicked;
+    // "A token is set, for chris. It stays when you sign out." or "No token is set."
+    in property <string> status;
+    in property <bool> has-token;
+    in-out property <string> token;
+    // ListenBrainz has answered that it does not accept what was pasted.
+    in property <bool> token-refused;
+    callback settings-page-selected(int);
+    callback token-saved();
+    callback token-removed();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <ButtonSize> button-size: root.is-phone ? ButtonSize.large : ButtonSize.medium;
+
+    frame := SettingsShell {
+        width: root.width;
+        height: root.height;
+        crumbs: [@tr("Settings"), @tr("ListenBrainz")];
+        SettingsPage {
+            form: root.form;
+            window-width: root.width;
+            title: @tr("ListenBrainz");
+            current-page: SettingsPages.listenbrainz;
+            column-top: Theme.spacing-8;
+            page-selected(index) => {
+                root.settings-page-selected(index);
+            }
+
+            PageNote {
+                form: root.form;
+                text: root.status;
+            }
+            TextField {
+                form: root.form;
+                label: @tr("User token");
+                placeholder: @tr("Paste a new token");
+                text <=> root.token;
+                password: true;
+                max-width: root.is-phone ? Theme.size-380 : Exception.size-420;
+            }
+            if root.token-refused: PageNote {
+                form: root.form;
+                failed: true;
+                text: @tr("ListenBrainz doesn't accept this token.");
+            }
+            HorizontalLayout {
+                spacing: Theme.spacing-8;
+                alignment: start;
+                Button {
+                    kind: root.token != "" ? ButtonKind.primary : ButtonKind.secondary;
+                    size: root.button-size;
+                    label: root.has-token ? @tr("Replace token") : @tr("Set token");
+                    enabled: root.token != "";
+                    clicked => {
+                        root.token-saved();
+                    }
+                }
+                Button {
+                    kind: ButtonKind.secondary;
+                    size: root.button-size;
+                    label: @tr("Remove token");
+                    enabled: root.has-token;
+                    clicked => {
+                        root.token-removed();
+                    }
+                }
+            }
+        }
+    }
+}

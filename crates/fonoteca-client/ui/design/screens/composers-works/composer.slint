@@ -1,0 +1,90 @@
+// Client/Composer, in both forms: one composer under the round picture and name, with the
+// compositions the library holds of them. Composed from base components and Theme tokens only.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { SidebarPage, BottomBarPage, RecordHeader, RecordPicture } from "../../chrome.slint";
+import { Form } from "../../overlays.slint";
+import { RowState, CompositionRow, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
+import { Shell } from "../home-browse-search/shell.slint";
+
+export struct ComposerWork {
+    title: string,
+    // The years it was written in and how many albums hold it, each for the desktop's columns.
+    years: string,
+    albums: string,
+    // The phone's second line: the same two facts in one.
+    detail: string,
+    cover: image,
+    state: RowState,
+    // The design tints every second line; the glue counts them.
+    striped: bool,
+}
+
+export component ComposerScreen inherits Shell {
+    in property <string> name;
+    in property <string> facts;
+    in property <image> picture;
+    in property <[ComposerWork]> works;
+    callback work-clicked(int);
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    sidebar-page: SidebarPage.composers;
+    bottom-bar-page: BottomBarPage.library;
+
+    flick := Flickable {
+        content-height: page.preferred-height;
+        content-width: self.width;
+
+        page := VerticalLayout {
+            padding-top: root.is-phone ? Theme.spacing-4 : Theme.spacing-8;
+            padding-bottom: Theme.spacing-24;
+            alignment: start;
+
+            VerticalLayout {
+                padding-left: root.is-phone ? Theme.spacing-16 : Margins.page;
+                padding-right: root.is-phone ? Theme.spacing-16 : Margins.page;
+                padding-bottom: Theme.spacing-16;
+                RecordHeader {
+                    has-actions: false;
+                    max-width: root.is-phone ? root.width - 2 * Theme.spacing-16 : root.width;
+                    form: root.form;
+                    picture: RecordPicture.round;
+                    kind: @tr("Composer");
+                    title: root.name;
+                    facts: root.facts;
+                    art: root.picture;
+                }
+            }
+            VerticalLayout {
+                padding-left: root.is-phone ? 0px : Margins.table;
+                padding-right: root.is-phone ? 0px : Margins.table;
+                for work[index] in root.works: VerticalLayout {
+                    if !root.is-phone: CompositionRow {
+                        state: work.state;
+                        title: work.title;
+                        years: work.years;
+                        albums: work.albums;
+                        cover: work.cover;
+                        striped: work.striped;
+                        clicked => {
+                            root.work-clicked(index);
+                        }
+                    }
+                    if root.is-phone: PhoneListRow {
+                        lead: PhoneLead.square-cover;
+                        end: PhoneEnd.none;
+                        two-lines: true;
+                        title: work.title;
+                        detail: work.detail;
+                        cover: work.cover;
+                        striped: work.striped;
+                        clicked => {
+                            root.work-clicked(index);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

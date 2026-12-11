@@ -1,0 +1,205 @@
+// Client/Tag, in both forms: the songs carrying one tag, as a column table (a list on the phone),
+// with the filter, Columns, its menu and Play above them. The Delete question is a state of it.
+// Composed from base components and Theme tokens only.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { PageSurface, SidebarPage, BottomBarPage } from "../../chrome.slint";
+import { Form, FilterField, DialogAction } from "../../overlays.slint";
+import { Button, ButtonKind, ButtonSize, PlaySplitButton } from "../../actions.slint";
+import { PageTitle } from "../../rows.slint";
+import { PlayingTrack } from "../albums.slint";
+import { CrumbPage } from "page.slint";
+import { TableColumn, TrackLine, TrackTable, TrackList } from "parts.slint";
+import { TagDialog } from "dialog.slint";
+
+export { TableColumn, TrackLine }
+
+export component TagScreen inherits PageSurface {
+    in property <Form> form <=> page.form;
+    in property <[string]> playlists <=> page.playlists;
+    in property <PlayingTrack> playing-track <=> page.playing-track;
+    in property <bool> can-go-back <=> page.can-go-back;
+    in property <bool> can-go-forward <=> page.can-go-forward;
+    in property <[string]> crumbs <=> page.crumbs;
+    callback back <=> page.back;
+    callback forward <=> page.forward;
+    callback search <=> page.search;
+    callback settings <=> page.settings;
+    callback account <=> page.account;
+    callback sidebar-page-selected <=> page.sidebar-page-selected;
+    callback bottom-bar-page-selected <=> page.bottom-bar-page-selected;
+    callback playlist-selected <=> page.playlist-selected;
+
+    in property <string> title;
+    in property <[TableColumn]> columns;
+    in property <[TrackLine]> tracks;
+    in-out property <string> filter-text;
+    in property <bool> delete-open;
+    in property <string> delete-title;
+
+    callback columns-clicked();
+    callback menu-clicked();
+    callback play-clicked();
+    callback play-more-clicked();
+    callback column-sorted(int);
+    callback track-clicked(int);
+    callback heart-clicked(int);
+    callback track-menu-clicked(int);
+    callback delete-confirmed();
+    callback delete-cancelled();
+
+    private property <bool> phone: root.form == Form.phone;
+
+    page := CrumbPage {
+        width: root.width;
+        height: root.height;
+        has-current-crumb: false;
+        sidebar-page: SidebarPage.tags;
+        bottom-bar-page: BottomBarPage.browse;
+        if !root.phone: VerticalLayout {
+            padding-top: Theme.spacing-8;
+            padding-bottom: Theme.spacing-24;
+            alignment: start;
+
+            VerticalLayout {
+                padding-left: Margins.page;
+                padding-right: Margins.page;
+                padding-bottom: Theme.spacing-8;
+                PageTitle {
+                    title: root.title;
+                    VerticalLayout {
+                        alignment: center;
+                        HorizontalLayout {
+                            spacing: Theme.spacing-8;
+                            FilterField {
+                                text <=> root.filter-text;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    kind: ButtonKind.ghost;
+                                    size: ButtonSize.medium;
+                                    icon: "columns";
+                                    label: @tr("Columns");
+                                    compact: root.width < Theme.compact-actions-breakpoint;
+                                    clicked => {
+                                        root.columns-clicked();
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Button {
+                                    kind: ButtonKind.ghost;
+                                    size: ButtonSize.medium;
+                                    icon: "more";
+                                    clicked => {
+                                        root.menu-clicked();
+                                    }
+                                }
+                            }
+                            PlaySplitButton {
+                                play-clicked => {
+                                    root.play-clicked();
+                                }
+                                more-clicked => {
+                                    root.play-more-clicked();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            TrackTable {
+                columns: root.columns;
+                tracks: root.tracks;
+                column-sorted(index) => {
+                    root.column-sorted(index);
+                }
+                track-clicked(index) => {
+                    root.track-clicked(index);
+                }
+                heart-clicked(index) => {
+                    root.heart-clicked(index);
+                }
+                menu-clicked(index) => {
+                    root.track-menu-clicked(index);
+                }
+            }
+        }
+        if root.phone: VerticalLayout {
+            padding-top: Theme.spacing-4;
+            padding-bottom: Theme.spacing-16;
+            spacing: Theme.spacing-8;
+            alignment: start;
+
+            VerticalLayout {
+                padding-left: Theme.spacing-16;
+                padding-right: Theme.spacing-16;
+                padding-bottom: Theme.spacing-8;
+                spacing: Theme.spacing-8;
+                PageTitle {
+                    form: Form.phone;
+                    title: root.title;
+                    Button {
+                        kind: ButtonKind.ghost;
+                        size: ButtonSize.large;
+                        icon: "columns";
+                        clicked => {
+                            root.columns-clicked();
+                        }
+                    }
+                    Button {
+                        kind: ButtonKind.ghost;
+                        size: ButtonSize.large;
+                        icon: "more";
+                        clicked => {
+                            root.menu-clicked();
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: start;
+                    PlaySplitButton {
+                        phone: true;
+                        play-clicked => {
+                            root.play-clicked();
+                        }
+                        more-clicked => {
+                            root.play-more-clicked();
+                        }
+                    }
+                }
+                FilterField {
+                    form: Form.phone;
+                    text <=> root.filter-text;
+                }
+            }
+            TrackList {
+                tracks: root.tracks;
+                track-clicked(index) => {
+                    root.track-clicked(index);
+                }
+                menu-clicked(index) => {
+                    root.track-menu-clicked(index);
+                }
+            }
+        }
+    }
+
+    if root.delete-open: TagDialog {
+        width: root.width;
+        height: root.height;
+        form: root.form;
+        title: root.delete-title;
+        note: @tr("The tracks stay.");
+        action: DialogAction.danger;
+        action-label: @tr("Delete");
+        confirmed => {
+            root.delete-confirmed();
+        }
+        cancelled => {
+            root.delete-cancelled();
+        }
+    }
+}

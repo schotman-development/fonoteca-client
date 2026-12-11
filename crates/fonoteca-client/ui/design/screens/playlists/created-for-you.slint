@@ -1,0 +1,123 @@
+// Client/Created for you, in both forms: a playlist ListenBrainz made for the reader, under its
+// banner, with Play and the way to keep it in the library; once kept, the button says Saved.
+// Composed from base components and Theme tokens only.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { PageSurface, RecordHeader, RecordPicture, CreatedForYouBanner } from "../../chrome.slint";
+import { Button, ButtonKind, ButtonSize, PlaySplitButton } from "../../actions.slint";
+import { Form } from "../../overlays.slint";
+import { ColumnsLine } from "../../rows.slint";
+import { PlaylistsPage, PlayingTrack, PlaylistColumn, PlaylistSong, SongList } from "parts.slint";
+
+export { PlayingTrack, PlaylistColumn, PlaylistSong }
+
+export component CreatedForYouScreen inherits PageSurface {
+    in property <Form> form <=> page.form;
+    in property <[string]> playlists <=> page.playlists;
+    in property <PlayingTrack> playing-track <=> page.playing-track;
+    in property <[string]> trail <=> page.trail;
+    in property <bool> can-go-back <=> page.can-go-back;
+    in property <bool> can-go-forward <=> page.can-go-forward;
+    callback back <=> page.back;
+    callback forward <=> page.forward;
+    callback settings <=> page.settings;
+    callback account <=> page.account;
+    callback search <=> page.search;
+    callback sidebar-page-selected <=> page.sidebar-page-selected;
+    callback bottom-bar-page-selected <=> page.bottom-bar-page-selected;
+    callback playlist-selected <=> page.playlist-selected;
+
+    in property <image> banner-art;
+    in property <string> banner-name;
+    in property <string> title;
+    in property <string> facts;
+    // Kept in the library: the button turns to Saved.
+    in property <bool> saved;
+    in property <[PlaylistColumn]> columns;
+    in property <[PlaylistSong]> songs;
+
+    callback play-clicked();
+    callback play-options-clicked();
+    callback save-clicked();
+    callback columns-clicked();
+    callback column-sorted(int);
+    callback song-clicked(int);
+    callback song-heart-clicked(int);
+    callback song-menu-clicked(int);
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <length> page-margin: root.is-phone ? Theme.spacing-16 : Margins.page;
+
+    page := PlaylistsPage {
+        width: parent.width;
+        height: parent.height;
+
+        VerticalLayout {
+            padding-top: root.is-phone ? Theme.spacing-4 : Theme.spacing-8;
+            padding-left: root.page-margin;
+            padding-right: root.page-margin;
+            spacing: root.is-phone ? Theme.spacing-16 : Theme.spacing-24;
+            CreatedForYouBanner {
+                form: root.form;
+                art: root.banner-art;
+                name: root.banner-name;
+            }
+            RecordHeader {
+                min-height: self.preferred-height;
+                form: root.form;
+                picture: RecordPicture.none;
+                kind: @tr("Created for you");
+                title: root.title;
+                facts: root.facts;
+
+                HorizontalLayout {
+                    spacing: Theme.spacing-4;
+                    alignment: start;
+                    PlaySplitButton {
+                        phone: root.is-phone;
+                        play-clicked => {
+                            root.play-clicked();
+                        }
+                        more-clicked => {
+                            root.play-options-clicked();
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        Button {
+                            kind: root.saved ? ButtonKind.active : ButtonKind.secondary;
+                            size: root.is-phone ? ButtonSize.large : ButtonSize.medium;
+                            icon: root.saved ? "check" : "";
+                            label: root.saved ? @tr("Saved") : @tr("Save to library");
+                            clicked => {
+                                root.save-clicked();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if !root.is-phone: ColumnsLine {
+            clicked => {
+                root.columns-clicked();
+            }
+        }
+        SongList {
+            form: root.form;
+            columns: root.columns;
+            songs: root.songs;
+            column-sorted(index) => {
+                root.column-sorted(index);
+            }
+            song-clicked(index) => {
+                root.song-clicked(index);
+            }
+            song-heart-clicked(index) => {
+                root.song-heart-clicked(index);
+            }
+            song-menu-clicked(index) => {
+                root.song-menu-clicked(index);
+            }
+        }
+    }
+}

@@ -1,0 +1,77 @@
+// The lyrics of what plays, in the sheet of a desktop and the sheet of a phone: synced lines, plain
+// text, none, or a state that says why there are none.
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { Form } from "../../overlays.slint";
+import { LyricLine } from "../../rows.slint";
+import { LyricsState } from "../../player.slint";
+
+export enum LyricsContent { synced, plain, none, looking, failed }
+
+export struct LyricsLineText {
+    text: string,
+    // The line sung now.
+    current: bool,
+}
+
+export component LyricsView inherits VerticalLayout {
+    in property <Form> form;
+    in property <LyricsContent> content: LyricsContent.synced;
+    in property <[LyricsLineText]> lines;
+    in property <string> plain-text;
+    // Empty says what the design says: the server did not send them.
+    in property <string> advice;
+    callback line-clicked(int);
+    callback retried();
+
+    private property <bool> phone: root.form == Form.phone;
+
+    if root.content == LyricsContent.synced: Flickable {
+        VerticalLayout {
+            padding-left: Theme.spacing-8;
+            padding-right: Theme.spacing-8;
+            alignment: start;
+            for line[index] in root.lines: LyricLine {
+                form: root.phone ? Form.phone : Form.desktop;
+                current: line.current;
+                line: line.text;
+                clicked => {
+                    root.line-clicked(index);
+                }
+            }
+        }
+    }
+    if root.content == LyricsContent.plain: Flickable {
+        VerticalLayout {
+            padding-top: Theme.spacing-64;
+            padding-bottom: Exception.spacing-104;
+            alignment: start;
+            Text {
+                text: root.plain-text;
+                color: Theme.text-primary;
+                font-size: root.phone ? Exception.font-size-26 : Theme.font-size-28;
+                font-weight: Theme.font-weight-semibold;
+                wrap: word-wrap;
+            }
+        }
+    }
+    if root.content == LyricsContent.none: VerticalLayout {
+        alignment: start;
+        Text {
+            text: @tr("No lyrics for this song.");
+            color: Theme.text-secondary;
+            font-size: Theme.font-size-15;
+        }
+    }
+    if root.content == LyricsContent.looking: LyricsState {
+        headline: @tr("Looking for the lyrics…");
+    }
+    if root.content == LyricsContent.failed: LyricsState {
+        problem: true;
+        headline: @tr("We couldn't get the lyrics");
+        advice: root.advice == "" ? @tr("Your music server didn't send them.") : root.advice;
+        retried => {
+            root.retried();
+        }
+    }
+}

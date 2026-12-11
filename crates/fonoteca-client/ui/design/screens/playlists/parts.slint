@@ -1,0 +1,382 @@
+// Pieces the Playlists, Playlist and Created for you screens share: the page they sit in, the
+// menus and sheets they open, the dialogs and the tile grid. Composed from base components and
+// Theme tokens only.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { PageSurface, Sidebar, SidebarPage, TopBar, PhoneTopBar, BottomBar, BottomBarPage, Trail, Breadcrumb, VerticalRule } from "../../chrome.slint";
+import { Button, ButtonKind, ButtonSize, PlaySplitButton } from "../../actions.slint";
+import { PageFrame } from "../../frame.slint";
+import { Form, MenuEntry, MenuChoice, MenuEntryKind, SheetHandle, SheetHeading, DialogLayer, DialogHeading, DialogButtons, DialogAction, TextField } from "../../overlays.slint";
+import { PlayerBar, MiniPlayer } from "../../player.slint";
+import { RowState, SortDirection, ColumnAlign, TableHeader, ColumnHeading, TableRow, WorkRow, WorkRows, PhoneListRow, PhoneLead } from "../../rows.slint";
+import { MediaTile, TileArtwork, TileForm, BadgeMeaning } from "../../media.slint";
+import { PlayingTrack } from "../albums.slint";
+import { Panel, Scrim } from "../../overlays.slint";
+
+export { PlayingTrack }
+
+// One line of a menu. A submenu line is lit while its submenu shows.
+export struct MenuItem {
+    label: string,
+    kind: MenuEntryKind,
+    submenu-open: bool,
+}
+
+// The page frame with the Playlists page lit; the children are what scrolls.
+export component PlaylistsPage inherits PageSurface {
+    in property <Form> form <=> frame.form;
+    in property <[string]> playlists <=> frame.playlists;
+    in property <PlayingTrack> playing-track <=> frame.playing-track;
+    // The steps after the app's name; the last is the page shown.
+    in property <[string]> trail <=> frame.crumbs;
+    in property <bool> can-go-back <=> frame.can-go-back;
+    in property <bool> can-go-forward <=> frame.can-go-forward;
+    callback back <=> frame.back;
+    callback forward <=> frame.forward;
+    callback settings <=> frame.settings;
+    callback account <=> frame.account;
+    callback search <=> frame.search;
+    callback sidebar-page-selected <=> frame.page-selected;
+    callback bottom-bar-page-selected <=> frame.tab-selected;
+    callback playlist-selected <=> frame.playlist-selected;
+
+    frame := PageFrame {
+        width: root.width;
+        height: root.height;
+        sidebar-page: SidebarPage.playlists;
+        bottom-bar-page: BottomBarPage.library;
+        can-go-back: true;
+        scroller := Flickable {
+            vertical-stretch: 1;
+            // Left to itself the height that scrolls lags behind children that arrive later.
+            content-height: column.height;
+            // Without its own height the layout is squeezed to the window's, and the page overlaps itself.
+            column := VerticalLayout {
+                y: 0;
+                alignment: start;
+                height: max(self.preferred-height, scroller.height);
+                @children
+            }
+        }
+    }
+}
+
+// The lines of one menu, in a desktop box or a phone sheet.
+export component ActionLines inherits VerticalLayout {
+    in property <Form> form;
+    in property <[MenuItem]> items;
+    callback picked(int);
+
+    for item[index] in root.items: MenuEntry {
+        form: root.form;
+        kind: item.kind;
+        label: item.label;
+        submenu-open: item.submenu-open;
+        triggered => {
+            root.picked(index);
+        }
+    }
+}
+
+// The choices of a submenu, or of a phone sheet's second page. The first is the one the keyboard
+// is on, as the design draws it.
+export component ChoiceLines inherits VerticalLayout {
+    in property <Form> form;
+    in property <[string]> choices;
+    callback picked(int);
+
+    for choice[index] in root.choices: MenuChoice {
+        form: root.form;
+        label: choice;
+        highlighted: index == 0 && root.form == Form.desktop;
+        triggered => {
+            root.picked(index);
+        }
+    }
+}
+
+// A desktop menu: the raised box hung at a place the screen is given, with its submenu beside it
+// (to its left when the page has no room on the right).
+export component HangingActions inherits PageSurface {
+    in property <length> menu-x;
+    in property <length> menu-y;
+    in property <[MenuItem]> items;
+    // Which line the submenu belongs to, and what it offers; none while it is shut.
+    in property <int> submenu-line: -1;
+    in property <[string]> submenu-choices;
+    callback picked(int);
+    callback submenu-picked(int);
+
+    // The menu floats over the page, so the page shows around it.
+    background: transparent;
+
+    private property <length> submenu-side: root.menu-x + Exception.size-240 + Theme.spacing-4 + Exception.size-264 > root.width
+        ? root.menu-x - Theme.spacing-4 - Exception.size-264
+        : root.menu-x + Exception.size-240 + Theme.spacing-4;
+
+    Panel {
+        floating: true;
+        x: root.menu-x;
+        y: root.menu-y;
+        width: Exception.size-240;
+        height: self.preferred-height;
+        ActionLines {
+            form: Form.desktop;
+            items: root.items;
+            picked(index) => {
+                root.picked(index);
+            }
+        }
+    }
+    if root.submenu-line >= 0: Panel {
+        floating: true;
+        x: root.submenu-side;
+        y: root.menu-y + root.submenu-line * Theme.size-36;
+        width: Exception.size-264;
+        height: self.preferred-height;
+        ChoiceLines {
+            form: Form.desktop;
+            choices: root.submenu-choices;
+            picked(index) => {
+                root.submenu-picked(index);
+            }
+        }
+    }
+}
+
+// What the dialogs of the playlist screens ask.
+export enum PlaylistDialog { none, new, rename, delete }
+
+// A dialog over a veil, in the middle of the window: the question, the name field when the
+// dialog asks for a name, and its answers.
+export component PlaylistDialogLayer inherits DialogLayer {
+    in property <PlaylistDialog> dialog;
+    // The playlist a rename or a delete is about.
+    in property <string> playlist-name;
+    in-out property <string> name;
+    callback confirmed();
+    callback cancelled();
+
+    private property <bool> asks-name: root.dialog == PlaylistDialog.new || root.dialog == PlaylistDialog.rename;
+
+    DialogHeading {
+        form: root.form;
+        title: root.dialog == PlaylistDialog.new ? @tr("New playlist")
+            : root.dialog == PlaylistDialog.rename ? @tr("Rename playlist")
+            : @tr("Delete “{}”?", root.playlist-name);
+    }
+    if root.asks-name: TextField {
+        form: root.form;
+        label: @tr("Name");
+        text <=> root.name;
+        autofocus: true;
+        look-focused: true;
+    }
+    DialogButtons {
+        form: root.form;
+        action: root.dialog == PlaylistDialog.delete ? DialogAction.danger : DialogAction.primary;
+        action-label: root.dialog == PlaylistDialog.new ? @tr("Create")
+            : root.dialog == PlaylistDialog.rename ? @tr("Rename")
+            : @tr("Delete");
+        confirmed => {
+            root.confirmed();
+        }
+        cancelled => {
+            root.cancelled();
+        }
+    }
+}
+
+// Play, download and more, under a playlist's title. The positions say where the menus they open
+// hang from.
+export component PlaylistActions inherits HorizontalLayout {
+    in property <Form> form;
+    // "check" once the playlist is on the device.
+    in property <string> download-icon: "download";
+    // Empty while nothing downloads; "Downloading 40%" while it does.
+    in property <string> download-label;
+    // A smart playlist's rules are edited here; an ordinary playlist has none.
+    in property <bool> smart;
+    out property <length> play-x: play.absolute-position.x;
+    out property <length> play-bottom: play.absolute-position.y + play.height;
+    out property <length> more-x: more.absolute-position.x;
+    out property <length> more-bottom: more.absolute-position.y + more.height;
+    callback play-clicked();
+    callback play-options-clicked();
+    callback download-clicked();
+    callback edit-rules-clicked();
+    callback more-clicked();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <ButtonSize> button-size: root.is-phone ? ButtonSize.large : ButtonSize.medium;
+
+    spacing: Theme.spacing-4;
+    alignment: start;
+
+    play := PlaySplitButton {
+        phone: root.is-phone;
+        play-clicked => {
+            root.play-clicked();
+        }
+        more-clicked => {
+            root.play-options-clicked();
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        Button {
+            kind: ButtonKind.ghost;
+            size: root.button-size;
+            icon: root.download-icon;
+            label: root.download-label;
+            clicked => {
+                root.download-clicked();
+            }
+        }
+    }
+    if root.smart: VerticalLayout {
+        alignment: center;
+        Button {
+            kind: ButtonKind.secondary;
+            size: root.button-size;
+            label: @tr("Edit rules");
+            clicked => {
+                root.edit-rules-clicked();
+            }
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        more := Button {
+            kind: ButtonKind.ghost;
+            size: root.button-size;
+            icon: "more";
+            clicked => {
+                root.more-clicked();
+            }
+        }
+    }
+}
+
+// A column of the table; the first is the title's, which carries the cover.
+export struct PlaylistColumn {
+    label: string,
+    sort: SortDirection,
+    align: ColumnAlign,
+    width: length,
+}
+
+// One line of the list under a playlist's title: a song, or a work with its movements under it.
+export struct PlaylistSong {
+    is-work: bool,
+    state: RowState,
+    // Every second line of a group is tinted, counted from its first line; the glue counts.
+    striped: bool,
+    title: string,
+    cover: image,
+    loved: bool,
+    // One text for each column after the title's, in the columns' order.
+    cells: [string],
+    // The phone's second line and the length at its end.
+    detail: string,
+    length: string,
+    work: string,
+    years: string,
+    credits: string,
+    performed: string,
+}
+
+// The songs and works of a playlist, as table rows under their column headings on a desktop and
+// list rows on a phone.
+export component SongList inherits VerticalLayout {
+    in property <Form> form;
+    in property <[PlaylistColumn]> columns;
+    in property <[PlaylistSong]> songs;
+    callback column-sorted(int);
+    callback song-clicked(int);
+    callback song-heart-clicked(int);
+    callback song-menu-clicked(int);
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    padding-left: root.is-phone ? 0px : Margins.table;
+    padding-right: root.is-phone ? 0px : Margins.table;
+    padding-bottom: Theme.spacing-24;
+    alignment: start;
+
+    if !root.is-phone: TableHeader {
+        for column[index] in root.columns: ColumnHeading {
+            width: column.width;
+            label: column.label;
+            sort: column.sort;
+            align: column.align;
+            clicked => {
+                root.column-sorted(index);
+            }
+        }
+    }
+    for song[index] in root.songs: VerticalLayout {
+        if song.is-work: WorkRow {
+            rows: root.is-phone ? WorkRows.phone-rows : WorkRows.table-rows;
+            state: song.state;
+            work: song.work;
+            years: song.years;
+            credits: song.credits;
+            performed: song.performed;
+            length: song.length;
+            clicked => {
+                root.song-clicked(index);
+            }
+            menu-clicked => {
+                root.song-menu-clicked(index);
+            }
+        }
+        if !song.is-work && !root.is-phone: TableRow {
+            state: song.state;
+            title: song.title;
+            cover: song.cover;
+            loved: song.loved;
+            title-column-width: root.columns[0].width;
+            striped: song.striped;
+            clicked => {
+                root.song-clicked(index);
+            }
+            heart-clicked => {
+                root.song-heart-clicked(index);
+            }
+            menu-clicked => {
+                root.song-menu-clicked(index);
+            }
+            for cell[cell-index] in song.cells: Text {
+                width: root.columns[cell-index + 1].width;
+                max-height: Theme.size-40;
+                text: cell;
+                color: Theme.text-secondary;
+                font-size: Theme.font-size-14;
+                horizontal-alignment: root.columns[cell-index + 1].align == ColumnAlign.right ? right : left;
+                vertical-alignment: center;
+                wrap: word-wrap;
+                overflow: elide;
+            }
+        }
+        if !song.is-work && root.is-phone: PhoneListRow {
+            lead: PhoneLead.square-cover;
+            two-lines: true;
+            playing: song.state == RowState.playing;
+            title: song.title;
+            detail: song.detail;
+            note: song.length;
+            cover: song.cover;
+            loved: song.loved;
+            selected: song.state == RowState.selected;
+                striped: song.striped;
+            clicked => {
+                root.song-clicked(index);
+            }
+            menu-clicked => {
+                root.song-menu-clicked(index);
+            }
+        }
+    }
+}

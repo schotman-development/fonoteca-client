@@ -1,0 +1,318 @@
+// The frame every page sits in: on a desktop the sidebar, the top bar, the trail and the player bar;
+// on a phone the top bar, the mini player and the bottom bar. A page is the child; the frame picks
+// its parts from `form`. The trail is the app's name and then `crumbs`, the last of them the page
+// itself unless `has-current-crumb` is off.
+import { Margins } from "margins.slint";
+import { Theme } from "theme.slint";
+import { Exception } from "exceptions.slint";
+import { PageSurface, Sidebar, SidebarPage, TopBar, Trail, Breadcrumb, VerticalRule, PhoneTopBar, BottomBar, BottomBarPage } from "chrome.slint";
+import { Form, MenuEntry, MenuHeading, MenuHeadingPlace, Panel } from "overlays.slint";
+import { PlayerBar, MiniPlayer, PlayerSource, RepeatMode, SeekLook, PlayingTrack } from "player.slint";
+
+export struct CommandEntry {
+    label: string,
+    icon: string,
+}
+
+export struct CommandGroup {
+    heading: string,
+    entries: [CommandEntry],
+}
+
+// The chrome that says the same on every page. The frame reads and calls it itself, so the screens and
+// the wrappers around the frame have nothing to hand down or forward. A frame given its own value or
+// handler for what it also declares keeps that.
+export global SharedChrome {
+    // The steps after the app's name, the last being the page shown.
+    in property <[string]> crumbs;
+    // The sidebar's playlist that is the page shown, or -1.
+    in property <int> current-playlist: -1;
+    in property <bool> commands-open;
+    in property <[CommandGroup]> commands;
+    in property <bool> shuffled;
+    in property <RepeatMode> repeat: RepeatMode.off;
+    in property <SeekLook> seek-look: SeekLook.waveform;
+    // What is typed in the top bar's search box.
+    in-out property <string> query;
+    callback query-cleared();
+    callback command-triggered(int, int);
+    callback root-clicked();
+    callback crumb-clicked(int);
+    callback play-pause();
+    callback previous();
+    callback next();
+    callback player-opened();
+    callback shuffle-toggled();
+    callback repeat-cycled();
+    callback queue-clicked();
+    callback output-clicked();
+    callback volume-clicked();
+    callback signal-path-clicked();
+    callback more-clicked();
+    callback seeked(float);
+    callback page-selected(SidebarPage);
+    callback tab-selected(BottomBarPage);
+    callback playlist-selected(int);
+    callback playlists-more();
+    callback back();
+    callback forward();
+    callback settings();
+    callback account();
+    callback search();
+}
+
+// The list under the top bar's command center.
+component CommandList inherits Panel {
+    in property <[CommandGroup]> groups;
+    callback triggered(int, int);
+
+    floating: true;
+
+    for group[group-index] in root.groups: VerticalLayout {
+        MenuHeading {
+            place: MenuHeadingPlace.command-center;
+            label: group.heading;
+        }
+        for entry[entry-index] in group.entries: MenuEntry {
+            label: entry.label;
+            icon: entry.icon;
+            triggered => {
+                root.triggered(group-index, entry-index);
+            }
+        }
+    }
+}
+
+export component PageFrame inherits PageSurface {
+    in property <Form> form: Form.desktop;
+    in property <SidebarPage> sidebar-page: SidebarPage.home;
+    in property <BottomBarPage> bottom-bar-page: BottomBarPage.home;
+    in property <[string]> playlists;
+    in property <int> current-playlist: SharedChrome.current-playlist;
+    in property <[string]> crumbs: SharedChrome.crumbs;
+    in property <bool> has-current-crumb: true;
+    in property <PlayingTrack> playing-track;
+    in property <bool> can-go-back;
+    in property <bool> can-go-forward;
+    in-out property <string> query <=> SharedChrome.query;
+    in property <bool> commands-open: SharedChrome.commands-open;
+    in property <[CommandGroup]> commands: SharedChrome.commands;
+    // The search page: its box takes the keyboard as the page appears.
+    in property <bool> search-autofocus;
+    callback page-selected(SidebarPage);
+    callback tab-selected(BottomBarPage);
+    callback playlist-selected(int);
+    callback playlists-more();
+    callback back();
+    callback forward();
+    callback query-cleared();
+    callback settings();
+    callback account();
+    callback search();
+    callback command-triggered(int, int);
+    in property <bool> shuffled: SharedChrome.shuffled;
+    in property <RepeatMode> repeat: SharedChrome.repeat;
+    in property <SeekLook> seek-look: SharedChrome.seek-look;
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    page-selected(page) => {
+        SharedChrome.page-selected(page);
+    }
+    tab-selected(tab) => {
+        SharedChrome.tab-selected(tab);
+    }
+    playlist-selected(index) => {
+        SharedChrome.playlist-selected(index);
+    }
+    playlists-more => {
+        SharedChrome.playlists-more();
+    }
+    back => {
+        SharedChrome.back();
+    }
+    forward => {
+        SharedChrome.forward();
+    }
+    settings => {
+        SharedChrome.settings();
+    }
+    account => {
+        SharedChrome.account();
+    }
+    search => {
+        SharedChrome.search();
+    }
+    query-cleared => {
+        SharedChrome.query-cleared();
+    }
+    command-triggered(group, entry) => {
+        SharedChrome.command-triggered(group, entry);
+    }
+
+    HorizontalLayout {
+        if !root.is-phone: Sidebar {
+            horizontal-stretch: 0;
+            current-page: root.sidebar-page;
+            playlists: root.playlists;
+            current-playlist: root.current-playlist;
+            page-selected(page) => {
+                root.page-selected(page);
+            }
+            playlist-selected(index) => {
+                root.playlist-selected(index);
+            }
+            playlists-more => {
+                root.playlists-more();
+            }
+        }
+        if !root.is-phone: VerticalRule { }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            if !root.is-phone: TopBar {
+                can-go-back: root.can-go-back;
+                can-go-forward: root.can-go-forward;
+                query <=> root.query;
+                search-autofocus: root.search-autofocus;
+                search => {
+                    root.search();
+                }
+                back => {
+                    root.back();
+                }
+                forward => {
+                    root.forward();
+                }
+                query-cleared => {
+                    root.query-cleared();
+                }
+                settings => {
+                    root.settings();
+                }
+                account => {
+                    root.account();
+                }
+            }
+            if !root.is-phone: VerticalLayout {
+                padding-left: Margins.page;
+                padding-right: Margins.page;
+                Trail {
+                    root-clicked => {
+                        SharedChrome.root-clicked();
+                    }
+                    for crumb[index] in root.crumbs: Breadcrumb {
+                        label: crumb;
+                        current: root.has-current-crumb && index == root.crumbs.length - 1;
+                        clicked => {
+                            SharedChrome.crumb-clicked(index);
+                        }
+                    }
+                }
+            }
+            if root.is-phone: PhoneTopBar {
+                can-go-back: root.can-go-back;
+                can-go-forward: root.can-go-forward;
+                back => {
+                    root.back();
+                }
+                forward => {
+                    root.forward();
+                }
+                search => {
+                    root.search();
+                }
+                account => {
+                    root.account();
+                }
+            }
+            VerticalLayout {
+                vertical-stretch: 1;
+                @children
+            }
+            if !root.is-phone: PlayerBar {
+                source: PlayerSource.track;
+                cover: root.playing-track.cover;
+                title: root.playing-track.title;
+                subtitle: root.playing-track.artist;
+                playing: root.playing-track.is-playing;
+                quality: root.playing-track.quality;
+                elapsed: root.playing-track.elapsed;
+                length: root.playing-track.length;
+                progress: root.playing-track.progress;
+                peaks: root.playing-track.peaks;
+                output-icon: root.playing-track.output-icon;
+                output-label: root.playing-track.output-label;
+                volume-label: root.playing-track.volume-label;
+                shuffled: root.shuffled;
+                repeat: root.repeat;
+                seek-look: root.seek-look;
+                shuffle-toggled => {
+                    SharedChrome.shuffle-toggled();
+                }
+                repeat-cycled => {
+                    SharedChrome.repeat-cycled();
+                }
+                queue-clicked => {
+                    SharedChrome.queue-clicked();
+                }
+                output-clicked => {
+                    SharedChrome.output-clicked();
+                }
+                volume-clicked => {
+                    SharedChrome.volume-clicked();
+                }
+                signal-path-clicked => {
+                    SharedChrome.signal-path-clicked();
+                }
+                more-clicked => {
+                    SharedChrome.more-clicked();
+                }
+                seeked(position) => {
+                    SharedChrome.seeked(position);
+                }
+                play-pause => {
+                    SharedChrome.play-pause();
+                }
+                previous => {
+                    SharedChrome.previous();
+                }
+                next => {
+                    SharedChrome.next();
+                }
+            }
+            if root.is-phone: MiniPlayer {
+                cover: root.playing-track.cover;
+                title: root.playing-track.title;
+                subtitle: root.playing-track.artist;
+                playing: root.playing-track.is-playing;
+                quality: root.playing-track.quality;
+                opened => {
+                    SharedChrome.player-opened();
+                }
+                play-pause => {
+                    SharedChrome.play-pause();
+                }
+                next => {
+                    SharedChrome.next();
+                }
+            }
+            if root.is-phone: BottomBar {
+                current-page: root.bottom-bar-page;
+                page-selected(page) => {
+                    root.tab-selected(page);
+                }
+            }
+        }
+    }
+
+    if root.commands-open && !root.is-phone: CommandList {
+        x: Exception.size-240 + Theme.spacing-1 + Theme.size-112;
+        y: Theme.size-52 + Theme.spacing-2;
+        width: Exception.size-480;
+        height: self.preferred-height;
+        groups: root.commands;
+        triggered(group, entry) => {
+            root.command-triggered(group, entry);
+        }
+    }
+}

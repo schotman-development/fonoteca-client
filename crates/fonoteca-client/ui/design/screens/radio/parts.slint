@@ -1,0 +1,277 @@
+// What the Radio screens are made of: a station, a shelf of them that slides sideways, the same
+// stations wrapped into rows under a genre, the box a menu or the language list floats in, and
+// the dialog that adds a station. The base files have no station tile, so MediaTile is the tile.
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { Form, MenuEntry, MenuEntryKind, MenuTick, Sheet, DialogLayer, DialogPlace, TextField, DialogHeading, DialogButtons } from "../../overlays.slint";
+import { ShelfHeading } from "../../rows.slint";
+import { MediaTile, TileForm, BadgeMeaning } from "../../media.slint";
+import { Panel } from "../../overlays.slint";
+
+export struct Station {
+    name: string,
+    // The country, or the address of its home page.
+    detail: string,
+    cover: image,
+    // Already one of the listener's own stations.
+    is-saved: bool,
+}
+
+export struct StationShelfData {
+    title: string,
+    stations: [Station],
+    has-see-all: bool,
+    has-arrows: bool,
+}
+
+export struct LanguageChoice {
+    name: string,
+    chosen: bool,
+}
+
+component StationTile inherits MediaTile {
+    in property <Station> station;
+
+    title: root.station.name;
+    detail: root.station.detail;
+    source: root.station.cover;
+    has-badge: root.station.is-saved;
+    badge: BadgeMeaning.saved;
+    icon-name: "radio";
+}
+
+// A name over stations in a row that slides sideways.
+export component StationShelf inherits VerticalLayout {
+    in property <Form> form: Form.desktop;
+    in property <StationShelfData> shelf;
+    callback station-clicked(int);
+    // The menu opens at the tile's lower right corner, given in window coordinates.
+    callback station-menu-clicked(int, length, length);
+    callback see-all-clicked();
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    ShelfHeading {
+        form: root.is-phone ? Form.phone : Form.desktop;
+        title: root.shelf.title;
+        has-see-all: root.shelf.has-see-all;
+        has-refresh: false;
+        has-arrows: root.shelf.has-arrows;
+        back-enabled: strip.content-x < 0;
+        see-all-clicked => {
+            root.see-all-clicked();
+        }
+        back-clicked => {
+            strip.content-x = min(0px, strip.content-x + strip.width);
+        }
+        forward-clicked => {
+            strip.content-x = min(0px, max(strip.width - strip.content-width, strip.content-x - strip.width));
+        }
+    }
+    strip := Flickable {
+        preferred-height: row.preferred-height;
+        content-height: self.height;
+        row := HorizontalLayout {
+            alignment: start;
+            spacing: root.is-phone ? Theme.spacing-12 : Theme.spacing-23;
+            for station[index] in root.shelf.stations: StationTile {
+                min-width: root.is-phone ? Theme.size-184 : Theme.size-154;
+                form: root.is-phone ? TileForm.phone-shelf : TileForm.desktop;
+                station: station;
+                clicked => {
+                    root.station-clicked(index);
+                }
+                menu-clicked => {
+                    root.station-menu-clicked(index, self.absolute-position.x + self.width, self.absolute-position.y + self.width);
+                }
+            }
+        }
+    }
+}
+
+// Stations in rows of as many as the page's width holds, as many rows as they need. The page
+// says how many, because a layout that counted its own width would be sized by what it counts.
+export component StationGrid inherits VerticalLayout {
+    in property <Form> form: Form.desktop;
+    in property <[Station]> stations;
+    in property <int> columns: 2;
+    callback station-clicked(int);
+    callback station-menu-clicked(int, length, length);
+
+    private property <bool> is-phone: root.form == Form.phone;
+    pure function index-of(row: int, column: int) -> int {
+        return row * root.columns + column;
+    }
+
+    spacing: Theme.spacing-24;
+    alignment: start;
+
+    for row in ceil(root.stations.length / root.columns): HorizontalLayout {
+        spacing: root.is-phone ? Theme.spacing-12 : Theme.spacing-23;
+        alignment: start;
+        for column in root.columns: VerticalLayout {
+            if root.index-of(row, column) < root.stations.length: StationTile {
+                form: root.is-phone ? TileForm.phone-grid : TileForm.desktop;
+                station: root.stations[root.index-of(row, column)];
+                clicked => {
+                    root.station-clicked(root.index-of(row, column));
+                }
+                menu-clicked => {
+                    root.station-menu-clicked(root.index-of(row, column), self.absolute-position.x + self.width, self.absolute-position.y + self.width);
+                }
+            }
+        }
+    }
+}
+
+// What the box a station's tile opens offers, floating where the glue puts it.
+export component StationActions inherits Panel {
+    callback edited();
+    callback deleted();
+
+    floating: true;
+    width: Exception.size-240;
+    height: self.preferred-height;
+
+    MenuEntry {
+        form: Form.desktop;
+        label: "Edit";
+        triggered => {
+            root.edited();
+        }
+    }
+    MenuEntry {
+        form: Form.desktop;
+        kind: MenuEntryKind.danger;
+        label: "Delete";
+        triggered => {
+            root.deleted();
+        }
+    }
+}
+
+// What the box offers that keeps a station among the listener's own.
+export component SaveStationActions inherits Panel {
+    callback saved();
+
+    floating: true;
+    width: Exception.size-240;
+    height: self.preferred-height;
+
+    MenuEntry {
+        form: Form.desktop;
+        label: "Save";
+        triggered => {
+            root.saved();
+        }
+    }
+}
+
+// The languages stations may be asked for: a sentence about what they do, then one tick each.
+// The same list is a floating box on a desktop and a sheet on a phone.
+export component LanguageList inherits VerticalLayout {
+    in property <Form> form;
+    in property <[LanguageChoice]> languages;
+    callback language-toggled(int, bool);
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    HorizontalLayout {
+        padding-left: root.is-phone ? Theme.spacing-16 : Theme.spacing-10;
+        padding-right: root.is-phone ? Theme.spacing-16 : Theme.spacing-10;
+        padding-top: Theme.spacing-8;
+        padding-bottom: Theme.spacing-8;
+        Text {
+            text: "Stations in these languages come first in each genre.";
+            color: Theme.text-secondary;
+            font-size: Theme.font-size-14;
+            wrap: word-wrap;
+        }
+    }
+    for language[index] in root.languages: MenuTick {
+        form: root.form;
+        label: language.name;
+        checked: language.chosen;
+        toggled(chosen) => {
+            root.language-toggled(index, chosen);
+        }
+    }
+}
+
+// The languages as a box under the Languages button.
+export component LanguagePopup inherits Panel {
+    in property <[LanguageChoice]> languages;
+    callback language-toggled(int, bool);
+
+    floating: true;
+    width: Exception.size-260;
+    height: self.preferred-height;
+
+    LanguageList {
+        form: Form.desktop;
+        languages: root.languages;
+        language-toggled(index, chosen) => {
+            root.language-toggled(index, chosen);
+        }
+    }
+}
+
+// The languages as a sheet rising over a veil.
+export component LanguageSheet inherits Sheet {
+    in property <[LanguageChoice]> languages;
+    callback language-toggled(int, bool);
+
+    LanguageList {
+        form: Form.phone;
+        languages: root.languages;
+        language-toggled(index, chosen) => {
+            root.language-toggled(index, chosen);
+        }
+    }
+}
+
+// Client/Radio · Add station: a name, where the stream is, and where the station's page is. The
+// same fields change a station that is there already.
+export component AddStationDialog inherits DialogLayer {
+    place: DialogPlace.upper-third;
+    in property <bool> editing;
+    in-out property <string> name;
+    in-out property <string> stream-address;
+    in-out property <string> home-page;
+    callback created();
+    callback cancelled();
+
+    DialogHeading {
+        form: root.form;
+        title: root.editing ? "Edit radio station" : "New radio station";
+    }
+    VerticalLayout {
+        spacing: Theme.spacing-16;
+        TextField {
+            form: root.form;
+            label: "Name";
+            text <=> root.name;
+        }
+        TextField {
+            form: root.form;
+            label: "Stream address";
+            text <=> root.stream-address;
+        }
+        TextField {
+            form: root.form;
+            label: "Home page (optional)";
+            text <=> root.home-page;
+        }
+    }
+    DialogButtons {
+        form: root.form;
+        action-label: root.editing ? "Save" : "Create";
+        action-enabled: root.name != "" && root.stream-address != "";
+        confirmed => {
+            root.created();
+        }
+        cancelled => {
+            root.cancelled();
+        }
+    }
+}

@@ -1,0 +1,400 @@
+// Client/Settings/Sound processing: the preset, headroom, crossfeed and upsampling, and the
+// parametric EQ with its graph and bands. The presets menu, the headroom choices and the two
+// dialogs (save a preset, paste AutoEQ settings) are states of it, floated over the page.
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { PageSurface } from "../../chrome.slint";
+import { Form, TextField, DialogHeading, DialogButtons, DialogAction } from "../../overlays.slint";
+import { Button, ButtonKind, ButtonSize } from "../../actions.slint";
+import { Setting, SettingControl, PresetSetting, EqGraph, EqPoint, EqPickedBand, BandHeadings, BandRow } from "../../player.slint";
+import { Panel, Scrim } from "../../overlays.slint";
+import { SettingsShell, SettingsPage, SettingsPages, PlayingTrack } from "shell.slint";
+import { MenuAction, ActionList, ChoiceLines, ListChoice } from "parts.slint";
+import { DialogLayer, Sheet } from "../../overlays.slint";
+
+export { EqPoint, MenuAction, ListChoice }
+
+export struct EqBandEntry {
+    number: int,
+    picked: bool,
+    filter: string,
+    hertz: string,
+    gain: string,
+    quality-factor: string,
+}
+
+export component SoundProcessingScreen inherits PageSurface {
+    in property <Form> form <=> frame.form;
+    in property <bool> can-go-back <=> frame.can-go-back;
+    in property <bool> can-go-forward <=> frame.can-go-forward;
+    in property <[string]> playlists <=> frame.playlists;
+    in property <PlayingTrack> playing-track <=> frame.playing-track;
+    callback page-selected <=> frame.page-selected;
+    callback tab-selected <=> frame.tab-selected;
+    callback playlist-selected <=> frame.playlist-selected;
+    callback playlists-more <=> frame.playlists-more;
+    callback back <=> frame.back;
+    callback forward <=> frame.forward;
+    callback settings <=> frame.settings;
+    callback account <=> frame.account;
+    callback search-clicked <=> frame.search-clicked;
+    // The preset and the notes under it, such as which device it is linked to.
+    in property <string> preset;
+    in property <string> preset-first-note;
+    in property <string> preset-second-note;
+    in property <string> headroom-value;
+    in property <string> crossfeed-value;
+    in property <string> upsampling-value;
+    in property <bool> eq-on;
+
+    // The EQ: the points on the graph, the curve through them, the band last touched in words,
+    // the preamp and every band as a line.
+    in property <[EqPoint]> eq-points;
+    in property <[float]> eq-curve;
+    in property <string> picked-band;
+    in-out property <string> preamp;
+    in property <[EqBandEntry]> bands;
+
+    // What floats over the page: the choices of headroom, the actions on a preset with the devices
+    // one can be linked to, and the dialogs.
+    in property <bool> headroom-open;
+    in property <[ListChoice]> headroom-choices;
+    in property <bool> preset-menu-open;
+    in property <[MenuAction]> preset-actions;
+    // The line of the menu whose devices show beside it, or -1 when none do.
+    in property <int> device-list-line: -1;
+    in property <[MenuAction]> device-actions;
+    in property <bool> save-preset-open;
+    in-out property <string> preset-name;
+    in property <bool> paste-open;
+    in-out property <string> autoeq-text;
+
+    callback settings-page-selected(int);
+    callback preset-clicked();
+    callback preset-menu-clicked();
+    callback preset-action-picked(int);
+    callback device-picked(int);
+    callback headroom-clicked();
+    callback headroom-picked(int);
+    callback crossfeed-clicked();
+    callback upsampling-clicked();
+    callback eq-toggled(bool);
+    callback headphone-presets-clicked();
+    callback paste-autoeq-clicked();
+    callback point-picked(int);
+    callback point-moved(int, float, float);
+    callback picked-band-removed();
+    callback band-filter-clicked(int);
+    callback band-hertz-edited(int, string);
+    callback band-gain-edited(int, string);
+    callback band-quality-factor-edited(int, string);
+    callback band-removed(int);
+    callback band-added();
+    callback preset-saved();
+    callback preset-save-cancelled();
+    callback autoeq-used();
+    callback paste-cancelled();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    // A note that came or went above the graph during a drag would move the graph under the
+    // pointer, so while a point is held the note stays as it was at the press.
+    private property <bool> is-point-held;
+    private property <string> note-at-press;
+    // The desktop's table of bands is wider than a narrow window leaves, so its rows stack as a phone's do.
+    private property <bool> stacks-bands: root.is-phone || page.is-narrow;
+    private property <ButtonSize> button-size: root.is-phone ? ButtonSize.large : ButtonSize.medium;
+    // A floating menu hangs a little under the control it belongs to, at the control's right edge.
+    private property <length> hang: Theme.spacing-4;
+    private property <length> desktop-menu-width: Exception.size-240;
+    private property <length> desktop-device-width: Exception.size-264;
+    private property <length> headroom-menu-x: headroom-setting.absolute-position.x + (root.is-phone ? 0px : headroom-setting.width - Exception.size-280);
+    private property <length> headroom-menu-y: headroom-setting.absolute-position.y + (root.is-phone ? Theme.size-72 : Theme.size-40) + root.hang;
+    private property <length> preset-menu-x: preset-setting.absolute-position.x + preset-setting.width - root.desktop-menu-width;
+    private property <length> preset-menu-y: preset-setting.absolute-position.y + Theme.size-40 + root.hang;
+
+    frame := SettingsShell {
+        width: root.width;
+        height: root.height;
+        crumbs: [@tr("Settings"), @tr("Sound processing")];
+        page := SettingsPage {
+            form: root.form;
+            window-width: root.width;
+            title: @tr("Sound processing");
+            current-page: SettingsPages.sound-processing;
+            page-selected(index) => {
+                root.settings-page-selected(index);
+            }
+
+            preset-setting := PresetSetting {
+                form: root.form;
+                preset: root.preset;
+                first-note: root.is-point-held ? root.note-at-press : root.preset-first-note;
+                second-note: root.preset-second-note;
+                preset-clicked => {
+                    root.preset-clicked();
+                }
+                menu-clicked => {
+                    root.preset-menu-clicked();
+                }
+            }
+            headroom-setting := Setting {
+                form: root.form;
+                title: @tr("Headroom");
+                note: @tr("To leave room for the EQ's boosts");
+                value: root.headroom-value;
+                select-clicked => {
+                    root.headroom-clicked();
+                }
+            }
+            Setting {
+                form: root.form;
+                title: @tr("Crossfeed");
+                note: @tr("For headphones");
+                value: root.crossfeed-value;
+                select-clicked => {
+                    root.crossfeed-clicked();
+                }
+            }
+            Setting {
+                form: root.form;
+                title: @tr("Upsampling");
+                value: root.upsampling-value;
+                select-clicked => {
+                    root.upsampling-clicked();
+                }
+            }
+            Setting {
+                form: root.form;
+                control: SettingControl.switch;
+                title: @tr("Parametric EQ");
+                on: root.eq-on;
+                toggled(state) => {
+                    root.eq-toggled(state);
+                }
+            }
+            if root.eq-on: HorizontalLayout {
+                spacing: Theme.spacing-8;
+                alignment: start;
+                Button {
+                    kind: ButtonKind.secondary;
+                    size: root.button-size;
+                    label: @tr("Headphone presets");
+                    clicked => {
+                        root.headphone-presets-clicked();
+                    }
+                }
+                if !root.is-phone: Button {
+                    kind: ButtonKind.secondary;
+                    size: root.button-size;
+                    label: @tr("Paste AutoEQ settings");
+                    clicked => {
+                        root.paste-autoeq-clicked();
+                    }
+                }
+            }
+            if root.eq-on && root.is-phone: HorizontalLayout {
+                alignment: start;
+                Button {
+                    kind: ButtonKind.secondary;
+                    size: root.button-size;
+                    label: @tr("Paste AutoEQ settings");
+                    clicked => {
+                        root.paste-autoeq-clicked();
+                    }
+                }
+            }
+            if root.eq-on: VerticalLayout {
+                spacing: Theme.spacing-4;
+                EqGraph {
+                    form: root.form;
+                    points: root.eq-points;
+                    curve: root.eq-curve;
+                    point-picked(number) => {
+                        root.note-at-press = root.preset-first-note;
+                        root.is-point-held = true;
+                        root.point-picked(number);
+                    }
+                    point-released => {
+                        root.is-point-held = false;
+                    }
+                    point-moved(number, hertz, gain) => {
+                        root.point-moved(number, hertz, gain);
+                    }
+                }
+                if root.picked-band != "": EqPickedBand {
+                    form: root.form;
+                    band: root.picked-band;
+                    removed => {
+                        root.picked-band-removed();
+                    }
+                }
+            }
+            if root.eq-on: TextField {
+                form: root.form;
+                label: @tr("Preamp, dB");
+                text <=> root.preamp;
+                max-width: root.is-phone ? Theme.size-380 : Exception.size-280;
+            }
+            if root.eq-on: VerticalLayout {
+                spacing: root.stacks-bands ? Theme.spacing-20 : Theme.spacing-8;
+                if !root.stacks-bands: BandHeadings { }
+                for band[index] in root.bands: BandRow {
+                    max-width: root.stacks-bands ? Exception.unbounded : Theme.size-720;
+                    form: root.stacks-bands ? Form.phone : root.form;
+                    number: band.number;
+                    picked: band.picked;
+                    filter: band.filter;
+                    hertz: band.hertz;
+                    gain: band.gain;
+                    quality-factor: band.quality-factor;
+                    filter-clicked => {
+                        root.band-filter-clicked(index);
+                    }
+                    removed => {
+                        root.band-removed(index);
+                    }
+                    hertz-edited(text) => {
+                        root.band-hertz-edited(index, text);
+                    }
+                    gain-edited(text) => {
+                        root.band-gain-edited(index, text);
+                    }
+                    quality-factor-edited(text) => {
+                        root.band-quality-factor-edited(index, text);
+                    }
+                }
+            }
+            if root.eq-on: HorizontalLayout {
+                alignment: start;
+                Button {
+                    kind: ButtonKind.secondary;
+                    size: root.button-size;
+                    label: @tr("Add band");
+                    clicked => {
+                        root.band-added();
+                    }
+                }
+            }
+        }
+    }
+
+    if root.headroom-open: Scrim { background: transparent; dismissed => { root.headroom-clicked(); } }
+
+    if root.headroom-open: Panel {
+        floating: true;
+        x: root.headroom-menu-x;
+        y: root.headroom-menu-y;
+        width: root.is-phone ? Theme.size-380 : Exception.size-280;
+        height: self.preferred-height;
+        ChoiceLines {
+            form: root.form;
+            choices: root.headroom-choices;
+            picked(index) => {
+                root.headroom-picked(index);
+            }
+        }
+    }
+
+    // A press anywhere off the menu closes it.
+    if !root.is-phone && root.preset-menu-open: Scrim { background: transparent; dismissed => { root.preset-menu-clicked(); } }
+
+    if !root.is-phone && root.preset-menu-open: Panel {
+        floating: true;
+        x: root.preset-menu-x;
+        y: root.preset-menu-y;
+        width: root.desktop-menu-width;
+        height: self.preferred-height;
+        ActionList {
+            form: root.form;
+            actions: root.preset-actions;
+            picked(index) => {
+                root.preset-action-picked(index);
+            }
+        }
+    }
+
+    if !root.is-phone && root.preset-menu-open && root.device-list-line >= 0: Panel {
+        floating: true;
+        x: root.preset-menu-x - root.desktop-device-width - root.hang;
+        y: root.preset-menu-y + root.device-list-line * Theme.size-36;
+        width: root.desktop-device-width;
+        height: self.preferred-height;
+        ActionList {
+            form: root.form;
+            actions: root.device-actions;
+            picked(index) => {
+                root.device-picked(index);
+            }
+        }
+    }
+
+    if root.is-phone && root.preset-menu-open: Sheet {
+        width: root.width;
+        height: root.height;
+        dismissed => { root.preset-menu-clicked(); }
+        ActionList {
+            form: root.form;
+            actions: root.preset-actions;
+            picked(index) => {
+                root.preset-action-picked(index);
+            }
+        }
+    }
+
+    if root.save-preset-open: DialogLayer {
+        width: root.width;
+        height: root.height;
+        form: root.form;
+        DialogHeading {
+            form: root.form;
+            title: @tr("Save as new preset");
+        }
+        TextField {
+            form: root.form;
+            label: @tr("Name");
+            text <=> root.preset-name;
+        }
+        DialogButtons {
+            form: root.form;
+            action: DialogAction.primary;
+            action-label: @tr("Save");
+            action-enabled: root.preset-name != "";
+            confirmed => {
+                root.preset-saved();
+            }
+            cancelled => {
+                root.preset-save-cancelled();
+            }
+        }
+    }
+
+    if root.paste-open: DialogLayer {
+        width: root.width;
+        height: root.height;
+        form: root.form;
+        dialog-width: root.is-phone ? Theme.size-380 : Exception.size-480;
+        DialogHeading {
+            form: root.form;
+            title: @tr("Paste AutoEQ settings");
+            note: @tr("From a headphone's ParametricEQ.txt in AutoEQ, or Equalizer APO's settings. It takes the EQ's place.");
+        }
+        TextField {
+            form: root.form;
+            named: false;
+            text <=> root.autoeq-text;
+            multiline: true;
+        }
+        DialogButtons {
+            form: root.form;
+            action: DialogAction.primary;
+            action-label: @tr("Use");
+            action-enabled: root.autoeq-text != "";
+            confirmed => {
+                root.autoeq-used();
+            }
+            cancelled => {
+                root.paste-cancelled();
+            }
+        }
+    }
+}

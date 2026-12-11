@@ -1,0 +1,135 @@
+// Client/Composers, in both forms: every composer of the library as round tiles under the page
+// title, its filter, Filters button and sort. Composed from base components and Theme tokens only.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { SidebarPage, BottomBarPage, EmptyState } from "../../chrome.slint";
+import { Form, ListControls, FilterField } from "../../overlays.slint";
+import { PageTitle } from "../../rows.slint";
+import { TileArtwork } from "../../media.slint";
+import { PhoneFiltersLine } from "../../phone-filters.slint";
+import { Shell } from "../home-browse-search/shell.slint";
+import { TileSummary, TileGrid, TileForm } from "../../media.slint";
+
+component ComposersContent inherits VerticalLayout {
+    in property <Form> form;
+    // The room the page has beside the sidebar; the grid is not sized from its own container, which would loop.
+    in property <length> page-width;
+    in property <string> composer-count;
+    in property <[TileSummary]> composers;
+    in-out property <string> filter-text;
+    in property <bool> filters-active;
+    in property <string> sort-label: @tr("Name");
+    callback composer-clicked(int);
+    callback filters-clicked();
+    callback sort-clicked();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <bool> nothing-to-show: root.composers.length == 0;
+    private property <length> page-margin: root.is-phone ? Theme.spacing-16 : Margins.page;
+
+    vertical-stretch: 1;
+
+    if root.nothing-to-show: VerticalLayout {
+        alignment: center;
+        EmptyState {
+            form: root.form;
+            icon: "composer";
+            message: @tr("No composers match.");
+        }
+    }
+    if !root.nothing-to-show: Flickable {
+        content-height: page.preferred-height;
+        content-width: self.width;
+
+        page := VerticalLayout {
+            padding-top: root.is-phone ? Theme.spacing-4 : Theme.spacing-8;
+            padding-bottom: Theme.spacing-24;
+            padding-left: root.page-margin;
+            padding-right: root.page-margin;
+            spacing: root.is-phone ? Theme.spacing-12 : Theme.spacing-20;
+            alignment: start;
+
+            VerticalLayout {
+                spacing: root.is-phone ? Theme.spacing-4 : Theme.spacing-12;
+
+                PageTitle {
+                    form: root.is-phone ? Form.phone : Form.desktop;
+                    title: @tr("Composers");
+                    count: root.composer-count;
+                    if !root.is-phone: VerticalLayout {
+                        alignment: center;
+                        ListControls {
+                            filter-text <=> root.filter-text;
+                            filters-active: root.filters-active;
+                            sort-label: root.sort-label;
+                            filters-clicked => {
+                                root.filters-clicked();
+                            }
+                            sort-clicked => {
+                                root.sort-clicked();
+                            }
+                        }
+                    }
+                }
+                if root.is-phone: FilterField {
+                    form: Form.phone;
+                    text <=> root.filter-text;
+                }
+                if root.is-phone: PhoneFiltersLine {
+                    filters-active: root.filters-active;
+                    sort-label: root.sort-label;
+                    filters-clicked => {
+                        root.filters-clicked();
+                    }
+                    sort-clicked => {
+                        root.sort-clicked();
+                    }
+                }
+            }
+            if !root.nothing-to-show: TileGrid {
+                form: root.form == Form.phone ? TileForm.phone-grid : TileForm.desktop;
+                artwork: TileArtwork.person;
+                tiles: root.composers;
+                tile-clicked(index) => {
+                    root.composer-clicked(index);
+                }
+            }
+        }
+    }
+}
+
+export component ComposersScreen inherits Shell {
+    in property <string> composer-count;
+    in property <[TileSummary]> composers;
+    in-out property <string> filter-text;
+    in property <bool> filters-active;
+    in property <string> sort-label: @tr("Name");
+    callback composer-clicked(int);
+    callback filters-clicked();
+    callback sort-clicked();
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    sidebar-page: SidebarPage.composers;
+    bottom-bar-page: BottomBarPage.library;
+
+    ComposersContent {
+        form: root.form;
+        page-width: root.is-phone ? root.width : root.width - Exception.size-240 - Theme.spacing-1;
+        composer-count: root.composer-count;
+        composers: root.composers;
+        filter-text <=> root.filter-text;
+        filters-active: root.filters-active;
+        sort-label: root.sort-label;
+        composer-clicked(index) => {
+            root.composer-clicked(index);
+        }
+        filters-clicked => {
+            root.filters-clicked();
+        }
+        sort-clicked => {
+            root.sort-clicked();
+        }
+    }
+}

@@ -1,0 +1,1307 @@
+// Navigation and page chrome (figcraft page 3, Components/Client/ and the un-prefixed nav parts):
+// the sidebar and bottom bar, the top bars, the trail, the headers a page opens with, the empty
+// and offline screens, and the onboarding furniture. Desktop and Phone is the `form` property;
+// Active and Inactive is `active`. A screen never builds its own variant.
+import { Margins } from "margins.slint";
+import { Theme } from "theme.slint";
+import { Exception, Ink } from "exceptions.slint";
+import { Icon } from "icon.slint";
+import { Button, ButtonKind, ButtonSize, BottomBarItem } from "actions.slint";
+import { Form, CommandCenter, FieldSelect, TextField } from "overlays.slint";
+import { Cover, CoverShape, Mosaic, SkeletonLine } from "media.slint";
+
+// A layout that keeps its child at its own height, in the middle of a row.
+component Middle inherits VerticalLayout {
+    alignment: center;
+    horizontal-stretch: 0;
+}
+
+// The page colour behind a screen. A screen inherits this instead of Rectangle, which screens may not use.
+export component PageSurface inherits Rectangle {
+    background: Theme.surface-page;
+}
+
+// The line between the sidebar and the page.
+export component VerticalRule inherits Rectangle {
+    width: Theme.spacing-1;
+    background: Theme.border-default;
+}
+
+// ---------------------------------------------------------------- Navigation items
+
+// Components/Nav item. A count shows at the right edge when it is not empty.
+export component NavItem inherits Rectangle {
+    in property <string> icon;
+    in property <string> label;
+    in property <string> count;
+    in property <bool> active;
+    callback clicked();
+
+    height: Theme.size-36;
+    preferred-width: Exception.size-216;
+    background: root.active ? Theme.state-selected : transparent;
+    border-radius: Theme.radius-8;
+
+    HorizontalLayout {
+        padding-left: Theme.spacing-10;
+        padding-right: Theme.spacing-10;
+        spacing: Theme.spacing-10;
+
+        Middle {
+            Icon {
+                name: root.icon;
+                size: Theme.size-18;
+                colour: root.active ? Theme.text-primary : Theme.text-tertiary;
+            }
+        }
+        Text {
+            text: root.label;
+            color: root.active ? Theme.text-primary : Theme.text-secondary;
+            font-size: Theme.font-size-15;
+            font-weight: root.active ? Theme.font-weight-semibold : Theme.font-weight-regular;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if root.count != "": Text {
+            text: root.count;
+            color: Theme.accent-text;
+            font-size: Theme.font-size-14;
+            font-weight: Theme.font-weight-semibold;
+            vertical-alignment: center;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+export enum PlaylistNavKind { heading, playlist }
+
+// Client/Playlist nav item. The heading opens the Playlists page and carries the menu button;
+// a playlist is a plain line.
+export component PlaylistNavItem inherits Rectangle {
+    in property <PlaylistNavKind> kind: PlaylistNavKind.playlist;
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+    callback more-clicked();
+
+    private property <bool> is-heading: root.kind == PlaylistNavKind.heading;
+
+    preferred-width: Exception.size-216;
+    preferred-height: root.is-heading ? Theme.size-32 : Exception.size-35;
+    background: root.active ? Theme.state-selected : transparent;
+    border-radius: Theme.radius-8;
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: Theme.spacing-10;
+        padding-right: root.is-heading ? 0px : Theme.spacing-10;
+        padding-top: root.is-heading ? 0px : Theme.spacing-7;
+        padding-bottom: root.is-heading ? 0px : Theme.spacing-7;
+        spacing: Theme.spacing-4;
+
+        Text {
+            text: root.label;
+            color: root.is-heading ? (root.active ? Theme.text-primary : Theme.text-tertiary)
+                : (root.active ? Theme.text-primary : Theme.text-secondary);
+            font-size: root.is-heading ? Theme.font-size-13 : Theme.font-size-15;
+            font-weight: root.is-heading || root.active ? Theme.font-weight-semibold : Theme.font-weight-regular;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+        if root.is-heading: Button {
+            horizontal-stretch: 0;
+            kind: ButtonKind.ghost;
+            size: ButtonSize.small;
+            icon: "more";
+            clicked => {
+                root.more-clicked();
+            }
+        }
+    }
+}
+
+// Components/Settings nav item. Active takes the hover tone, as drawn.
+export component SettingsNavItem inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+
+    height: Theme.size-36;
+    preferred-width: Exception.size-176;
+    background: root.active ? Theme.state-hover : transparent;
+    border-radius: Theme.radius-8;
+
+    Text {
+        x: Theme.spacing-12;
+        width: parent.width - 2 * Theme.spacing-12;
+        text: root.label;
+        color: root.active ? Theme.text-primary : Theme.text-secondary;
+        font-size: Theme.font-size-15;
+        font-weight: root.active ? Theme.font-weight-semibold : Theme.font-weight-regular;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Client/Settings/Settings navigation: the pages of Settings, the screen names them.
+export component SettingsNavigation inherits VerticalLayout {
+    in property <[string]> pages;
+    in property <int> current-page: -1;
+    callback page-selected(int);
+
+    spacing: Theme.spacing-2;
+    preferred-width: Theme.size-184;
+
+    for page[index] in root.pages: SettingsNavItem {
+        label: page;
+        active: index == root.current-page;
+        clicked => {
+            root.page-selected(index);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Sidebar and bottom bar
+
+// None lights nothing, for pages the sidebar does not list, such as Search and Settings.
+export enum SidebarPage { home, genres, tags, radio, history, downloads, albums, artists, tracks, composers, compositions, folders, playlists, none }
+
+struct SidebarEntry {
+    icon: string,
+    label: string,
+    page: SidebarPage,
+}
+
+component SidebarGroupHeading inherits Rectangle {
+    in property <string> label;
+
+    height: Theme.size-28;
+
+    Text {
+        x: Theme.spacing-10;
+        text: root.label;
+        color: Theme.text-tertiary;
+        font-size: Theme.font-size-13;
+        font-weight: Theme.font-weight-semibold;
+        vertical-alignment: center;
+        height: parent.height;
+    }
+}
+
+// The app's mark and name over the sidebar. The mark is one shape tinted with the text colour.
+component SidebarBrand inherits HorizontalLayout {
+    height: Theme.size-64;
+    padding-left: Theme.spacing-8;
+    padding-right: Theme.spacing-8;
+    spacing: Theme.spacing-10;
+
+    Middle {
+        Image {
+            source: @image-url("clef.png");
+            colorize: Theme.text-primary;
+            image-fit: contain;
+            height: Exception.size-26;
+            width: self.height * self.source.width / self.source.height;
+        }
+    }
+    Text {
+        text: "Fonoteca";
+        color: Theme.text-primary;
+        font-size: Exception.font-size-17;
+        font-weight: Theme.font-weight-semibold;
+        vertical-alignment: center;
+    }
+}
+
+// Client/Sidebar: Browse, Library and the playlists. It scrolls when the window is short.
+export component Sidebar inherits Rectangle {
+    in property <SidebarPage> current-page: SidebarPage.home;
+    in property <[string]> playlists;
+    // -1 when no playlist is the page shown.
+    in property <int> current-playlist: -1;
+    callback page-selected(SidebarPage);
+    callback playlist-selected(int);
+    callback playlists-more();
+
+    private property <[SidebarEntry]> browse-entries: [
+        { icon: "home", label: "Home", page: SidebarPage.home },
+        { icon: "genre", label: "Genres", page: SidebarPage.genres },
+        { icon: "tag", label: "Tags", page: SidebarPage.tags },
+        { icon: "radio", label: "Radio", page: SidebarPage.radio },
+        { icon: "history", label: "History", page: SidebarPage.history },
+        { icon: "download", label: "Downloads", page: SidebarPage.downloads },
+    ];
+    private property <[SidebarEntry]> library-entries: [
+        { icon: "album", label: "Albums", page: SidebarPage.albums },
+        { icon: "artist", label: "Artists", page: SidebarPage.artists },
+        { icon: "track", label: "Tracks", page: SidebarPage.tracks },
+        { icon: "composer", label: "Composers", page: SidebarPage.composers },
+        { icon: "work", label: "Compositions", page: SidebarPage.compositions },
+        { icon: "folder", label: "Folders", page: SidebarPage.folders },
+    ];
+
+    // Fixed, so a layout never stretches it past the drawn 240.
+    min-width: Exception.size-240;
+    max-width: Exception.size-240;
+    horizontal-stretch: 0;
+    background: Theme.surface-sidebar;
+
+    Flickable {
+        VerticalLayout {
+            padding-left: Theme.spacing-12;
+            padding-right: Theme.spacing-12;
+            spacing: Theme.spacing-2;
+            alignment: start;
+
+            SidebarBrand { }
+            SidebarGroupHeading { label: "Browse"; }
+            for entry in root.browse-entries: NavItem {
+                icon: entry.icon;
+                label: entry.label;
+                active: root.current-page == entry.page;
+                clicked => {
+                    root.page-selected(entry.page);
+                }
+            }
+            Rectangle { height: Theme.size-12; }
+            SidebarGroupHeading { label: "Library"; }
+            for entry in root.library-entries: NavItem {
+                icon: entry.icon;
+                label: entry.label;
+                active: root.current-page == entry.page;
+                clicked => {
+                    root.page-selected(entry.page);
+                }
+            }
+            Rectangle { height: Theme.size-12; }
+            PlaylistNavItem {
+                kind: PlaylistNavKind.heading;
+                label: "Playlists";
+                active: root.current-page == SidebarPage.playlists;
+                clicked => {
+                    root.page-selected(SidebarPage.playlists);
+                }
+                more-clicked => {
+                    root.playlists-more();
+                }
+            }
+            for playlist[index] in root.playlists: PlaylistNavItem {
+                label: playlist;
+                active: index == root.current-playlist;
+                clicked => {
+                    root.playlist-selected(index);
+                }
+            }
+        }
+    }
+}
+
+// None lights nothing, for a page no tab stands for, such as the account.
+export enum BottomBarPage { home, browse, library, settings, none }
+
+struct BottomBarEntry {
+    icon: string,
+    label: string,
+    page: BottomBarPage,
+}
+
+// Client/Bottom bar: the phone's four destinations, in the sidebar's place.
+export component BottomBar inherits Rectangle {
+    in property <BottomBarPage> current-page: BottomBarPage.home;
+    callback page-selected(BottomBarPage);
+
+    private property <[BottomBarEntry]> entries: [
+        { icon: "home", label: "Home", page: BottomBarPage.home },
+        { icon: "genre", label: "Browse", page: BottomBarPage.browse },
+        { icon: "library", label: "Library", page: BottomBarPage.library },
+        { icon: "gear", label: "Settings", page: BottomBarPage.settings },
+    ];
+
+    height: Theme.size-64;
+    background: Theme.surface-sidebar;
+
+    HorizontalLayout {
+        alignment: space-around;
+
+        for entry in root.entries: Middle {
+            BottomBarItem {
+                icon: entry.icon;
+                label: entry.label;
+                active: root.current-page == entry.page;
+                clicked => {
+                    root.page-selected(entry.page);
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Top bars
+
+// Client/Top bar. History=First page is `can-go-back: false`; the arrows show the disabled
+// look when there is nowhere to go.
+export component TopBar inherits Rectangle {
+    in property <bool> can-go-back;
+    in property <bool> can-go-forward;
+    in property <string> shortcut: "⌘K";
+    in-out property <string> query <=> command-center.text;
+    in property <bool> search-autofocus;
+    callback back();
+    callback forward();
+    callback search();
+    callback query-cleared();
+    callback settings();
+    callback account();
+
+    height: Theme.size-64;
+
+    HorizontalLayout {
+        padding-left: Theme.spacing-24;
+        padding-right: Theme.spacing-24;
+        spacing: Theme.spacing-4;
+
+        Middle {
+            Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.small;
+                icon: "chevron-left";
+                enabled: root.can-go-back;
+                clicked => {
+                    root.back();
+                }
+            }
+        }
+        Middle {
+            Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.small;
+                icon: "chevron-right";
+                enabled: root.can-go-forward;
+                clicked => {
+                    root.forward();
+                }
+            }
+        }
+        Rectangle { width: Theme.spacing-12; }
+        Middle {
+            command-center := CommandCenter {
+                shortcut: root.shortcut;
+                max-width: Exception.size-480;
+                preferred-width: Exception.size-480;
+                autofocus: root.search-autofocus;
+                accepted => {
+                    root.search();
+                }
+                cleared => {
+                    root.query-cleared();
+                }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Middle {
+            Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.small;
+                icon: "gear";
+                clicked => {
+                    root.settings();
+                }
+            }
+        }
+        Middle {
+            Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.small;
+                icon: "artist";
+                clicked => {
+                    root.account();
+                }
+            }
+        }
+    }
+}
+
+// Client/Phone top bar: the same at a finger's size, search a button and settings on the
+// bottom bar.
+export component PhoneTopBar inherits Rectangle {
+    in property <bool> can-go-back;
+    in property <bool> can-go-forward;
+    callback back();
+    callback forward();
+    callback search();
+    callback account();
+
+    height: Theme.size-56;
+
+    HorizontalLayout {
+        padding-left: Theme.spacing-4;
+        padding-right: Theme.spacing-4;
+
+        Middle {
+            Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.large;
+                icon: "chevron-left";
+                enabled: root.can-go-back;
+                clicked => {
+                    root.back();
+                }
+            }
+        }
+        Middle {
+            Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.large;
+                icon: "chevron-right";
+                enabled: root.can-go-forward;
+                clicked => {
+                    root.forward();
+                }
+            }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        Middle {
+            Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.large;
+                icon: "search";
+                clicked => {
+                    root.search();
+                }
+            }
+        }
+        Middle {
+            Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.large;
+                icon: "artist";
+                clicked => {
+                    root.account();
+                }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Trail
+
+// Components/Breadcrumb: one step of the trail. Current is the record the page shows and does
+// not take a click; every step after the first has a chevron before it.
+export component Breadcrumb inherits Rectangle {
+    in property <string> label;
+    in property <bool> current;
+    in property <bool> has-chevron: true;
+    callback clicked();
+
+    // Fills the height of the trail, so its words sit in the middle of it.
+    preferred-height: Theme.line-height-20;
+    preferred-width: row.preferred-width;
+
+    row := HorizontalLayout {
+        spacing: Theme.spacing-6;
+
+        if root.has-chevron: Middle {
+            Icon {
+                name: "chevron-right";
+                size: Theme.size-12;
+                colour: Theme.text-tertiary;
+            }
+        }
+        Text {
+            text: root.label;
+            color: root.current ? Theme.text-secondary : Theme.text-tertiary;
+            font-size: Theme.font-size-14;
+            vertical-alignment: center;
+        }
+    }
+
+    TouchArea {
+        enabled: !root.current;
+        mouse-cursor: pointer;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// Client/Trail: the app's name, then in the children the breadcrumbs down to the page.
+export component Trail inherits Rectangle {
+    in property <string> root-label: "Fonoteca";
+    callback root-clicked();
+
+    height: Theme.size-32;
+
+    HorizontalLayout {
+        spacing: Theme.spacing-6;
+        alignment: start;
+
+        Middle {
+            Breadcrumb {
+                label: root.root-label;
+                has-chevron: false;
+                clicked => {
+                    root.root-clicked();
+                }
+            }
+        }
+        @children
+    }
+}
+
+// ---------------------------------------------------------------- Page headers
+
+export enum RecordPicture { square, round, four-covers, none }
+
+// Client/Shared/Record header. The children are the actions row: on a desktop it sits in the
+// words column, on a phone under the whole record, so it is placed by hand over the room the
+// words column keeps for it.
+export component RecordHeader inherits Rectangle {
+    in property <Form> form;
+    in property <RecordPicture> picture: RecordPicture.square;
+    in property <string> kind;
+    in property <string> title;
+    in property <string> names;
+    in property <string> facts;
+    in property <image> art;
+    in property <[image]> covers;
+    // False where the page draws no actions under the record, as on a composer and a composition.
+    in property <bool> has-actions: true;
+    // The names line, such as a composition's composer, opens its record.
+    callback names-clicked();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <length> picture-gap: root.picture == RecordPicture.none ? 0px
+        : root.is-phone ? Theme.spacing-16 : Theme.spacing-24;
+    // A narrow desktop shrinks the picture so that the words and actions beside it keep their room.
+    private property <length> picture-side: root.picture == RecordPicture.none ? 0px
+        : root.is-phone ? Theme.size-112
+        : clamp(root.width - root.picture-gap - Exception.size-272, Theme.size-112, Exception.size-220);
+    private property <length> actions-height: !root.has-actions ? 0px : root.is-phone ? Theme.size-48 : Theme.size-40;
+
+    preferred-height: record.preferred-height + (root.is-phone && root.has-actions ? Theme.spacing-16 + root.actions-height : 0px);
+
+    record := HorizontalLayout {
+        y: 0px;
+        width: parent.width;
+        height: self.preferred-height;
+        spacing: root.picture-gap;
+        alignment: stretch;
+
+        if root.picture == RecordPicture.square || root.picture == RecordPicture.round: Cover {
+            width: root.picture-side;
+            height: root.picture-side;
+            source: root.art;
+            shape: root.picture == RecordPicture.round ? CoverShape.round : CoverShape.square;
+            corner-radius: Theme.radius-10;
+        }
+        if root.picture == RecordPicture.four-covers: Mosaic {
+            width: root.picture-side;
+            height: root.picture-side;
+            covers: root.covers;
+            corner-radius: Theme.radius-10;
+        }
+        VerticalLayout {
+            spacing: Theme.spacing-2;
+            alignment: root.is-phone ? start : end;
+
+            Text {
+                text: root.kind;
+                color: Theme.text-tertiary;
+                font-size: Theme.font-size-14;
+            }
+            Text {
+                text: root.title;
+                color: Theme.text-primary;
+                font-size: root.is-phone ? Theme.font-size-24 : Exception.font-size-32;
+                font-weight: Theme.font-weight-bold;
+                // Its own height, so a title of two lines is not squeezed to one by what is under it.
+                min-height: max(root.is-phone ? Theme.line-height-30 : Exception.line-height-40, self.preferred-height);
+                wrap: word-wrap;
+            }
+            if root.names != "": TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.names-clicked(); }
+                VerticalLayout {
+                    names-text := Text {
+                        text: root.names;
+                        color: Theme.accent-text;
+                        font-size: root.is-phone ? Theme.font-size-16 : Theme.font-size-15;
+                        font-weight: Theme.font-weight-semibold;
+                        wrap: word-wrap;
+                        min-height: self.preferred-height;
+                    }
+                }
+            }
+            facts-text := Text {
+                text: root.facts;
+                color: Theme.text-secondary;
+                font-size: Theme.font-size-14;
+                wrap: word-wrap;
+                min-height: self.preferred-height;
+            }
+            if !root.is-phone && root.has-actions: Rectangle { height: Theme.spacing-10; }
+            if !root.is-phone && root.has-actions: Rectangle { height: root.actions-height; }
+        }
+    }
+    HorizontalLayout {
+        x: root.is-phone ? 0px : root.picture-side + root.picture-gap;
+        y: root.is-phone ? record.height + Theme.spacing-16 : record.height - root.actions-height;
+        width: root.width - self.x;
+        height: root.actions-height;
+        alignment: start;
+        @children
+    }
+}
+
+// Client/Shared/Artist header: the wide picture with the name over it, the round picture
+// across its foot and the actions beside that. The children are the actions row.
+export component ArtistHeader inherits Rectangle {
+    in property <Form> form;
+    in property <image> banner;
+    in property <image> picture;
+    in property <string> name;
+    in property <string> album-count;
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <length> banner-height: root.is-phone ? Exception.size-260 : Theme.size-360;
+    private property <length> picture-side: root.is-phone || Margins.narrow ? Theme.size-112 : Exception.size-220;
+    private property <length> picture-left: root.is-phone ? Theme.spacing-16 : Margins.page;
+    private property <length> words-left: root.is-phone ? Exception.spacing-144
+        : Margins.narrow ? root.picture-left + root.picture-side + Theme.spacing-24 : Exception.spacing-324;
+    private property <length> words-right: root.is-phone ? Theme.spacing-16 : Margins.page;
+
+    preferred-width: root.is-phone ? Theme.size-412 : Theme.size-1199;
+    preferred-height: root.is-phone ? Exception.size-316 : Exception.size-455;
+
+    // A child with no position is centred in its parent, so the layers pin their own.
+    Cover {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: root.banner-height;
+        source: root.banner;
+        corner-radius: 0px;
+    }
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        height: root.banner-height;
+        background: @linear-gradient(180deg, transparent 0%, Ink.shade-end 100%);
+    }
+    VerticalLayout {
+        x: 0px;
+        y: 0px;
+        height: root.banner-height;
+        padding-left: root.words-left;
+        padding-right: root.words-right;
+        padding-bottom: root.is-phone ? Theme.spacing-8 : Theme.spacing-12;
+        spacing: Theme.spacing-2;
+        alignment: end;
+
+        Text {
+            text: root.name;
+            color: Ink.on-artwork;
+            font-size: root.is-phone ? Theme.font-size-28 : Exception.font-size-40;
+            font-weight: Theme.font-weight-bold;
+            min-height: root.is-phone ? Exception.line-height-36 : Exception.line-height-48;
+            overflow: elide;
+        }
+        Text {
+            text: root.album-count;
+            color: Ink.on-artwork;
+            font-size: Theme.font-size-14;
+        }
+    }
+    Cover {
+        x: root.picture-left;
+        y: root.is-phone ? Exception.artist-picture-top-phone : Exception.artist-picture-top-desktop;
+        width: root.picture-side;
+        height: root.picture-side;
+        source: root.picture;
+        shape: CoverShape.round;
+    }
+    HorizontalLayout {
+        x: root.words-left;
+        y: root.is-phone ? Exception.artist-actions-top-phone : Exception.artist-actions-top-desktop;
+        width: parent.width - root.words-left - root.words-right;
+        height: root.is-phone ? Theme.size-48 : Theme.size-40;
+        alignment: start;
+        @children
+    }
+}
+
+// Client/Playlists/Title controls: beside the Playlists title.
+export component PlaylistTitleControls inherits HorizontalLayout {
+    in property <Form> form;
+    callback filters();
+    callback more();
+
+    private property <ButtonSize> button-size: root.form == Form.phone ? ButtonSize.large : ButtonSize.small;
+
+    spacing: Theme.spacing-4;
+    alignment: start;
+
+    Middle {
+        Button {
+            kind: ButtonKind.ghost;
+            size: root.button-size;
+            icon: "settings";
+            label: "Filters";
+            clicked => {
+                root.filters();
+            }
+        }
+    }
+    Middle {
+        Button {
+            kind: ButtonKind.ghost;
+            size: root.button-size;
+            icon: "more";
+            clicked => {
+                root.more();
+            }
+        }
+    }
+}
+
+// Client/Playlists/Booklet bar: whose booklet it is, which page of it, and the way out.
+export component BookletBar inherits Rectangle {
+    in property <Form> form;
+    in property <string> title;
+    in property <string> position;
+    callback close();
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    height: Theme.size-64;
+
+    HorizontalLayout {
+        padding-left: root.is-phone ? Theme.spacing-16 : Theme.spacing-24;
+        padding-right: root.is-phone ? Theme.spacing-8 : Theme.spacing-16;
+        spacing: Theme.spacing-8;
+
+        Middle {
+            horizontal-stretch: 1;
+            Text {
+                text: root.title;
+                color: Theme.text-secondary;
+                font-size: root.is-phone ? Theme.font-size-16 : Theme.font-size-15;
+                overflow: elide;
+            }
+            Text {
+                text: root.position;
+                color: Theme.text-tertiary;
+                font-size: Theme.font-size-14;
+            }
+        }
+        Middle {
+            Button {
+                kind: ButtonKind.ghost;
+                size: root.is-phone ? ButtonSize.large : ButtonSize.medium;
+                icon: "x";
+                clicked => {
+                    root.close();
+                }
+            }
+        }
+    }
+}
+
+// Client/Playlists/Created for you banner: the artwork under a green wash with the name across it.
+export component CreatedForYouBanner inherits Rectangle {
+    in property <Form> form;
+    in property <image> art;
+    in property <string> name;
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    preferred-height: root.is-phone ? Exception.size-140 : Exception.size-200;
+    border-radius: Theme.radius-8;
+    clip: true;
+
+    Cover {
+        width: parent.width;
+        height: parent.height;
+        source: root.art;
+        corner-radius: 0px;
+    }
+    Rectangle {
+        background: Ink.tint-green;
+        opacity: Ink.tint-opacity;
+    }
+    Text {
+        text: root.name;
+        color: Ink.on-artwork;
+        font-size: root.is-phone ? Theme.font-size-28 : Exception.font-size-40;
+        font-weight: Theme.font-weight-semibold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// ---------------------------------------------------------------- Smart playlist editor
+
+// Client/Playlists/Smart playlist save line. Waiting (`ready: false`) is both buttons disabled,
+// while the rules are still being read.
+export component SmartPlaylistSaveLine inherits Rectangle {
+    in property <Form> form;
+    in property <bool> ready: true;
+    callback save();
+    callback save-as-normal-playlist();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <ButtonSize> button-size: root.is-phone ? ButtonSize.large : ButtonSize.medium;
+
+    // One button's height on a desktop, two and the gap between on a phone.
+    preferred-height: root.is-phone ? 2 * Theme.size-48 + Theme.spacing-8 : Theme.size-40;
+
+    if !root.is-phone: HorizontalLayout {
+        spacing: Theme.spacing-8;
+        alignment: start;
+        Button {
+            horizontal-stretch: 0;
+            kind: ButtonKind.primary;
+            size: root.button-size;
+            label: "Save";
+            enabled: root.ready;
+            clicked => {
+                root.save();
+            }
+        }
+        Button {
+            horizontal-stretch: 0;
+            kind: ButtonKind.secondary;
+            size: root.button-size;
+            label: "Save as a normal playlist";
+            enabled: root.ready;
+            clicked => {
+                root.save-as-normal-playlist();
+            }
+        }
+    }
+    if root.is-phone: VerticalLayout {
+        spacing: Theme.spacing-8;
+        alignment: start;
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                horizontal-stretch: 0;
+                kind: ButtonKind.primary;
+                size: root.button-size;
+                label: "Save";
+                enabled: root.ready;
+                clicked => {
+                    root.save();
+                }
+            }
+        }
+        HorizontalLayout {
+            alignment: start;
+            Button {
+                horizontal-stretch: 0;
+                kind: ButtonKind.secondary;
+                size: root.button-size;
+                label: "Save as a normal playlist";
+                enabled: root.ready;
+                clicked => {
+                    root.save-as-normal-playlist();
+                }
+            }
+        }
+    }
+}
+
+component SortedByLine inherits HorizontalLayout {
+    in property <Form> form;
+    in property <string> order;
+    callback clicked();
+
+    spacing: Theme.spacing-8;
+
+    Text {
+        text: "Sorted by";
+        color: Theme.text-primary;
+        font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
+        vertical-alignment: center;
+    }
+    Middle {
+        FieldSelect {
+            form: root.form;
+            text: root.order;
+            width: Exception.size-200;
+            clicked => {
+                root.clicked();
+            }
+        }
+    }
+}
+
+component LimitLine inherits HorizontalLayout {
+    in property <Form> form;
+    in-out property <string> text <=> field.text;
+
+    spacing: Theme.spacing-8;
+
+    Text {
+        text: "Limit";
+        color: Theme.text-primary;
+        font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
+        vertical-alignment: center;
+    }
+    field := TextField {
+        form: root.form;
+        named: false;
+        horizontal-stretch: 0;
+        width: Exception.size-96;
+    }
+}
+
+// Client/Playlists/Smart playlist order and limit: what the playlist's songs are sorted by
+// and how many it keeps.
+export component SmartPlaylistOrderAndLimit inherits Rectangle {
+    in property <Form> form;
+    in property <string> order;
+    in-out property <string> limit;
+    callback order-clicked();
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    // One line's height on a desktop, two and the gap between on a phone.
+    preferred-height: root.is-phone ? 2 * Theme.size-48 + Theme.spacing-8 : Theme.size-40;
+
+    if !root.is-phone: HorizontalLayout {
+        spacing: Theme.spacing-24;
+        alignment: start;
+        SortedByLine {
+            form: root.form;
+            order: root.order;
+            clicked => {
+                root.order-clicked();
+            }
+        }
+        LimitLine {
+            form: root.form;
+            text <=> root.limit;
+        }
+    }
+    if root.is-phone: VerticalLayout {
+        spacing: Theme.spacing-8;
+        alignment: start;
+        SortedByLine {
+            form: root.form;
+            order: root.order;
+            clicked => {
+                root.order-clicked();
+            }
+        }
+        LimitLine {
+            form: root.form;
+            text <=> root.limit;
+        }
+    }
+}
+
+// Client/Listening/Radio head buttons: the Radio page's own controls.
+export component RadioHeadButtons inherits HorizontalLayout {
+    in property <Form> form;
+    callback languages();
+    callback add-station();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <ButtonSize> button-size: root.is-phone ? ButtonSize.large : ButtonSize.medium;
+
+    spacing: Theme.spacing-8;
+    alignment: start;
+
+    Middle {
+        Button {
+            kind: root.is-phone ? ButtonKind.secondary : ButtonKind.ghost;
+            size: root.button-size;
+            label: "Languages";
+            trailing-icon: "chevron-down";
+            has-trailing-icon: true;
+            clicked => {
+                root.languages();
+            }
+        }
+    }
+    Middle {
+        Button {
+            kind: ButtonKind.secondary;
+            size: root.button-size;
+            icon: "plus";
+            label: "Add station";
+            clicked => {
+                root.add-station();
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Empty and offline
+
+// Client/Empty state: a list with nothing in it, said in one sentence under an icon.
+export component EmptyState inherits VerticalLayout {
+    in property <Form> form;
+    in property <string> icon: "album";
+    in property <string> message: "Nothing here yet.";
+
+    padding-top: Theme.spacing-64;
+    padding-bottom: Theme.spacing-64;
+    spacing: Theme.spacing-12;
+
+    HorizontalLayout {
+        alignment: center;
+        Icon {
+            name: root.icon;
+            size: Theme.size-40;
+            colour: Theme.text-tertiary;
+        }
+    }
+    Text {
+        text: root.message;
+        color: Theme.text-secondary;
+        font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+// Client/Library/Offline notice: the server does not answer.
+export component OfflineNotice inherits VerticalLayout {
+    in property <Form> form;
+    in property <string> headline: "We couldn't reach your music server";
+    in property <string> advice: "Check that your server is running, then try again.";
+    callback try-again();
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    padding-left: Theme.spacing-64;
+    padding-right: Theme.spacing-64;
+    spacing: Theme.spacing-8;
+
+    HorizontalLayout {
+        alignment: center;
+        Icon {
+            name: "server-off";
+            size: Theme.size-40;
+            colour: Theme.text-tertiary;
+        }
+    }
+    Rectangle { height: Theme.spacing-8; }
+    Text {
+        text: root.headline;
+        color: Theme.text-primary;
+        font-size: root.is-phone ? Theme.font-size-22 : Theme.font-size-18;
+        font-weight: Theme.font-weight-semibold;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    Text {
+        text: root.advice;
+        color: Theme.text-secondary;
+        font-size: root.is-phone ? Theme.font-size-16 : Theme.font-size-15;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    Rectangle { height: Theme.spacing-16; }
+    HorizontalLayout {
+        alignment: center;
+        Button {
+            kind: ButtonKind.primary;
+            size: root.is-phone ? ButtonSize.large : ButtonSize.medium;
+            label: "Try again";
+            clicked => {
+                root.try-again();
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- Onboarding
+
+// Client/Onboarding/Logo in rings: the logo on its tile with sound rings around it.
+export component LogoInRings inherits Rectangle {
+    in property <Form> form;
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <[length]> ring-sizes: root.is-phone
+        ? [Exception.size-132, Theme.size-184]
+        : [Exception.size-232, Theme.size-360, Exception.size-500, Exception.size-660];
+    private property <[float]> ring-opacities: root.is-phone ? [0.9, 0.45] : [0.9, 0.65, 0.45, 0.25];
+
+    preferred-width: root.is-phone ? Theme.size-184 : Exception.size-660;
+    preferred-height: self.preferred-width;
+
+    for ring-size[index] in root.ring-sizes: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: ring-size;
+        height: ring-size;
+        border-radius: ring-size / 2;
+        border-width: Exception.ring-width;
+        border-color: Theme.border-strong;
+        opacity: root.ring-opacities[index];
+    }
+    Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.is-phone ? Exception.size-96 : Exception.size-144;
+        height: self.width;
+        background: Theme.surface-raised;
+        border-radius: root.is-phone ? Exception.radius-22 : Exception.radius-32;
+        drop-shadow-blur: Exception.logo-shadow-blur;
+        drop-shadow-offset-y: Exception.logo-shadow-offset;
+        drop-shadow-color: Ink.logo-shadow;
+
+        Image {
+            source: @image-url("clef.png");
+            colorize: Theme.text-primary;
+            image-fit: contain;
+            height: root.is-phone ? Theme.size-52 : Exception.size-78;
+            width: self.height * self.source.width / self.source.height;
+        }
+    }
+}
+
+// Client/Onboarding/Brand panel: the desktop's left part of every step, the app's name at its foot.
+export component BrandPanel inherits Rectangle {
+    preferred-width: Exception.size-576;
+    background: Theme.surface-sidebar;
+    clip: true;
+
+    LogoInRings {
+        form: Form.desktop;
+        x: (parent.width - self.width) / 2;
+        y: Exception.brand-logo-top;
+    }
+    Text {
+        y: parent.height - Theme.size-112;
+        width: parent.width;
+        text: "Fonoteca";
+        color: Theme.text-primary;
+        font-size: Theme.font-size-28;
+        font-weight: Theme.font-weight-semibold;
+        min-height: Exception.line-height-39;
+        horizontal-alignment: center;
+    }
+}
+
+// Client/Onboarding/Brand header: the phone's logo, rings and name as one block over a step's form.
+export component BrandHeader inherits VerticalLayout {
+    preferred-width: Theme.size-380;
+    preferred-height: Exception.size-216;
+    spacing: Theme.spacing-4;
+
+    HorizontalLayout {
+        alignment: center;
+        LogoInRings { form: Form.phone; }
+    }
+    Text {
+        text: "Fonoteca";
+        color: Theme.text-primary;
+        font-size: Exception.font-size-20;
+        font-weight: Theme.font-weight-semibold;
+        min-height: Exception.line-height-28;
+        horizontal-alignment: center;
+    }
+}
+
+// Client/Onboarding/Step marks: how far along onboarding is, a bar for each question.
+export component StepMarks inherits HorizontalLayout {
+    // 1 to 3.
+    in property <int> step: 1;
+
+    // The drawn frame is 12 high with the marks 8 down, flush with the left edge.
+    height: Theme.size-12;
+    padding-top: Theme.spacing-8;
+    spacing: Theme.spacing-6;
+    alignment: start;
+
+    for mark in 3: Rectangle {
+        width: Theme.size-24;
+        height: Exception.size-4;
+        background: mark < root.step ? Theme.accent-solid : Theme.border-strong;
+        border-radius: Theme.radius-2;
+    }
+}
+
+// Client/Onboarding/Step intro: what a step asks, over a sentence about it.
+export component StepIntro inherits VerticalLayout {
+    in property <Form> form;
+    in property <string> heading;
+    in property <string> sentence;
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    spacing: Theme.spacing-8;
+
+    Text {
+        text: root.heading;
+        color: Theme.text-primary;
+        font-size: Theme.font-size-24;
+        font-weight: Theme.font-weight-bold;
+        min-height: root.is-phone ? Theme.line-height-32 : Theme.line-height-30;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+    Text {
+        text: root.sentence;
+        color: Theme.text-secondary;
+        font-size: root.is-phone ? Theme.font-size-16 : Theme.font-size-15;
+        horizontal-alignment: center;
+        wrap: word-wrap;
+    }
+}
+
+// Client/Onboarding/Skeleton server row: a found server's row before its words arrive.
+export component SkeletonServerRow inherits Rectangle {
+    height: Theme.size-64;
+
+    HorizontalLayout {
+        padding-left: Theme.spacing-16;
+        spacing: Theme.spacing-12;
+
+        Middle {
+            Rectangle {
+                width: Theme.size-48;
+                height: Theme.size-48;
+                background: Theme.state-chip;
+                border-radius: Theme.radius-6;
+            }
+        }
+        Middle {
+            VerticalLayout {
+                SkeletonLine {
+                    width: Theme.size-112;
+                    height: Theme.line-height-22;
+                }
+                SkeletonLine {
+                    width: Theme.size-184;
+                    height: Theme.line-height-19;
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,1519 @@
+// Rows, tables and headings: the lines a list, a table, a queue or a settings page is made of.
+// Every state, form and variant the design draws is a property here, so no screen builds its own.
+import { Margins } from "margins.slint";
+import { Theme } from "theme.slint";
+import { Exception, Ink } from "exceptions.slint";
+import { Icon } from "icon.slint";
+import { Button, ButtonKind, ButtonSize, Checkbox, Pressable } from "actions.slint";
+import { Form } from "overlays.slint";
+import { MediaTile, TileArtwork, TileForm, TileSummary } from "media.slint";
+
+export enum RowState { default, hovered, playing, selected }
+export enum SortDirection { none, ascending, descending }
+export enum ColumnAlign { left, right }
+export enum TrackLead { number, cover }
+export enum PhoneLead { square-cover, round-cover, icon, number, none }
+export enum PhoneEnd { menu, chevron, none }
+export enum RankedPicture { square, round, none }
+export enum WorkRows { track-rows, table-rows, phone-rows }
+export enum FilterValueState { default, hovered, picked, none-left }
+export enum QueueRowKind { song, work, open-work }
+// Lifted is the row being dragged: raised over the others with a shadow.
+export enum QueueRowState { default, hovered, playing, selectable, selected, lifted }
+export enum DetailStyle { detail, link, fact }
+
+// Centres a fixed-size child across the row: a layout has no cross-axis alignment of its own.
+component Middle inherits Rectangle {
+    VerticalLayout {
+        alignment: center;
+        @children
+    }
+}
+
+component RowTitle inherits Text {
+    in property <bool> large;
+    in property <bool> emphasised;
+    font-size: root.large ? Theme.font-size-16 : Theme.font-size-15;
+    font-weight: root.emphasised ? Theme.font-weight-semibold : Theme.font-weight-regular;
+    color: root.emphasised ? Theme.accent-text : Theme.text-primary;
+    vertical-alignment: center;
+    overflow: elide;
+}
+
+component RowNote inherits Text {
+    // A long detail runs on to more lines instead of being cut, as the design's queue and phone lists do.
+    in property <bool> wrapped;
+    font-size: Theme.font-size-14;
+    color: Theme.text-tertiary;
+    vertical-alignment: center;
+    wrap: root.wrapped ? TextWrap.word-wrap : TextWrap.no-wrap;
+    overflow: root.wrapped ? TextOverflow.clip : TextOverflow.elide;
+}
+
+// Stands in for Atoms/Cover until that family lands.
+component RowCover inherits Rectangle {
+    in property <image> source;
+    in property <length> side: Theme.size-40;
+    in property <bool> round;
+    in property <bool> playing;
+    in property <length> square-radius: Theme.radius-4;
+    width: root.side;
+    height: root.side;
+    border-radius: root.round ? root.side / 2 : root.square-radius;
+    background: Theme.state-chip;
+    clip: true;
+
+    Image {
+        source: root.source;
+        image-fit: cover;
+    }
+
+    if root.playing: Rectangle {
+        background: Ink.scrim;
+        Icon {
+            name: "playing";
+            colour: Ink.on-artwork;
+            size: root.side < Theme.size-48 ? Theme.size-18 : Theme.size-20;
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+        }
+    }
+}
+
+// What every row shares: the pointer, the fill and what a screen reader hears.
+component RowBase inherits Rectangle {
+    // Every second line of a list is tinted, counted from the first line of its group; the screen
+    // says which are.
+    in property <bool> striped;
+    in property <color> fill: root.selected ? Theme.state-selected : root.striped ? Theme.surface-raised : transparent;
+    in property <length> corner: Theme.radius-8;
+    in property <string> label;
+    in property <bool> selected;
+    out property <bool> pointer-over: touch.has-hover;
+    callback clicked();
+    border-radius: root.corner;
+    background: root.fill;
+    accessible-role: list-item;
+    accessible-label: root.label;
+    accessible-item-selected: root.selected;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+        @children
+    }
+}
+
+// A row that is Default, Hovered, Playing or Selected. Hovered follows the pointer on its own
+// while the row rests; a screen sets it only to show it.
+component StateRow inherits RowBase {
+    in property <RowState> state: RowState.default;
+    out property <RowState> shown: root.state == RowState.default && root.pointer-over ? RowState.hovered : root.state;
+    fill: root.shown == RowState.hovered ? Theme.state-hover : root.shown == RowState.selected ? Theme.state-selected : root.striped ? Theme.surface-raised : transparent;
+    selected: root.state == RowState.selected;
+}
+
+// A song in a list: its number or its cover, its title over who plays it, a heart, its length.
+export component TrackRow inherits StateRow {
+    in property <TrackLead> lead: TrackLead.number;
+    in property <bool> two-lines;
+    in property <string> position;
+    in property <string> title;
+    in property <string> artists;
+    in property <string> length;
+    in property <bool> loved;
+    in property <image> cover;
+    // False for a row that has no length, such as a composition, and for one that offers no heart
+    // and no menu; the columns are left out, not left empty.
+    in property <bool> has-length: true;
+    in property <bool> has-actions: true;
+    callback heart-clicked();
+    callback menu-clicked();
+    height: root.two-lines ? Theme.size-56 : Theme.size-44;
+    label: root.title;
+
+    HorizontalLayout {
+        padding-left: Theme.spacing-12;
+        padding-right: Theme.spacing-12;
+        spacing: Theme.spacing-12;
+        if root.lead == TrackLead.number: Middle {
+            width: Theme.size-24;
+            if root.shown == RowState.playing: Icon {
+                name: "playing";
+                colour: Theme.accent-text;
+                size: Theme.size-18;
+            }
+            if root.shown != RowState.playing: Text {
+                text: root.position;
+                font-size: Theme.font-size-15;
+                color: Theme.text-tertiary;
+            }
+        }
+        if root.lead == TrackLead.cover: Middle {
+            RowCover {
+                source: root.cover;
+                playing: root.shown == RowState.playing;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            RowTitle {
+                text: root.title;
+                emphasised: root.shown == RowState.playing;
+            }
+            if root.two-lines: RowNote {
+                text: root.artists;
+            }
+        }
+        if root.has-actions: Middle {
+            width: Theme.size-32;
+            if root.loved || root.shown == RowState.hovered: Button {
+                kind: root.loved ? ButtonKind.active : ButtonKind.ghost;
+                size: ButtonSize.small;
+                icon: root.loved ? "heart-filled" : "heart";
+                clicked => {
+                    root.heart-clicked();
+                }
+            }
+        }
+        if root.has-length: Text {
+            text: root.length;
+            width: Theme.size-48;
+            horizontal-alignment: right;
+            vertical-alignment: center;
+            font-size: Theme.font-size-14;
+            color: Theme.text-tertiary;
+        }
+        if root.has-actions: Middle {
+            width: Theme.size-32;
+            if root.shown == RowState.hovered: Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.small;
+                icon: "more";
+                clicked => {
+                    root.menu-clicked();
+                }
+            }
+        }
+    }
+}
+
+// A line of a column table: cover and title, then the columns the table shows (the children),
+// the heart and the menu.
+export component TableRow inherits StateRow {
+    in property <string> title;
+    in property <bool> loved;
+    in property <image> cover;
+    // The drawn width of the title column; the first heading of the Table header is as wide.
+    in property <length> title-column-width: Exception.size-280;
+    callback heart-clicked();
+    callback menu-clicked();
+    height: Theme.size-56;
+    label: root.title;
+
+    HorizontalLayout {
+        padding-top: Theme.spacing-6;
+        padding-bottom: Theme.spacing-6;
+        padding-left: Theme.spacing-12;
+        padding-right: Theme.spacing-12;
+        spacing: Theme.spacing-16;
+        Middle {
+            RowCover {
+                source: root.cover;
+                playing: root.shown == RowState.playing;
+            }
+        }
+        // Given no more height than two lines, a longer title loses its end, not its start.
+        Rectangle {
+            width: root.title-column-width;
+            RowTitle {
+                y: (parent.height - self.height) / 2;
+                width: parent.width;
+                height: min(self.preferred-height, Theme.size-40);
+                text: root.title;
+                // A long title runs on to a second line, as drawn.
+                wrap: word-wrap;
+                // Centred, a title of more lines than fit would lose its first one.
+                vertical-alignment: top;
+                emphasised: root.shown == RowState.playing;
+            }
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: Theme.spacing-16;
+                alignment: start;
+                @children
+            }
+        }
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            Middle {
+                width: Theme.size-32;
+                if root.loved || root.shown == RowState.hovered: Button {
+                    kind: root.loved ? ButtonKind.active : ButtonKind.ghost;
+                    size: ButtonSize.small;
+                    icon: root.loved ? "heart-filled" : "heart";
+                    clicked => {
+                        root.heart-clicked();
+                    }
+                }
+            }
+            Middle {
+                width: Theme.size-32;
+                if root.shown == RowState.hovered: Button {
+                    kind: ButtonKind.ghost;
+                    size: ButtonSize.small;
+                    icon: "more";
+                    clicked => {
+                        root.menu-clicked();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The name of a column; a click sorts on it, and the arrow says which way.
+export component ColumnHeading inherits Rectangle {
+    in property <string> label;
+    in property <SortDirection> sort: SortDirection.none;
+    in property <ColumnAlign> align: ColumnAlign.left;
+    callback clicked();
+    height: Theme.size-36;
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+        HorizontalLayout {
+            alignment: root.align == ColumnAlign.right ? end : start;
+            spacing: Theme.spacing-4;
+            Text {
+                text: root.label;
+                vertical-alignment: center;
+                font-size: Theme.font-size-13;
+                font-weight: Theme.font-weight-semibold;
+                color: root.sort == SortDirection.none ? Theme.text-tertiary : Theme.text-primary;
+                overflow: elide;
+            }
+            if root.sort != SortDirection.none: Middle {
+                Icon {
+                    name: root.sort == SortDirection.ascending ? "arrow-up" : "arrow-down";
+                    colour: Theme.text-primary;
+                    size: Theme.size-12;
+                }
+            }
+        }
+    }
+}
+
+// The head of a column table, pinned over its rows. The children are the Column headings,
+// the title's first.
+export component TableHeader inherits Rectangle {
+    height: Theme.size-36;
+
+    HorizontalLayout {
+        padding-left: Theme.spacing-12;
+        padding-right: Theme.spacing-12;
+        spacing: Theme.spacing-16;
+        Rectangle {
+            width: Theme.size-40;
+        }
+        Rectangle {
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                spacing: Theme.spacing-16;
+                alignment: start;
+                @children
+            }
+        }
+    }
+}
+
+// One line of a phone list: what leads it, a title over a detail, a note, and what ends it.
+export component PhoneListRow inherits RowBase {
+    // For a list that is a step of a form, which the keyboard must be able to walk.
+    in property <bool> in-tab-order;
+
+    in property <PhoneLead> lead: PhoneLead.square-cover;
+    in property <PhoneEnd> end: PhoneEnd.menu;
+    in property <bool> two-lines;
+    in property <bool> playing;
+    in property <string> position;
+    in property <string> title;
+    in property <string> detail;
+    in property <string> note;
+    in property <bool> loved;
+    in property <image> cover;
+    in property <string> icon;
+    // A long title and detail run on to more lines and the row grows with them.
+    in property <bool> wraps;
+    // Room kept for the note, so that notes of different lengths, such as durations, end in one column.
+    in property <length> note-width;
+    callback menu-clicked();
+    min-height: Theme.size-64;
+    preferred-height: max(root.min-height, content.preferred-height + 2 * Theme.spacing-8);
+    label: root.title;
+
+    content := HorizontalLayout {
+        padding-left: Theme.spacing-16;
+        padding-right: root.end == PhoneEnd.none ? Theme.spacing-16 : Theme.spacing-4;
+        spacing: Theme.spacing-12;
+        if root.lead == PhoneLead.square-cover || root.lead == PhoneLead.round-cover: Middle {
+            RowCover {
+                source: root.cover;
+                side: Theme.size-48;
+                round: root.lead == PhoneLead.round-cover;
+                square-radius: Theme.radius-6;
+                playing: root.playing;
+            }
+        }
+        if root.lead == PhoneLead.icon: Middle {
+            width: Theme.size-48;
+            Icon {
+                name: root.icon;
+                size: Theme.size-24;
+            }
+        }
+        if root.lead == PhoneLead.number: Middle {
+            width: Theme.size-28;
+            Text {
+                text: root.position;
+                font-size: Theme.font-size-16;
+                color: Theme.text-tertiary;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            RowTitle {
+                text: root.title;
+                large: true;
+                wrap: root.wraps ? TextWrap.word-wrap : TextWrap.no-wrap;
+                overflow: root.wraps ? TextOverflow.clip : TextOverflow.elide;
+                emphasised: root.playing;
+            }
+            if root.two-lines: RowNote {
+                text: root.detail;
+                wrapped: root.wraps;
+            }
+        }
+        if root.loved: Middle {
+            horizontal-stretch: 0;
+            Icon {
+                name: "heart-filled";
+                colour: Theme.accent-solid;
+                size: Theme.size-16;
+            }
+        }
+        if root.note != "": RowNote {
+            text: root.note;
+            min-width: root.note-width;
+            horizontal-alignment: right;
+        }
+        if root.end == PhoneEnd.menu: Middle {
+            // Left to stretch, it takes the room a short line leaves and moves what ends the row off its column.
+            horizontal-stretch: 0;
+            Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.large;
+                icon: "more";
+                clicked => {
+                    root.menu-clicked();
+                }
+            }
+        }
+        if root.end == PhoneEnd.chevron: Middle {
+            width: Theme.size-40;
+            Icon {
+                name: "chevron-right";
+                colour: Theme.text-tertiary;
+                size: Theme.size-20;
+            }
+        }
+    }
+
+    if root.in-tab-order: Pressable {
+        corner: root.corner;
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
+// A place on the phone's Browse or Library page: its icon, its name, how much it holds, a chevron.
+export component HubRow inherits RowBase {
+    in property <string> icon;
+    in property <string> title;
+    in property <string> note;
+    height: Theme.size-56;
+    label: root.title;
+
+    HorizontalLayout {
+        padding-left: Theme.spacing-16;
+        padding-right: Theme.spacing-16;
+        spacing: Theme.spacing-16;
+        Middle {
+            Icon {
+                name: root.icon;
+                size: Theme.size-24;
+            }
+        }
+        RowTitle {
+            horizontal-stretch: 1;
+            text: root.title;
+            large: true;
+        }
+        if root.note != "": RowNote {
+            text: root.note;
+        }
+        Middle {
+            Icon {
+                name: "chevron-right";
+                colour: Theme.text-tertiary;
+                size: Theme.size-20;
+            }
+        }
+    }
+}
+
+// One place of a ranking: its rank, its picture when the ranking has them, its name, its plays.
+export component RankedRow inherits RowBase {
+    in property <Form> form: Form.desktop;
+    in property <RankedPicture> picture: RankedPicture.square;
+    in property <bool> two-lines;
+    in property <string> rank;
+    in property <string> title;
+    in property <string> detail;
+    in property <string> plays;
+    in property <image> cover;
+    private property <bool> phone: root.form == Form.phone;
+    height: root.phone ? Theme.size-64 : Theme.size-52;
+    label: root.title;
+
+    HorizontalLayout {
+        spacing: Theme.spacing-12;
+        Text {
+            text: root.rank;
+            width: Theme.size-24;
+            vertical-alignment: center;
+            font-size: Theme.font-size-14;
+            color: Theme.text-tertiary;
+        }
+        if root.picture != RankedPicture.none: Middle {
+            RowCover {
+                source: root.cover;
+                side: root.phone ? Theme.size-48 : Theme.size-40;
+                round: root.picture == RankedPicture.round;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            RowTitle {
+                text: root.title;
+                large: root.phone;
+            }
+            if root.two-lines: RowNote {
+                text: root.detail;
+            }
+        }
+        RowNote {
+            text: root.plays;
+        }
+    }
+}
+
+// A folder in the column table, where a song shows its cover: it opens on a click.
+export component FolderRow inherits StateRow {
+    in property <string> label-text;
+    in property <string> icon;
+    callback menu-clicked();
+    height: Theme.size-56;
+    label: root.label-text;
+
+    HorizontalLayout {
+        padding-left: Theme.spacing-12;
+        padding-right: Theme.spacing-12;
+        spacing: Theme.spacing-16;
+        Middle {
+            width: Theme.size-40;
+            Icon {
+                name: root.icon;
+                size: Theme.size-20;
+            }
+        }
+        RowTitle {
+            horizontal-stretch: 1;
+            text: root.label-text;
+        }
+        Middle {
+            width: Theme.size-32;
+            if root.shown == RowState.hovered: Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.small;
+                icon: "more";
+                clicked => {
+                    root.menu-clicked();
+                }
+            }
+        }
+    }
+}
+
+// One of a composer's compositions: the cover of an album that holds it, its name, its years
+// and how many albums have it.
+export component CompositionRow inherits StateRow {
+    in property <string> title;
+    in property <string> years;
+    in property <string> albums;
+    in property <image> cover;
+    height: Theme.size-56;
+    label: root.title;
+
+    HorizontalLayout {
+        padding-left: Theme.spacing-12;
+        padding-right: Theme.spacing-12;
+        spacing: Theme.spacing-16;
+        Middle {
+            RowCover {
+                source: root.cover;
+            }
+        }
+        RowTitle {
+            horizontal-stretch: 1;
+            text: root.title;
+            font-weight: Theme.font-weight-semibold;
+        }
+        RowNote {
+            text: root.years;
+            width: Theme.size-120;
+        }
+        RowNote {
+            text: root.albums;
+            width: Exception.size-80;
+            horizontal-alignment: right;
+        }
+    }
+}
+
+// An album's performance of a composition: its cover, name and year, who plays, and when and
+// where it was recorded where that is known, and how long it lasts. It opens the album.
+export component PerformanceRow inherits StateRow {
+    in property <Form> form: Form.desktop;
+    in property <bool> recording-known: true;
+    in property <string> album;
+    in property <string> performers;
+    in property <string> performed;
+    in property <string> year;
+    in property <string> length;
+    in property <image> cover;
+    private property <bool> phone: root.form == Form.phone;
+    corner: root.phone ? 0px : Theme.radius-8;
+    label: root.album;
+
+    HorizontalLayout {
+        padding-top: Theme.spacing-10;
+        padding-bottom: Theme.spacing-10;
+        padding-left: root.phone ? Theme.spacing-16 : Theme.spacing-12;
+        padding-right: root.phone ? Theme.spacing-16 : Theme.spacing-12;
+        spacing: root.phone ? Theme.spacing-12 : Theme.spacing-16;
+        Middle {
+            RowCover {
+                source: root.cover;
+                side: root.phone ? Theme.size-48 : Theme.size-56;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            RowTitle {
+                text: root.album;
+                large: root.phone;
+                font-weight: Theme.font-weight-semibold;
+            }
+            Text {
+                text: root.performers;
+                font-size: Theme.font-size-14;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+            if root.recording-known: RowNote {
+                text: root.performed;
+            }
+        }
+        if !root.phone: HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: Theme.spacing-16;
+            RowNote {
+                text: root.year;
+            }
+            RowNote {
+                text: root.length;
+                width: Theme.size-64;
+                horizontal-alignment: right;
+            }
+        }
+        if root.phone: VerticalLayout {
+            horizontal-stretch: 0;
+            alignment: end;
+            RowNote {
+                text: root.year;
+                horizontal-alignment: right;
+            }
+            RowNote {
+                text: root.length;
+                horizontal-alignment: right;
+            }
+        }
+    }
+}
+
+// A composition over its movements: its name and years, who wrote and performs it, when and
+// where it was recorded, and how long it takes. A work of a single track is this row alone.
+export component WorkRow inherits StateRow {
+    in property <WorkRows> rows: WorkRows.track-rows;
+    in property <string> work;
+    in property <string> years;
+    in property <string> credits;
+    in property <string> performed;
+    in property <string> length;
+    callback menu-clicked();
+    private property <bool> phone: root.rows == WorkRows.phone-rows;
+    label: root.work;
+
+    HorizontalLayout {
+        padding-top: Theme.spacing-16;
+        padding-bottom: Theme.spacing-6;
+        padding-left: root.phone ? Theme.spacing-16 : Theme.spacing-12;
+        padding-right: root.phone ? Theme.spacing-4 : Theme.spacing-12;
+        spacing: Theme.spacing-12;
+        VerticalLayout {
+            horizontal-stretch: 1;
+            if !root.phone: HorizontalLayout {
+                alignment: start;
+                spacing: Theme.spacing-12;
+                Text {
+                    text: root.work;
+                    font-size: Theme.font-size-15;
+                    font-weight: Theme.font-weight-bold;
+                    color: Theme.text-primary;
+                    vertical-alignment: center;
+                }
+                if root.years != "": RowNote {
+                    text: root.years;
+                }
+            }
+            if root.phone: Text {
+                text: root.work;
+                font-size: Theme.font-size-16;
+                font-weight: Theme.font-weight-bold;
+                color: Theme.text-primary;
+                overflow: elide;
+            }
+            if root.phone && root.years != "": RowNote {
+                text: root.years;
+            }
+            Text {
+                text: root.credits;
+                font-size: Theme.font-size-14;
+                color: Theme.text-secondary;
+                overflow: elide;
+            }
+            if root.performed != "": RowNote {
+                text: root.performed;
+            }
+        }
+        Text {
+            text: root.length;
+            min-width: root.phone ? 0px : Theme.size-48;
+            horizontal-alignment: right;
+            font-size: Theme.font-size-14;
+            font-weight: Theme.font-weight-semibold;
+            color: Theme.text-secondary;
+        }
+        if !root.phone: Rectangle {
+            width: root.rows == WorkRows.table-rows ? Theme.size-64 : Theme.size-32;
+            if root.shown == RowState.hovered: Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.small;
+                x: parent.width - self.width;
+                icon: "more";
+                clicked => {
+                    root.menu-clicked();
+                }
+            }
+        }
+        if root.phone: Middle {
+            Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.large;
+                icon: "more";
+                clicked => {
+                    root.menu-clicked();
+                }
+            }
+        }
+    }
+}
+
+// A value a filter can pick and how many it would leave. Picked is tinted; None left is dimmed.
+export component FilterValueRow inherits RowBase {
+    in property <Form> form: Form.desktop;
+    in property <FilterValueState> state: FilterValueState.default;
+    in property <string> text;
+    in property <string> count;
+    private property <FilterValueState> shown: root.state == FilterValueState.default && root.pointer-over ? FilterValueState.hovered : root.state;
+    private property <bool> phone: root.form == Form.phone;
+    height: root.phone ? Theme.size-48 : Theme.size-32;
+    corner: Theme.radius-6;
+    label: root.text;
+    selected: root.state == FilterValueState.picked;
+    fill: root.shown == FilterValueState.hovered ? Theme.state-hover : root.shown == FilterValueState.picked ? Theme.accent-subtle : transparent;
+
+    HorizontalLayout {
+        padding-left: Theme.spacing-10;
+        padding-right: Theme.spacing-10;
+        spacing: Theme.spacing-8;
+        Text {
+            horizontal-stretch: 1;
+            text: root.text;
+            vertical-alignment: center;
+            overflow: elide;
+            font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
+            font-weight: root.shown == FilterValueState.picked ? Theme.font-weight-semibold : Theme.font-weight-regular;
+            color: root.shown == FilterValueState.picked ? Theme.accent-text : root.shown == FilterValueState.none-left ? Theme.text-tertiary : Theme.text-primary;
+        }
+        Text {
+            text: root.count;
+            vertical-alignment: center;
+            font-size: Theme.font-size-14;
+            color: root.shown == FilterValueState.picked ? Theme.accent-text : Theme.text-tertiary;
+        }
+    }
+}
+
+// A page of Settings: its icon, its name over what it holds, and a chevron.
+export component SettingsRow inherits StateRow {
+    in property <Form> form: Form.desktop;
+    in property <string> icon;
+    in property <string> title;
+    in property <string> summary;
+    private property <bool> phone: root.form == Form.phone;
+    height: root.phone ? Theme.size-72 : Theme.size-64;
+    label: root.title;
+
+    HorizontalLayout {
+        padding-left: root.phone ? Theme.spacing-16 : Theme.spacing-12;
+        padding-right: root.phone ? Theme.spacing-16 : Theme.spacing-12;
+        spacing: Theme.spacing-16;
+        Middle {
+            Icon {
+                name: root.icon;
+                size: root.phone ? Theme.size-24 : Theme.size-20;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            RowTitle {
+                text: root.title;
+                large: root.phone;
+                font-weight: Theme.font-weight-semibold;
+            }
+            RowNote {
+                text: root.summary;
+            }
+        }
+        Middle {
+            Icon {
+                name: "chevron-right";
+                colour: Theme.text-tertiary;
+                size: root.phone ? Theme.size-20 : Theme.size-16;
+            }
+        }
+    }
+}
+
+// A headphone the search found; Selected is the one whose presets show beside it.
+export component HeadphoneRow inherits RowBase {
+    in property <string> name;
+    in property <string> kind;
+    in property <bool> picked;
+    height: Theme.size-56;
+    label: root.name;
+    selected: root.picked;
+    fill: root.picked ? Theme.state-selected : transparent;
+
+    VerticalLayout {
+        padding-top: Theme.spacing-8;
+        padding-bottom: Theme.spacing-8;
+        padding-left: Theme.spacing-12;
+        padding-right: Theme.spacing-12;
+        RowTitle {
+            text: root.name;
+            font-weight: root.picked ? Theme.font-weight-semibold : Theme.font-weight-regular;
+        }
+        RowNote {
+            text: root.kind;
+        }
+    }
+}
+
+// The button that picks the table's columns, at the right over the table.
+export component ColumnsLine inherits Rectangle {
+    in property <string> label: @tr("Columns");
+    callback clicked();
+    height: Theme.size-40;
+
+    HorizontalLayout {
+        alignment: end;
+        padding-left: Margins.page;
+        padding-right: Margins.page;
+        Middle {
+            Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.small;
+                icon: "columns";
+                label: root.label;
+                clicked => {
+                    root.clicked();
+                }
+            }
+        }
+    }
+}
+
+// The round mark of a row of a queue that is selecting.
+export component QueueSelectMark inherits Rectangle {
+    in property <Form> form: Form.desktop;
+    in property <bool> chosen;
+    width: root.form == Form.phone ? Theme.size-24 : Theme.size-20;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: root.chosen ? Theme.accent-solid : transparent;
+    // The unchosen ring is drawn 1.5px thick, between the border widths the Theme names.
+    border-width: root.chosen ? 0px : Exception.border-width-1-5;
+    border-color: Theme.border-strong;
+
+    if root.chosen: Icon {
+        name: "check";
+        colour: Theme.accent-on-solid;
+        size: Theme.size-14;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+    }
+}
+
+// Where a dragged row of the queue would land, with the room made for it under the line.
+export component QueueInsertionLine inherits Rectangle {
+    in property <Form> form: Form.desktop;
+    private property <bool> phone: root.form == Form.phone;
+
+    VerticalLayout {
+        alignment: start;
+        padding-left: root.phone ? Theme.spacing-16 : Theme.spacing-12;
+        padding-right: root.phone ? Theme.spacing-16 : Theme.spacing-12;
+        padding-bottom: root.phone ? Theme.spacing-80 : Exception.spacing-72;
+        Rectangle {
+            height: Exception.size-3;
+            border-radius: Theme.radius-1-5;
+            background: Theme.accent-solid;
+        }
+    }
+}
+
+// A movement of an open work, under its work's name: it plays on its own, and moves with the work.
+export component QueueMovementRow inherits RowBase {
+    in property <Form> form: Form.desktop;
+    in property <string> title;
+    in property <string> details;
+    private property <bool> phone: root.form == Form.phone;
+    min-height: root.phone ? Theme.size-56 : Theme.size-44;
+    preferred-height: max(root.min-height, content.preferred-height);
+    label: root.title;
+
+    content := HorizontalLayout {
+        padding-top: Theme.spacing-8;
+        padding-bottom: Theme.spacing-8;
+        padding-left: root.phone ? Exception.spacing-76 : Theme.spacing-64;
+        padding-right: root.phone ? Theme.spacing-16 : Theme.spacing-12;
+        spacing: Theme.spacing-12;
+        RowTitle {
+            horizontal-stretch: 1;
+            text: root.title;
+            large: root.phone;
+            wrap: word-wrap;
+            overflow: clip;
+        }
+        RowNote {
+            text: root.details;
+            wrapped: true;
+        }
+    }
+}
+
+// A part of the queue, with how much of it there is at the far end.
+export component QueueHeading inherits Rectangle {
+    in property <Form> form: Form.desktop;
+    in property <string> title;
+    in property <string> note;
+    height: root.form == Form.phone ? Theme.size-56 : Theme.size-48;
+
+    HorizontalLayout {
+        padding-left: root.form == Form.phone ? Theme.spacing-16 : Theme.spacing-12;
+        padding-right: root.form == Form.phone ? Theme.spacing-16 : Theme.spacing-12;
+        spacing: Theme.spacing-12;
+        RowTitle {
+            horizontal-stretch: 1;
+            text: root.title;
+            large: root.form == Form.phone;
+            font-weight: Theme.font-weight-semibold;
+        }
+        RowNote {
+            text: root.note;
+        }
+    }
+}
+
+// The top of the desktop's queue panel: its name, Clear and the cross.
+export component QueuePanelHeader inherits Rectangle {
+    in property <string> title: @tr("Queue");
+    in property <string> clear-label: @tr("Clear");
+    callback clear-clicked();
+    callback close-clicked();
+    height: Theme.size-64;
+
+    HorizontalLayout {
+        padding-left: Exception.spacing-21;
+        padding-right: Theme.spacing-12;
+        spacing: Theme.spacing-4;
+        Text {
+            horizontal-stretch: 1;
+            text: root.title;
+            vertical-alignment: center;
+            font-size: Theme.font-size-18;
+            font-weight: Theme.font-weight-semibold;
+            color: Theme.text-primary;
+        }
+        Middle {
+            horizontal-stretch: 0;
+            Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.small;
+                label: root.clear-label;
+                clicked => {
+                    root.clear-clicked();
+                }
+            }
+        }
+        Middle {
+            horizontal-stretch: 0;
+            Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.small;
+                icon: "x";
+                clicked => {
+                    root.close-clicked();
+                }
+            }
+        }
+    }
+}
+
+// A song of the queue, or a work queued whole, which opens to its movements. Long names wrap.
+// The grip moves it, an open work with its movements; what plays has none. Selectable and
+// Selected are for a queue that is selecting.
+export component QueueRow inherits RowBase {
+    in property <QueueRowKind> kind: QueueRowKind.song;
+    in property <QueueRowState> state: QueueRowState.default;
+    in property <Form> form: Form.desktop;
+    in property <string> title;
+    in property <string> details;
+    in property <image> cover;
+    out property <QueueRowState> shown: root.state == QueueRowState.default && root.pointer-over ? QueueRowState.hovered : root.state;
+    callback menu-clicked();
+    callback toggle-clicked();
+    callback grip-pressed();
+    callback grip-moved(length);
+    callback grip-released();
+    private property <bool> phone: root.form == Form.phone;
+    private property <bool> selecting: root.shown == QueueRowState.selectable || root.shown == QueueRowState.selected;
+    private property <bool> menu-offered: root.phone && root.kind == QueueRowKind.song ? root.shown == QueueRowState.default || root.shown == QueueRowState.hovered || root.shown == QueueRowState.playing : root.shown == QueueRowState.hovered;
+    private property <bool> grip-offered: root.phone ? root.shown != QueueRowState.playing : root.shown == QueueRowState.hovered || root.shown == QueueRowState.lifted || root.selecting;
+    private property <length> artwork-side: root.phone ? Theme.size-48 : Theme.size-40;
+    min-height: root.phone ? Theme.size-64 : Theme.size-56;
+    preferred-height: max(root.min-height, content.preferred-height);
+    label: root.title;
+    selected: root.state == QueueRowState.selected;
+    fill: root.shown == QueueRowState.hovered ? Theme.state-hover : root.shown == QueueRowState.selected ? Theme.state-selected : root.shown == QueueRowState.lifted ? Theme.surface-raised : transparent;
+    drop-shadow-color: root.shown == QueueRowState.lifted ? Ink.toast-shadow : transparent;
+    drop-shadow-offset-y: Theme.spacing-8;
+    drop-shadow-blur: Theme.size-24;
+
+    content := HorizontalLayout {
+        padding-top: Theme.spacing-8;
+        padding-bottom: Theme.spacing-8;
+        padding-left: root.phone ? Theme.spacing-16 : Theme.spacing-12;
+        spacing: Theme.spacing-12;
+        if root.selecting: Middle {
+            QueueSelectMark {
+                form: root.form;
+                chosen: root.shown == QueueRowState.selected;
+            }
+        }
+        Middle {
+            RowCover {
+                source: root.cover;
+                side: root.artwork-side;
+                playing: root.shown == QueueRowState.playing;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 1;
+            alignment: center;
+            RowTitle {
+                text: root.title;
+                large: root.phone;
+                wrap: word-wrap;
+                overflow: clip;
+                emphasised: root.shown == QueueRowState.playing;
+            }
+            RowNote {
+                text: root.details;
+                wrapped: true;
+            }
+        }
+        if root.kind != QueueRowKind.song: Middle {
+            Button {
+                kind: ButtonKind.ghost;
+                size: root.phone ? ButtonSize.large : ButtonSize.small;
+                icon: root.kind == QueueRowKind.work ? "chevron-down" : "chevron-up";
+                clicked => {
+                    root.toggle-clicked();
+                }
+            }
+        }
+        // A phone's work keeps the menu's room, so that a hover does not shift its chevron.
+        if root.menu-offered || (root.phone && root.kind != QueueRowKind.song): Middle {
+            Button {
+                visible: root.menu-offered;
+                kind: ButtonKind.ghost;
+                size: root.phone ? ButtonSize.large : ButtonSize.small;
+                icon: "more";
+                clicked => {
+                    root.menu-clicked();
+                }
+            }
+        }
+        if root.grip-offered || root.phone: Rectangle {
+            width: root.phone ? Theme.size-40 : Theme.size-32;
+            if root.grip-offered: Middle {
+                Icon {
+                    name: "grip";
+                    colour: Theme.text-tertiary;
+                    size: root.phone ? Theme.size-24 : Theme.size-16;
+                }
+            }
+            if root.grip-offered: TouchArea {
+                mouse-cursor: grab;
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.down {
+                        root.grip-pressed();
+                    } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                        root.grip-released();
+                    }
+                }
+                moved => {
+                    root.grip-moved(self.mouse-y - self.pressed-y);
+                }
+            }
+        }
+    }
+
+    if root.shown == QueueRowState.playing: Rectangle {
+        x: 0px;
+        y: Theme.spacing-8;
+        width: Exception.size-3;
+        height: root.artwork-side;
+        border-radius: Theme.radius-1-5;
+        background: Theme.accent-solid;
+    }
+}
+
+// A line of synced lyrics. The one sung now is in full colour, the others quiet; a tap on any
+// plays from there.
+export component LyricLine inherits Rectangle {
+    in property <Form> form: Form.desktop;
+    in property <bool> current;
+    in property <string> line;
+    callback clicked();
+    accessible-role: button;
+    accessible-label: root.line;
+    accessible-action-default => {
+        root.clicked();
+    }
+
+    TouchArea {
+        clicked => {
+            root.clicked();
+        }
+        VerticalLayout {
+            padding-top: Theme.spacing-8;
+            padding-bottom: Theme.spacing-8;
+            Text {
+                text: root.line;
+                wrap: word-wrap;
+                font-size: root.form == Form.phone ? Exception.font-size-26 : Theme.font-size-28;
+                font-weight: Theme.font-weight-bold;
+                color: root.current ? Theme.text-primary : Theme.text-tertiary;
+            }
+        }
+    }
+}
+
+// The name over a shelf or a section, with what it offers at the far end: a quiet note, See all,
+// refresh, and the arrows that slide it. A shelf starts at its first tile, so the back arrow is off.
+export component ShelfHeading inherits Rectangle {
+    in property <Form> form: Form.desktop;
+    in property <string> title;
+    in property <string> note;
+    in property <bool> has-see-all: true;
+    in property <bool> has-refresh: true;
+    in property <bool> has-arrows: true;
+    in property <bool> back-enabled;
+    in property <string> see-all-label: @tr("See all");
+    callback see-all-clicked();
+    callback refresh-clicked();
+    callback back-clicked();
+    callback forward-clicked();
+    private property <bool> phone: root.form == Form.phone;
+    height: root.phone ? Theme.size-48 : Theme.size-44;
+
+    HorizontalLayout {
+        spacing: Theme.spacing-4;
+        Text {
+            text: root.title;
+            vertical-alignment: center;
+            font-size: root.phone ? Theme.font-size-22 : Theme.font-size-18;
+            font-weight: Theme.font-weight-semibold;
+            color: Theme.text-primary;
+        }
+        HorizontalLayout {
+            horizontal-stretch: 1;
+            alignment: end;
+            spacing: Theme.spacing-4;
+            if root.note != "": RowNote {
+                text: root.note;
+            }
+            if root.has-see-all: Middle {
+                Button {
+                    kind: ButtonKind.ghost;
+                    size: root.phone ? ButtonSize.large : ButtonSize.small;
+                    label: root.see-all-label;
+                    clicked => {
+                        root.see-all-clicked();
+                    }
+                }
+            }
+            if root.has-refresh: Middle {
+                Button {
+                    kind: ButtonKind.ghost;
+                    size: root.phone ? ButtonSize.large : ButtonSize.small;
+                    icon: "refresh";
+                    clicked => {
+                        root.refresh-clicked();
+                    }
+                }
+            }
+            if root.has-arrows: HorizontalLayout {
+                Middle {
+                    Button {
+                        kind: ButtonKind.ghost;
+                        size: root.phone ? ButtonSize.large : ButtonSize.small;
+                        icon: "chevron-left";
+                        enabled: root.back-enabled;
+                        clicked => {
+                            root.back-clicked();
+                        }
+                    }
+                }
+                Middle {
+                    Button {
+                        kind: ButtonKind.ghost;
+                        size: root.phone ? ButtonSize.large : ButtonSize.small;
+                        icon: "chevron-right";
+                        clicked => {
+                            root.forward-clicked();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A line of the tag tree, indented by how deep it sits: a tick for a tag, or the bare name of a
+// group that holds tags only.
+export component TagRow inherits HorizontalLayout {
+    in property <Form> form;
+    in property <string> name;
+    in property <int> depth;
+    in property <bool> holds-tags-only;
+    in property <bool> chosen;
+    callback toggled(bool);
+
+    padding-left: root.depth * Theme.spacing-28;
+    alignment: start;
+
+    if root.holds-tags-only: Text {
+        text: root.name;
+        color: Theme.text-primary;
+        font-size: Theme.font-size-15;
+        font-weight: Theme.font-weight-semibold;
+        vertical-alignment: center;
+        height: Theme.size-36;
+        padding-left: Theme.spacing-10;
+    }
+    if !root.holds-tags-only: Checkbox {
+        phone: root.form == Form.phone;
+        label: root.name;
+        chosen: root.chosen;
+        toggled(chosen) => {
+            root.toggled(chosen);
+        }
+    }
+}
+
+// A row of tiles under its heading that slides sideways by one width, a shelf of Home or of a
+// page. Fling and drag scrolling come from the glue (decision 9).
+export component TileShelf inherits VerticalLayout {
+    in property <Form> form: Form.desktop;
+    in property <string> title;
+    in property <[TileSummary]> tiles;
+    in property <TileArtwork> artwork: TileArtwork.cover;
+    in property <bool> has-see-all;
+    in property <bool> has-refresh;
+    in property <bool> has-arrows;
+    callback tile-clicked(int);
+    callback see-all-clicked();
+    callback refresh-clicked();
+    // The tile and where its menu button is on the window, so the glue can hang the menu from it.
+    callback menu-clicked(int, length, length);
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    ShelfHeading {
+        form: root.is-phone ? Form.phone : Form.desktop;
+        title: root.title;
+        has-see-all: root.has-see-all;
+        has-refresh: root.has-refresh;
+        has-arrows: root.has-arrows;
+        back-enabled: strip.content-x < 0;
+        see-all-clicked => {
+            root.see-all-clicked();
+        }
+        refresh-clicked => {
+            root.refresh-clicked();
+        }
+        back-clicked => {
+            strip.content-x = min(0px, strip.content-x + strip.width);
+        }
+        forward-clicked => {
+            strip.content-x = min(0px, max(strip.width - strip.content-width, strip.content-x - strip.width));
+        }
+    }
+    strip := Flickable {
+        preferred-height: row.preferred-height;
+        content-height: self.height;
+        row := HorizontalLayout {
+            alignment: start;
+            spacing: root.is-phone ? Theme.spacing-12 : Theme.spacing-23;
+            for tile[index] in root.tiles: MediaTile {
+                min-width: root.is-phone ? Theme.size-184 : Theme.size-154;
+                form: root.is-phone ? TileForm.phone-shelf : TileForm.desktop;
+                artwork: tile.is-folder ? TileArtwork.folder : tile.covers.length > 0 ? TileArtwork.mosaic : root.artwork;
+                title: tile.title;
+                detail: tile.detail;
+                initials: tile.initials;
+                source: tile.cover;
+                covers: tile.covers;
+                icon-name: tile.icon-name;
+                has-badge: tile.has-badge;
+                badge: tile.badge;
+                clicked => {
+                    root.tile-clicked(index);
+                }
+                menu-clicked => {
+                    root.menu-clicked(index, self.absolute-position.x + self.width - Theme.spacing-10 - Exception.menu-size, self.absolute-position.y + self.min-width - Theme.spacing-10 + Theme.spacing-4);
+                }
+            }
+        }
+    }
+}
+
+// The page's name, with the list's size quiet beside it. The children are the page's own
+// controls, at the far end.
+export component PageTitle inherits Rectangle {
+    in property <Form> form: Form.desktop;
+    in property <string> title;
+    in property <string> count;
+
+    private property <length> line: root.form == Form.phone ? Theme.size-48 : Theme.size-40;
+    // The controls go under the title where they don't fit beside it. A filter box among them can
+    // give up this much of its width first.
+    private property <bool> wraps: controls.preferred-width > 0px
+        && root.width < titles.preferred-width + Theme.spacing-12 + controls.preferred-width - Theme.size-120;
+
+    height: root.wraps ? 2 * root.line + Theme.spacing-8 : root.line;
+
+    titles := HorizontalLayout {
+        x: 0px;
+        y: 0px;
+        width: root.wraps ? parent.width : min(parent.width, self.preferred-width);
+        height: root.line;
+        spacing: Theme.spacing-12;
+        alignment: start;
+        Text {
+            text: root.title;
+            vertical-alignment: center;
+            font-size: Theme.font-size-24;
+            font-weight: Theme.font-weight-bold;
+            color: Theme.text-primary;
+        }
+        if root.count != "": Text {
+            text: root.count;
+            vertical-alignment: center;
+            font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
+            color: Theme.text-tertiary;
+        }
+    }
+    controls := HorizontalLayout {
+        x: root.wraps ? 0px : titles.preferred-width + Theme.spacing-12;
+        y: root.wraps ? root.line + Theme.spacing-8 : 0px;
+        // On their own line they start at the left, as wide as they are.
+        width: root.wraps ? min(root.width, self.preferred-width) : max(0px, root.width - self.x);
+        height: root.line;
+        alignment: end;
+        spacing: Theme.spacing-12;
+        @children
+    }
+}
+
+// Where a text comes from, as its licence asks.
+export component SourceLine inherits Rectangle {
+    in property <string> prefix: @tr("Source:");
+    in property <string> link;
+    callback link-clicked();
+    height: Theme.size-20;
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: Theme.spacing-4;
+        RowNote {
+            text: root.prefix;
+        }
+        TouchArea {
+            width: link-text.preferred-width;
+            mouse-cursor: pointer;
+            clicked => {
+                root.link-clicked();
+            }
+            link-text := Text {
+                text: root.link;
+                vertical-alignment: center;
+                font-size: Theme.font-size-14;
+                color: Theme.accent-text;
+            }
+        }
+    }
+}
+
+// A name and what it is, one to a line; a long value wraps beside its name.
+export component DetailLine inherits Rectangle {
+    in property <Form> form: Form.desktop;
+    in property <DetailStyle> style: DetailStyle.detail;
+    in property <string> name;
+    in property <string> value;
+    callback clicked();
+    private property <bool> fact: root.style == DetailStyle.fact;
+    private property <length> text-size: root.fact ? Theme.font-size-14 : root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
+
+    HorizontalLayout {
+        spacing: Theme.spacing-16;
+        Text {
+            text: root.name;
+            width: root.fact ? Theme.size-72 : Exception.size-140;
+            vertical-alignment: top;
+            font-size: root.text-size;
+            color: Theme.text-tertiary;
+            wrap: word-wrap;
+        }
+        TouchArea {
+            horizontal-stretch: 1;
+            enabled: root.style == DetailStyle.link;
+            mouse-cursor: root.style == DetailStyle.link ? pointer : default;
+            clicked => {
+                root.clicked();
+            }
+            VerticalLayout {
+                Text {
+                    text: root.value;
+                    wrap: word-wrap;
+                    vertical-alignment: top;
+                    font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
+                    font-weight: root.style == DetailStyle.link ? 500 : Theme.font-weight-regular;
+                    color: root.style == DetailStyle.link ? Theme.accent-text : Theme.text-primary;
+                }
+            }
+        }
+    }
+}
+
+// A place's icon beside how much it holds.
+export component FigureCard inherits Rectangle {
+    in property <Form> form: Form.desktop;
+    in property <string> icon;
+    in property <string> value;
+    in property <string> unit;
+    private property <bool> phone: root.form == Form.phone;
+    preferred-width: Exception.size-190;
+    height: root.phone ? Theme.size-72 : Exception.size-80;
+    border-radius: Theme.radius-10;
+    background: Theme.state-chip;
+
+    HorizontalLayout {
+        padding-left: root.phone ? Theme.spacing-16 : Theme.spacing-20;
+        padding-right: root.phone ? Theme.spacing-16 : Theme.spacing-20;
+        spacing: Theme.spacing-12;
+        Middle {
+            Icon {
+                name: root.icon;
+                size: root.phone ? Theme.size-28 : Theme.size-40;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            Text {
+                text: root.value;
+                font-size: Theme.font-size-22;
+                font-weight: Theme.font-weight-semibold;
+                color: Theme.text-primary;
+            }
+            RowNote {
+                text: root.unit;
+            }
+        }
+    }
+}

@@ -1,0 +1,143 @@
+// What every Settings and Account screen sits in: the window's chrome, and the page inside it with
+// its title and, on a desktop, the list of Settings pages beside the settings.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { PageSurface, Sidebar, SidebarPage, TopBar, PhoneTopBar, BottomBar, BottomBarPage, Trail, Breadcrumb, VerticalRule, SettingsNavigation } from "../../chrome.slint";
+import { PageTitle } from "../../rows.slint";
+import { PageFrame } from "../../frame.slint";
+import { Form } from "../../overlays.slint";
+import { PlayerBar, PlayerSource, MiniPlayer } from "../../player.slint";
+import { PlayingTrack } from "../albums.slint";
+
+export { PlayingTrack }
+
+// Where each page sits in the list of Settings pages.
+export global SettingsPages {
+    out property <int> library: 0;
+    out property <int> listenbrainz: 1;
+    out property <int> appearance: 2;
+    out property <int> playback: 3;
+    out property <int> downloads: 4;
+    out property <int> sound-processing: 5;
+    out property <int> lyrics: 6;
+}
+
+// The window around a page: the page frame with no sidebar page lit. `crumbs` are the steps after
+// the app's name in the trail; the last is the page shown.
+export component SettingsShell inherits PageSurface {
+    in property <Form> form <=> frame.form;
+    in property <bool> can-go-back <=> frame.can-go-back;
+    in property <bool> can-go-forward <=> frame.can-go-forward;
+    in property <[string]> playlists <=> frame.playlists;
+    in property <PlayingTrack> playing-track <=> frame.playing-track;
+    in property <[string]> crumbs <=> frame.crumbs;
+    in property <BottomBarPage> bottom-bar-page <=> frame.bottom-bar-page;
+    callback page-selected <=> frame.page-selected;
+    callback tab-selected <=> frame.tab-selected;
+    callback playlist-selected <=> frame.playlist-selected;
+    callback playlists-more <=> frame.playlists-more;
+    callback back <=> frame.back;
+    callback forward <=> frame.forward;
+    callback settings <=> frame.settings;
+    callback account <=> frame.account;
+    callback search-clicked <=> frame.search;
+
+    frame := PageFrame {
+        width: root.width;
+        height: root.height;
+        sidebar-page: SidebarPage.none;
+        bottom-bar-page: BottomBarPage.settings;
+
+        @children
+    }
+}
+
+// A page of settings: its title, on a desktop the list of Settings pages beside the settings, and
+// the settings themselves as the children. It scrolls when the window is short.
+export component SettingsPage inherits VerticalLayout {
+    in property <Form> form: Form.desktop;
+    in property <string> title;
+    // Account is a page of its own, without the list of Settings pages.
+    in property <bool> has-navigation: true;
+    in property <int> current-page: -1;
+    in property <length> body-left: Margins.table;
+    in property <length> column-width: Theme.size-720;
+    // The desktop's column starts a little lower on the pages that open with plain text.
+    in property <length> column-top;
+    // The phone's settings reach the window's edges on the page that lists the Settings pages.
+    in property <length> phone-inset: Theme.spacing-16;
+    // Account sets its title further from what follows than the pages of settings do.
+    in property <bool> roomy-title;
+    // The page that lists the Settings pages stacks its lines without room between them.
+    in property <bool> tight-column;
+    // The window's width, which decides whether the list of Settings pages has room beside the settings.
+    in property <length> window-width;
+    callback page-selected(int);
+
+    private property <bool> is-phone: root.form == Form.phone;
+    // A desktop window too narrow for the list gives the settings its whole width, as a phone does.
+    out property <bool> is-narrow: !root.is-phone && root.window-width < Theme.settings-list-breakpoint;
+    private property <bool> fills-width: root.is-phone || root.is-narrow;
+    private property <length> narrow-inset: Theme.spacing-24;
+    private property <[string]> page-names: [@tr("Library"), @tr("ListenBrainz"), @tr("Appearance"), @tr("Playback"), @tr("Downloads"), @tr("Sound processing"), @tr("Lyrics")];
+
+    vertical-stretch: 1;
+
+    Flickable {
+        // Set, not taken from the page, whose padding follows the window's width: the window would
+        // take its limits from the page, and the page its width from the window. The column around
+        // it gives it the width it has anyway.
+        min-width: 0px;
+        preferred-width: 0px;
+        max-width: Exception.unbounded;
+        // A mouse drags the points of the EQ graph, and would scroll the page under them instead.
+        mouse-drag-pan-enabled: false;
+        VerticalLayout {
+            width: root.width;
+            alignment: start;
+            spacing: root.roomy-title ? Theme.spacing-24 : root.is-phone ? Theme.spacing-8 : Theme.spacing-12;
+            padding-top: root.is-phone ? Theme.spacing-4 : Theme.spacing-8;
+            padding-bottom: Theme.spacing-24;
+
+            VerticalLayout {
+                // The title keeps the trail's inset above it; only the settings take the room back.
+                padding-left: root.is-phone ? Theme.spacing-16 : Margins.page;
+                padding-right: root.is-phone ? Theme.spacing-16 : Margins.page;
+                PageTitle {
+                    form: root.is-phone ? Form.phone : Form.desktop;
+                    title: root.title;
+                }
+            }
+            HorizontalLayout {
+                padding-left: root.is-phone ? root.phone-inset : root.is-narrow ? root.narrow-inset : root.body-left;
+                padding-right: root.is-phone ? root.phone-inset : root.is-narrow ? root.narrow-inset : 0px;
+                spacing: Theme.spacing-32;
+                alignment: root.fills-width ? LayoutAlignment.stretch : LayoutAlignment.start;
+
+                if !root.fills-width && root.has-navigation: SettingsNavigation {
+                    horizontal-stretch: 0;
+                    // Fixed, so that whatever a page holds beside it cannot squeeze it.
+                    width: Theme.size-184;
+                    alignment: start;
+                    pages: root.page-names;
+                    current-page: root.current-page;
+                    page-selected(index) => {
+                        root.page-selected(index);
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: root.fills-width ? 1 : 0;
+                    // The column takes the room there is, however wide what it holds would be.
+                    min-width: 0px;
+                    preferred-width: root.fills-width ? 0px : root.column-width;
+                    padding-top: root.is-phone ? 0px : root.column-top;
+                    padding-bottom: root.is-phone ? 0px : Theme.spacing-24;
+                    spacing: root.tight-column ? 0px : root.is-phone ? Theme.spacing-20 : Theme.spacing-24;
+                    alignment: start;
+                    @children
+                }
+            }
+        }
+    }
+}

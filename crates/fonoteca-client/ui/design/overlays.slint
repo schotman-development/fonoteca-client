@@ -1,0 +1,1183 @@
+// Fields, menus, dialogs and toasts: the base components behind every text
+// box, select, menu line, dialog, sheet and toast. Every state the design draws
+// is a property or a built-in pseudo-state here, so a screen never builds one.
+import { Theme } from "theme.slint";
+import { Exception, Ink } from "exceptions.slint";
+import { Icon } from "icon.slint";
+import { Button, ButtonKind, ButtonSize } from "actions.slint";
+
+export enum Form { desktop, phone }
+
+export enum MenuEntryKind { plain, submenu, danger, back }
+export enum MenuHeadingPlace { menu, command-center }
+export enum EntryFormat { text, mono, list, wrapped }
+export enum DialogAction { primary, secondary, danger }
+export enum ToastMeaning { done, working, error }
+export enum SelectionOffer { menu, remove-and-menu }
+
+// The box every text field draws: resting, or with the focus ring.
+component FieldFrame inherits Rectangle {
+    in property <bool> focused;
+    in property <color> resting-fill: Theme.surface-field;
+    in property <color> resting-border: Theme.border-default;
+    // Phone filter fields keep a hairline ring when typed.
+    in property <length> focus-width: Theme.border-width-2;
+
+    background: root.focused ? Theme.surface-field : root.resting-fill;
+    border-radius: Theme.radius-8;
+    border-color: root.focused ? Theme.border-focus : root.resting-border;
+    border-width: root.focused ? root.focus-width : Theme.spacing-1;
+}
+
+// Sits a fixed-size item in the middle of the row it is in: a layout puts such
+// an item at the start of the cross axis.
+component Centered inherits VerticalLayout {
+    alignment: center;
+}
+
+// One typed line with its prompt, shared by every field.
+component FieldInput inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder;
+    in property <length> font-size: Theme.font-size-15;
+    in property <color> text-color: Theme.text-primary;
+    in property <string> font-family;
+    in property <bool> wrapped;
+    // Shows dots in place of what is typed, for secrets.
+    in property <bool> password;
+    // Takes the keyboard focus as the field appears, as the design draws the field of a step the
+    // person has just arrived at.
+    in property <bool> autofocus;
+    out property <bool> has-focus: input.has-focus;
+    callback accepted();
+    // The person changed the text, not the screen.
+    callback edited(string);
+
+    preferred-height: input.preferred-height;
+    horizontal-stretch: 1;
+
+    public function focus-input() {
+        input.focus();
+    }
+    init => {
+        if root.autofocus {
+            input.focus();
+            // Typing goes on after text already there. The offset is held to the text's end.
+            input.set-selection-offsets(100000, 100000);
+        }
+    }
+
+    if input.text == "": Text {
+        text: root.placeholder;
+        color: Theme.text-tertiary;
+        font-size: root.font-size;
+        vertical-alignment: root.wrapped ? TextVerticalAlignment.top : TextVerticalAlignment.center;
+        width: 100%;
+        height: 100%;
+        overflow: elide;
+    }
+
+    input := TextInput {
+        color: root.text-color;
+        font-size: root.font-size;
+        font-family: root.font-family;
+        input-type: root.password ? InputType.password : InputType.text;
+        wrap: root.wrapped ? TextWrap.word-wrap : TextWrap.no-wrap;
+        vertical-alignment: root.wrapped ? TextVerticalAlignment.top : TextVerticalAlignment.center;
+        width: 100%;
+        height: 100%;
+        accepted => { root.accepted(); }
+        edited => { root.edited(self.text); }
+    }
+}
+
+// Client/Shared/Text field
+export component TextField inherits VerticalLayout {
+    in property <Form> form;
+    // "Named: Above" draws the label over the box; "Not" leaves it out.
+    in property <bool> named: true;
+    in property <string> label;
+    in property <string> placeholder;
+    in-out property <string> text <=> box.text;
+    // Shows dots in place of what is typed: the API key, the token and the passwords.
+    in property <bool> password;
+    // Takes the keyboard focus as the field appears.
+    in property <bool> autofocus;
+    // The 32 high field of a small popup, such as naming a set of filters.
+    in property <bool> compact;
+    // Several lines in the mono face, for pasted text; the box takes the height the screen gives it.
+    in property <bool> multiline;
+    // Draws the focused look without taking focus, for galleries and tests.
+    in property <bool> look-focused;
+    out property <bool> focused: box.has-focus || root.look-focused;
+    // Enter was pressed in the box.
+    callback accepted <=> box.accepted;
+
+    spacing: Theme.spacing-6;
+
+    public function focus-input() {
+        box.focus-input();
+    }
+
+    if root.named: Text {
+        text: root.label;
+        color: Theme.text-secondary;
+        font-size: Theme.font-size-14;
+        // The drawn label line is 19 high; the font's own is shorter.
+        height: Theme.line-height-19;
+        vertical-alignment: center;
+    }
+    FieldFrame {
+        focused: root.focused;
+        height: root.multiline ? Exception.text-area-height : root.compact ? Theme.size-32 : root.form == Form.phone ? Theme.size-48 : Theme.size-40;
+        HorizontalLayout {
+            padding-left: Theme.spacing-12;
+            padding-right: Theme.spacing-12;
+            padding-top: root.multiline ? Theme.spacing-12 : 0;
+            padding-bottom: root.multiline ? Theme.spacing-12 : 0;
+            box := FieldInput {
+                placeholder: root.placeholder;
+                password: root.password;
+                autofocus: root.autofocus;
+                wrapped: root.multiline;
+                font-family: root.multiline ? "JetBrains Mono" : "";
+                font-size: root.multiline ? Theme.font-size-13 : root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
+            }
+        }
+    }
+}
+
+// Atoms/Entry: one line of a record. It reads as text and becomes a box only
+// while it is being edited. The List format takes its items as children.
+export component Entry inherits HorizontalLayout {
+    in property <EntryFormat> format;
+    in property <string> label;
+    in-out property <string> text;
+    // The design's "Is edited" dot beside the label.
+    in property <bool> edited;
+    in property <bool> look-focused;
+    out property <bool> focused: root.input-focused || root.look-focused;
+    private property <bool> input-focused;
+    private property <bool> wraps: root.format == EntryFormat.wrapped;
+
+    spacing: Theme.spacing-12;
+
+    VerticalLayout {
+        width: Theme.size-112;
+        alignment: root.wraps ? LayoutAlignment.start : LayoutAlignment.center;
+        padding-top: root.wraps ? Theme.spacing-10 : 0;
+        HorizontalLayout {
+            spacing: Theme.spacing-6;
+            Text {
+                text: root.label;
+                color: Theme.text-tertiary;
+                font-size: Theme.font-size-14;
+                vertical-alignment: center;
+                horizontal-stretch: 0;
+            }
+            if root.edited: Centered {
+                Rectangle {
+                    width: Theme.spacing-6;
+                    height: Theme.spacing-6;
+                    border-radius: Theme.spacing-6 / 2;
+                    background: Theme.status-warning;
+                }
+            }
+        }
+    }
+    FieldFrame {
+        focused: root.focused;
+        resting-fill: transparent;
+        resting-border: transparent;
+        min-height: Theme.size-40;
+        horizontal-stretch: 1;
+        HorizontalLayout {
+            padding-left: Theme.spacing-10;
+            padding-right: Theme.spacing-10;
+            padding-top: root.wraps ? Theme.spacing-10 : 0;
+            padding-bottom: root.wraps ? Theme.spacing-10 : 0;
+            spacing: Theme.spacing-6;
+            // Empty unless the format is List, so it takes no room otherwise.
+            HorizontalLayout {
+                spacing: Theme.spacing-6;
+                alignment: start;
+                @children
+            }
+            if root.format != EntryFormat.list: FieldInput {
+                text <=> root.text;
+                wrapped: root.wraps;
+                font-size: root.format == EntryFormat.mono ? Theme.font-size-13 : Theme.font-size-15;
+                font-family: root.format == EntryFormat.mono ? "JetBrains Mono" : "";
+                text-color: root.format == EntryFormat.mono ? Theme.text-secondary : Theme.text-primary;
+                changed has-focus => { root.input-focused = self.has-focus; }
+            }
+        }
+    }
+}
+
+// Client/Listening/Search field
+export component SearchField inherits Rectangle {
+    in property <Form> form;
+    in property <string> placeholder: "Search";
+    in-out property <string> text <=> words.text;
+    in property <bool> look-focused;
+    out property <bool> focused: words.has-focus || root.look-focused;
+    callback cleared();
+
+    height: root.form == Form.phone ? Theme.size-48 : Theme.size-40;
+    preferred-width: root.form == Form.phone ? Theme.size-380 : Exception.size-640; // allow-list: Search field
+    horizontal-stretch: 1;
+
+    FieldFrame {
+        focused: root.focused;
+        resting-border: Theme.border-strong;
+        HorizontalLayout {
+            padding-left: Theme.spacing-12;
+            padding-right: Theme.spacing-4;
+            spacing: Theme.spacing-10;
+            Centered { Icon { name: "search"; size: Theme.size-20; colour: Theme.text-tertiary; } }
+            words := FieldInput {
+                placeholder: root.placeholder;
+                font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
+            }
+            if words.text != "": Centered {
+                Rectangle {
+                    width: Theme.size-32;
+                    height: Theme.size-32;
+                    Icon { name: "x"; size: Theme.size-16; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+                    TouchArea {
+                        clicked => {
+                            words.text = "";
+                            root.cleared();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Components/Filter field, Client/Shared/Typed filter field and
+// Client/Shared/Phone filter field: the prompt shows while empty, the typed
+// look (focus ring and the cross) while it holds words.
+export component FilterField inherits Rectangle {
+    in property <Form> form;
+    in property <string> placeholder: "Filter";
+    in-out property <string> text <=> words.text;
+    callback cleared();
+    private property <bool> phone: root.form == Form.phone;
+    private property <bool> typed: words.text != "";
+
+    height: root.phone ? Theme.size-48 : Theme.size-36;
+    preferred-width: root.phone ? Theme.size-380 : Exception.size-240; // allow-list: Filter field
+    // Narrower than this nothing of what is typed shows.
+    min-width: Theme.size-120;
+    horizontal-stretch: root.phone ? 1 : 0;
+
+    FieldFrame {
+        focused: root.typed || words.has-focus;
+        resting-fill: Theme.state-hover;
+        resting-border: transparent;
+        focus-width: root.phone ? Theme.spacing-1 : Theme.border-width-2;
+        HorizontalLayout {
+            padding-left: root.phone ? Theme.spacing-12 : Theme.spacing-10;
+            padding-right: root.phone ? Theme.spacing-12 : (root.typed ? Theme.spacing-8 : Theme.spacing-12);
+            spacing: root.phone ? Theme.spacing-10 : Theme.spacing-8;
+            Centered { Icon { name: "search"; size: root.phone ? Theme.size-20 : Theme.size-16; colour: Theme.text-tertiary; } }
+            words := FieldInput {
+                placeholder: root.placeholder;
+                font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
+            }
+            if root.typed: Centered {
+                Rectangle {
+                    width: root.phone ? Theme.size-20 : Theme.size-16;
+                    height: self.width;
+                    Icon { name: "x"; size: parent.width; colour: Theme.text-tertiary; y: (parent.height - self.height) / 2; }
+                    TouchArea {
+                        clicked => {
+                            words.text = "";
+                            root.cleared();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Client/Library/Picker search
+export component PickerSearch inherits Rectangle {
+    in property <string> placeholder: "Search";
+    in-out property <string> text <=> words.text;
+
+    preferred-width: Exception.size-240; // allow-list: Picker search
+    height: Theme.size-44;
+
+    HorizontalLayout {
+        padding: Theme.spacing-4;
+        Rectangle {
+            background: Theme.state-hover;
+            border-radius: Theme.radius-8;
+            HorizontalLayout {
+                padding-left: Theme.spacing-10;
+                padding-right: Theme.spacing-10;
+                spacing: Theme.spacing-8;
+                Centered { Icon { name: "search"; colour: Theme.text-tertiary; size: Theme.size-16; } }
+                words := FieldInput {
+                    placeholder: root.placeholder;
+                    font-size: Theme.font-size-14;
+                }
+            }
+        }
+    }
+}
+
+// Components/Command center: Empty shows its shortcut, Searching the query and
+// a way to clear it.
+export component CommandCenter inherits Rectangle {
+    in property <string> placeholder: "Search or run a command";
+    in property <string> shortcut;
+    in-out property <string> text <=> query.text;
+    // Takes the keyboard focus as the page appears, so typing goes on where it led here.
+    in property <bool> autofocus;
+    callback cleared();
+    callback accepted();
+
+    height: Theme.size-36;
+    background: Theme.state-hover;
+    border-radius: Theme.radius-8;
+
+    HorizontalLayout {
+        padding-left: Theme.spacing-12;
+        padding-right: Theme.spacing-12;
+        spacing: Theme.spacing-10;
+        Centered { Icon { name: "search"; size: Theme.size-18; colour: Theme.text-tertiary; } }
+        query := FieldInput {
+            placeholder: root.placeholder;
+            autofocus: root.autofocus;
+            accepted => { root.accepted(); }
+        }
+        if query.text == "": Text {
+            text: root.shortcut;
+            color: Theme.text-tertiary;
+            font-family: "JetBrains Mono";
+            font-size: Theme.font-size-12;
+            vertical-alignment: center;
+        }
+        if query.text != "": Centered {
+            Rectangle {
+                width: Theme.size-16;
+                height: Theme.size-16;
+                Icon { name: "x"; colour: Theme.text-tertiary; size: Theme.size-16; y: (parent.height - self.height) / 2; }
+                TouchArea {
+                    clicked => {
+                        query.text = "";
+                        root.cleared();
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Components/Field select, and Client/Shared/Phone select at a finger's size.
+export component FieldSelect inherits Rectangle {
+    in property <Form> form;
+    in property <string> text;
+    callback clicked();
+    private property <bool> phone: root.form == Form.phone;
+
+    height: root.phone ? Theme.size-48 : Theme.size-40;
+    preferred-width: row.preferred-width;
+    border-radius: Theme.radius-8;
+    border-color: Theme.border-strong;
+    border-width: Theme.spacing-1;
+
+    row := HorizontalLayout {
+        padding-left: root.phone ? Theme.spacing-14 : Theme.spacing-12;
+        padding-right: root.phone ? Theme.spacing-12 : Theme.spacing-10;
+        spacing: Theme.spacing-8;
+        Text {
+            text: root.text;
+            color: Theme.text-primary;
+            font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
+            font-weight: Theme.font-weight-semibold;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Centered { Icon { name: "chevron-down"; size: root.phone ? Theme.size-20 : Theme.size-16; } }
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+// Components/Operator select: plain text with only a hint that it opens.
+export component OperatorSelect inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+
+    preferred-width: row.preferred-width;
+    preferred-height: row.preferred-height;
+
+    row := HorizontalLayout {
+        spacing: Theme.spacing-4;
+        Text { text: root.text; color: Theme.text-secondary; font-size: Theme.font-size-15; vertical-alignment: center; }
+        Centered { Icon { name: "chevron-down"; size: Theme.size-14; colour: Theme.text-tertiary; } }
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+// Components/Labelled select: a small select with its name in front.
+export component LabelledSelect inherits Rectangle {
+    in property <string> label;
+    in property <string> text;
+    callback clicked();
+
+    height: Theme.size-32;
+    preferred-width: row.preferred-width;
+    horizontal-stretch: 0;
+
+    row := HorizontalLayout {
+        spacing: Theme.spacing-8;
+        Text { text: root.label; color: Theme.text-tertiary; font-size: Theme.font-size-14; vertical-alignment: center; }
+        Rectangle {
+            border-radius: Theme.radius-8;
+            border-color: Theme.border-strong;
+            border-width: Theme.spacing-1;
+            preferred-width: inner.preferred-width;
+            inner := HorizontalLayout {
+                padding-left: Theme.spacing-10;
+                padding-right: Theme.spacing-8;
+                spacing: Theme.spacing-6;
+                Text {
+                    text: root.text;
+                    color: Theme.text-primary;
+                    font-size: Theme.font-size-14;
+                    font-weight: Theme.font-weight-semibold;
+                    vertical-alignment: center;
+                }
+                Centered { Icon { name: "chevron-down"; size: Theme.size-14; } }
+            }
+        }
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+// Components/Value chip: one value of a rule that holds several.
+export component ValueChip inherits Rectangle {
+    in property <string> label;
+    callback removed();
+
+    height: Theme.size-28;
+    preferred-width: row.preferred-width;
+    horizontal-stretch: 0;
+    background: Theme.accent-subtle;
+    border-radius: Theme.radius-6;
+
+    row := HorizontalLayout {
+        padding-left: Theme.spacing-10;
+        padding-right: Theme.spacing-6;
+        spacing: Theme.spacing-4;
+        Text { text: root.label; color: Theme.accent-text; font-size: Theme.font-size-14; vertical-alignment: center; }
+        Rectangle {
+            width: Theme.size-14;
+            Icon { name: "x"; size: Theme.size-14; colour: Theme.accent-text; y: (parent.height - self.height) / 2; }
+            TouchArea { clicked => { root.removed(); } }
+        }
+    }
+}
+
+// Components/Value input: Single is one value as text; Several holds a chip
+// for each value, given as children.
+export component ValueInput inherits Rectangle {
+    in property <bool> several;
+    // The field only shows its value and opens the value picker when pressed.
+    in property <bool> opens-picker;
+    in property <string> placeholder;
+    in-out property <string> text;
+    callback clicked();
+    callback edited(string);
+
+    preferred-width: Exception.size-400; // allow-list: Value input
+    horizontal-stretch: 1;
+    height: Theme.size-40;
+    background: Theme.surface-field;
+    border-radius: Theme.radius-8;
+    border-color: Theme.border-default;
+    border-width: Theme.spacing-1;
+
+    HorizontalLayout {
+        padding-left: Theme.spacing-12;
+        padding-right: root.several ? Theme.spacing-6 : Theme.spacing-12;
+        spacing: Theme.spacing-6;
+        if !root.several && !root.opens-picker: FieldInput {
+            text <=> root.text;
+            placeholder: root.placeholder;
+            edited(text) => { root.edited(text); }
+        }
+        if root.opens-picker: Text {
+            text: root.text == "" ? root.placeholder : root.text;
+            color: root.text == "" ? Theme.text-tertiary : Theme.text-primary;
+            font-size: Theme.font-size-15;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        // Empty unless Several, so it takes no room otherwise.
+        HorizontalLayout {
+            spacing: Theme.spacing-6;
+            alignment: start;
+            @children
+        }
+    }
+    if root.opens-picker: TouchArea { clicked => { root.clicked(); } }
+}
+
+// Components/Add rule
+export component AddRule inherits Rectangle {
+    callback clicked();
+
+    preferred-width: row.preferred-width;
+    preferred-height: Theme.size-20;
+
+    row := HorizontalLayout {
+        spacing: Theme.spacing-6;
+        Centered { Icon { name: "plus"; colour: Theme.accent-text; size: Theme.size-16; } }
+        Text {
+            text: "Add rule";
+            color: Theme.accent-text;
+            font-size: Theme.font-size-14;
+            font-weight: Theme.font-weight-semibold;
+            vertical-alignment: center;
+        }
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+// Library/Rule: one desktop filter rule: the field, how it compares, the value (the children) and
+// the way to take the rule out.
+export component RuleRow inherits HorizontalLayout {
+    in property <string> field;
+    in property <string> operator;
+    // An Icon name: a cross in the smart playlist's rules, a bin in the filters.
+    in property <string> remove-icon: "x";
+    callback field-clicked();
+    callback operator-clicked();
+    callback removed();
+
+    height: Theme.size-48;
+    spacing: Theme.spacing-12;
+    padding-bottom: Theme.spacing-8;
+
+    FieldSelect {
+        form: Form.desktop;
+        width: Exception.size-168;
+        text: root.field;
+        clicked => { root.field-clicked(); }
+    }
+    OperatorSelect {
+        width: Theme.size-120;
+        text: root.operator;
+        clicked => { root.operator-clicked(); }
+    }
+    @children
+    Button {
+        horizontal-stretch: 0;
+        kind: ButtonKind.ghost;
+        size: ButtonSize.small;
+        icon: root.remove-icon;
+        clicked => { root.removed(); }
+    }
+}
+
+// Client/Playlists/Phone rule
+export component PhoneRule inherits VerticalLayout {
+    in property <string> field;
+    in property <string> operator;
+    in-out property <string> value;
+    callback field-clicked();
+    callback operator-clicked();
+    callback removed();
+
+    spacing: Theme.spacing-8;
+
+    HorizontalLayout {
+        spacing: Theme.spacing-8;
+        FieldSelect { form: Form.phone; text: root.field; horizontal-stretch: 1; clicked => { root.field-clicked(); } }
+        FieldSelect { form: Form.phone; text: root.operator; horizontal-stretch: 1; clicked => { root.operator-clicked(); } }
+    }
+    HorizontalLayout {
+        Rectangle {
+            background: Theme.surface-field;
+            border-radius: Theme.radius-8;
+            border-color: Theme.border-default;
+            border-width: Theme.spacing-1;
+            horizontal-stretch: 1;
+            HorizontalLayout {
+                padding-left: Exception.spacing-13; // allow-list: Phone rule > value
+                padding-right: Exception.spacing-13;
+                padding-top: Theme.spacing-12;
+                padding-bottom: Theme.spacing-12;
+                FieldInput { text <=> root.value; font-size: Theme.font-size-16; }
+            }
+        }
+        Rectangle {
+            width: Theme.size-48;
+            Icon { name: "trash"; size: Theme.size-24; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+            TouchArea { clicked => { root.removed(); } }
+        }
+    }
+}
+
+// Client/Shared/Menu entry and Menu entry with detail (a detail line under the
+// name), and Menu choice (no icon). Highlighted is hover or the keyboard's
+// choice; Open submenu keeps the parent entry lit while its submenu shows.
+export component MenuEntry inherits Rectangle {
+    in property <Form> form;
+    in property <MenuEntryKind> kind;
+    in property <string> label;
+    in property <string> detail;
+    in property <string> icon;
+    in property <bool> checked;
+    in property <bool> highlighted;
+    in property <bool> submenu-open;
+    callback triggered();
+    private property <bool> phone: root.form == Form.phone;
+    private property <color> tint: root.kind == MenuEntryKind.danger ? Theme.status-danger : Theme.text-secondary;
+    private property <bool> bold: root.checked || root.kind == MenuEntryKind.back;
+
+    min-height: root.phone ? Theme.size-56 : Theme.size-36;
+    preferred-height: max(self.min-height, row.preferred-height);
+    background: root.highlighted || root.submenu-open || touch.has-hover ? Theme.state-hover : transparent;
+    border-radius: root.phone ? 0 : Theme.radius-6;
+
+    row := HorizontalLayout {
+        padding-left: root.phone ? Theme.spacing-16 : Theme.spacing-10;
+        padding-right: root.phone ? Theme.spacing-16 : Theme.spacing-10;
+        padding-top: root.phone ? Theme.spacing-8 : Theme.spacing-7;
+        padding-bottom: root.phone ? Theme.spacing-8 : Theme.spacing-7;
+        spacing: root.phone ? Theme.spacing-16 : Theme.spacing-12;
+        if root.kind == MenuEntryKind.back: Centered { Icon { name: "chevron-left"; size: root.phone ? Theme.size-24 : Theme.size-18; } }
+        if root.kind != MenuEntryKind.back && root.icon != "": Centered {
+            Icon { name: root.icon; size: root.phone ? Theme.size-24 : Theme.size-18; colour: root.tint; }
+        }
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+            Text {
+                text: root.label;
+                color: root.kind == MenuEntryKind.danger ? Theme.status-danger : Theme.text-primary;
+                font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
+                font-weight: root.bold ? Theme.font-weight-semibold : Theme.font-weight-regular;
+                overflow: elide;
+            }
+            if root.detail != "": Text {
+                text: root.detail;
+                color: Theme.text-tertiary;
+                font-size: Theme.font-size-14;
+                wrap: word-wrap;
+            }
+        }
+        if root.checked: Centered { Icon { name: "check"; size: root.phone ? Theme.size-20 : Theme.size-16; colour: Theme.accent-text; } }
+        if root.kind == MenuEntryKind.submenu: Centered { Icon { name: "chevron-right"; size: root.phone ? Theme.size-20 : Theme.size-16; colour: Theme.text-tertiary; } }
+    }
+    touch := TouchArea { clicked => { root.triggered(); } }
+}
+
+// Client/Shared/Menu choice: one value out of several, in words alone.
+export component MenuChoice inherits MenuEntry { }
+
+// Client/Shared/Menu tick: a menu line for one of several things that may be on
+// together.
+export component MenuTick inherits Rectangle {
+    in property <Form> form;
+    in property <string> label;
+    in-out property <bool> checked;
+    in property <bool> highlighted;
+    callback toggled(bool);
+    private property <bool> phone: root.form == Form.phone;
+
+    height: root.phone ? Theme.size-48 : Theme.size-36;
+    background: root.highlighted || touch.has-hover ? Theme.state-hover : transparent;
+    border-radius: root.phone ? 0 : Theme.radius-6;
+
+    HorizontalLayout {
+        padding-left: root.phone ? Theme.spacing-16 : Theme.spacing-10;
+        padding-right: root.phone ? Theme.spacing-16 : Theme.spacing-10;
+        spacing: root.phone ? Theme.spacing-12 : Theme.spacing-10;
+        Centered {
+            Rectangle {
+                width: root.phone ? Theme.size-24 : Theme.size-20;
+                height: self.width;
+                background: root.checked ? Theme.accent-solid : Theme.surface-field;
+                border-radius: Theme.radius-4;
+                border-color: Theme.border-strong;
+                // The design draws the mark's ring at 1.5 px.
+                border-width: root.checked ? 0 : Theme.radius-1-5;
+                if root.checked: Icon { name: "check"; size: root.phone ? Theme.size-18 : Theme.size-14; colour: Theme.accent-on-solid; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+            }
+        }
+        Text {
+            text: root.label;
+            color: Theme.text-primary;
+            font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
+            vertical-alignment: center;
+        }
+    }
+    touch := TouchArea {
+        clicked => {
+            root.checked = !root.checked;
+            root.toggled(root.checked);
+        }
+    }
+}
+
+// Client/Library/Menu heading
+export component MenuHeading inherits Rectangle {
+    in property <MenuHeadingPlace> place;
+    in property <string> label;
+    private property <bool> in-command-center: root.place == MenuHeadingPlace.command-center;
+
+    // The command center sets its groups further apart.
+    height: root.in-command-center ? Theme.size-28 + Theme.spacing-2 : Theme.size-28;
+
+    HorizontalLayout {
+        padding-left: Theme.spacing-10;
+        padding-right: Theme.spacing-10;
+        padding-top: root.in-command-center ? Theme.spacing-8 : 0;
+        padding-bottom: root.in-command-center ? Theme.spacing-4 : 0;
+        Text {
+            text: root.label;
+            color: Theme.text-tertiary;
+            font-size: Theme.font-size-13;
+            font-weight: Theme.font-weight-semibold;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The raised box of a floating menu, a picker or editor, a phone sheet (rounded at its top only)
+// or a dialog (rounder, no hairline). It answers clicks itself, so a click inside never reaches
+// the Scrim behind it.
+export component Panel inherits Rectangle {
+    in property <bool> floating;
+    in property <bool> sheet;
+    in property <bool> dialog;
+    in property <length> inset: root.dialog ? Theme.spacing-24 : Theme.spacing-6;
+
+    preferred-height: content.preferred-height;
+    background: Theme.surface-raised;
+    border-top-left-radius: root.sheet ? Theme.radius-16 : root.dialog ? Theme.radius-12 : Theme.radius-10;
+    border-top-right-radius: root.sheet ? Theme.radius-16 : root.dialog ? Theme.radius-12 : Theme.radius-10;
+    border-bottom-left-radius: root.sheet ? 0 : root.dialog ? Theme.radius-12 : Theme.radius-10;
+    border-bottom-right-radius: root.sheet ? 0 : root.dialog ? Theme.radius-12 : Theme.radius-10;
+    border-width: root.sheet || root.dialog ? 0 : Theme.spacing-1;
+    border-color: Theme.border-default;
+    drop-shadow-color: root.floating || root.dialog ? Ink.toast-shadow : transparent;
+    drop-shadow-offset-y: Theme.spacing-8;
+    drop-shadow-blur: Theme.size-24;
+
+    TouchArea { }
+    content := VerticalLayout {
+        padding: root.inset;
+        @children
+    }
+}
+
+// The dimmed page behind a sheet or a dialog. Pressing it asks for the layer to close.
+export component Scrim inherits Rectangle {
+    callback dismissed();
+
+    background: Ink.page-veil;
+
+    TouchArea {
+        clicked => { root.dismissed(); }
+    }
+    @children
+}
+
+// Client/Shared/Sheet handle: pulling it down closes the sheet.
+export component SheetHandle inherits Rectangle {
+    callback pulled-down();
+    private property <bool> fired;
+
+    height: Theme.size-24;
+
+    Rectangle {
+        width: Theme.size-32;
+        height: Theme.spacing-4;
+        background: Theme.border-strong;
+        border-radius: Theme.radius-2;
+    }
+    TouchArea {
+        changed pressed => { root.fired = false; }
+        moved => {
+            if !root.fired && self.mouse-y - self.pressed-y > Theme.size-24 {
+                root.fired = true;
+                root.pulled-down();
+            }
+        }
+    }
+}
+
+// A phone sheet rising from the bottom edge under the veil; pulling its handle down, or pressing
+// the veil, asks to close it. The children are what it holds under the handle.
+export component Sheet inherits Scrim {
+    VerticalLayout {
+        padding-top: Theme.spacing-48;
+        alignment: end;
+        Panel {
+            sheet: true;
+            inset: 0;
+            VerticalLayout {
+                padding-bottom: Theme.spacing-16;
+                SheetHandle {
+                    pulled-down => { root.dismissed(); }
+                }
+                @children
+            }
+        }
+    }
+}
+
+export enum DialogPlace { centre, upper-third }
+
+// A dialog under the veil, in the middle of the window or a third of the way down it, as the tag
+// and radio dialogs are drawn. The children are what it asks and its answers.
+export component DialogLayer inherits Scrim {
+    in property <Form> form;
+    in property <DialogPlace> place: DialogPlace.centre;
+    in property <length> dialog-width: root.form == Form.phone ? Theme.size-380 : Exception.size-420;
+
+    VerticalLayout {
+        padding-left: root.form == Form.phone ? Theme.spacing-16 : 0;
+        padding-right: root.form == Form.phone ? Theme.spacing-16 : 0;
+        VerticalLayout { vertical-stretch: 1; }
+        HorizontalLayout {
+            alignment: center;
+            Panel {
+                dialog: true;
+                width: root.dialog-width;
+                height: self.preferred-height;
+                VerticalLayout {
+                    spacing: Theme.spacing-20;
+                    @children
+                }
+            }
+        }
+        VerticalLayout { vertical-stretch: root.place == DialogPlace.upper-third ? 2 : 1; }
+    }
+}
+
+// Client/Shared/Sheet heading: the name, with the actions it offers (such as
+// Done) at its end, given as children.
+export component SheetHeading inherits HorizontalLayout {
+    in property <string> title;
+
+    height: Theme.size-56;
+    padding-left: Theme.spacing-16;
+    padding-right: Theme.spacing-16;
+    spacing: Theme.spacing-4;
+
+    Text {
+        text: root.title;
+        color: Theme.text-primary;
+        font-size: Theme.font-size-22;
+        font-weight: Theme.font-weight-semibold;
+        vertical-alignment: center;
+    }
+    HorizontalLayout {
+        alignment: end;
+        horizontal-stretch: 1;
+        @children
+    }
+}
+
+// Client/Shared/Dialog heading: what a dialog asks, with a sentence under it
+// when the note is not empty.
+export component DialogHeading inherits VerticalLayout {
+    in property <Form> form;
+    in property <string> title;
+    in property <string> note;
+    private property <bool> phone: root.form == Form.phone;
+
+    spacing: Theme.spacing-6;
+
+    Text {
+        text: root.title;
+        color: Theme.text-primary;
+        font-size: root.phone ? Theme.font-size-22 : Theme.font-size-18;
+        font-weight: Theme.font-weight-semibold;
+        wrap: word-wrap;
+    }
+    if root.note != "": Text {
+        text: root.note;
+        color: Theme.text-secondary;
+        font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
+        wrap: word-wrap;
+    }
+}
+
+// Client/Shared/Dialog buttons: a dialog's answers, at its end. A disabled
+// action stays drawn but answers nothing.
+export component DialogButtons inherits HorizontalLayout {
+    in property <Form> form;
+    in property <DialogAction> action;
+    in property <bool> action-enabled: true;
+    in property <bool> has-cancel: true;
+    in property <string> action-label;
+    in property <string> cancel-label: "Cancel";
+    callback confirmed();
+    callback cancelled();
+    private property <ButtonSize> button-size: root.form == Form.phone ? ButtonSize.large : ButtonSize.medium;
+
+    alignment: end;
+    spacing: Theme.spacing-8;
+
+    if root.has-cancel: Button {
+        kind: ButtonKind.ghost;
+        label: root.cancel-label;
+        size: root.button-size;
+        clicked => { root.cancelled(); }
+    }
+    Button {
+        kind: root.action == DialogAction.primary ? ButtonKind.primary
+            : root.action == DialogAction.danger ? ButtonKind.danger
+            : ButtonKind.secondary;
+        label: root.action-label;
+        size: root.button-size;
+        enabled: root.action-enabled;
+        clicked => { root.confirmed(); }
+    }
+}
+
+// Client/Playlists/Toast: what was just done, in the page's colours turned
+// round. Working shows moving dots; Error wraps and says why.
+export component Toast inherits Rectangle {
+    in property <Form> form;
+    in property <ToastMeaning> meaning;
+    in property <string> message;
+    private property <bool> phone: root.form == Form.phone;
+    private property <bool> failed: root.meaning == ToastMeaning.error;
+    private property <float> phase: mod(animation-tick() / 1s, 1);
+
+    height: root.failed ? row.preferred-height : root.phone ? Theme.size-48 : Theme.size-40;
+    width: root.failed ? (root.phone ? Theme.size-380 : Theme.size-372) : row.preferred-width;
+    background: Theme.text-primary;
+    border-radius: Theme.radius-12;
+
+    row := HorizontalLayout {
+        padding-left: Theme.spacing-16;
+        padding-right: Theme.spacing-16;
+        padding-top: root.failed ? Theme.spacing-14 : 0;
+        padding-bottom: root.failed ? Theme.spacing-14 : 0;
+        spacing: Theme.spacing-10;
+        if root.failed: Centered { Icon { name: "alert"; size: Theme.size-20; colour: Theme.surface-page; } }
+        if root.meaning == ToastMeaning.working: HorizontalLayout {
+            spacing: Theme.spacing-4;
+            for index in 3: Centered {
+                Rectangle {
+                    width: Theme.spacing-4 + Theme.spacing-1;
+                    height: self.width;
+                    border-radius: self.width / 2;
+                    background: Theme.surface-page;
+                    opacity: 0.3 + 0.7 * (1 - mod(root.phase + index / 3, 1));
+                }
+            }
+        }
+        Text {
+            text: root.message;
+            color: Theme.surface-page;
+            font-size: Theme.font-size-15;
+            vertical-alignment: center;
+            wrap: root.failed ? TextWrap.word-wrap : TextWrap.no-wrap;
+        }
+    }
+}
+
+// Client/Shared/Selection bar: floats over the page while anything is
+// selected: how much, the menu for all of it, and a cross that lets it go.
+export component SelectionBar inherits Rectangle {
+    in property <Form> form;
+    in property <SelectionOffer> offers;
+    in property <string> count;
+    callback remove-clicked();
+    callback menu-clicked();
+    callback cleared();
+    private property <bool> phone: root.form == Form.phone;
+
+    height: root.phone ? Theme.size-56 : Theme.size-48;
+    preferred-width: row.preferred-width;
+    background: Theme.accent-solid;
+    border-radius: Theme.radius-12;
+    drop-shadow-color: Ink.toast-shadow;
+    drop-shadow-offset-y: Theme.spacing-8;
+    drop-shadow-blur: Theme.size-24;
+
+    row := HorizontalLayout {
+        padding-left: Theme.spacing-16;
+        padding-right: Theme.spacing-4;
+        Text {
+            text: root.count;
+            color: Theme.accent-on-solid;
+            font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
+            font-weight: Theme.font-weight-semibold;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        if root.offers == SelectionOffer.remove-and-menu: Rectangle {
+            width: root.phone ? Theme.size-48 : Theme.size-40;
+            Icon { name: "trash"; size: root.phone ? Theme.size-24 : Theme.size-20; colour: Theme.accent-on-solid; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+            TouchArea { clicked => { root.remove-clicked(); } }
+        }
+        Rectangle {
+            width: root.phone ? Theme.size-48 : Theme.size-40;
+            Icon { name: "more"; size: root.phone ? Theme.size-24 : Theme.size-20; colour: Theme.accent-on-solid; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+            TouchArea { clicked => { root.menu-clicked(); } }
+        }
+        Rectangle {
+            width: root.phone ? Theme.size-48 : Theme.size-40;
+            Icon { name: "x"; size: root.phone ? Theme.size-24 : Theme.size-20; colour: Theme.accent-on-solid; x: (parent.width - self.width) / 2; y: (parent.height - self.height) / 2; }
+            TouchArea { clicked => { root.cleared(); } }
+        }
+    }
+}
+
+// The words that keep the narrowing filters as a smart playlist.
+component OfferLink inherits Rectangle {
+    in property <string> text;
+    callback clicked();
+
+    preferred-width: link.preferred-width;
+    preferred-height: link.preferred-height;
+
+    link := Text {
+        text: root.text;
+        color: Theme.accent-text;
+        font-size: Theme.font-size-14;
+        font-weight: Theme.font-weight-semibold;
+        vertical-alignment: center;
+    }
+    TouchArea { clicked => { root.clicked(); } }
+}
+
+// Client/Shared/Narrowing line: the filters that narrow a list, a chip each, and Clear all. With an
+// offer, the way to keep them as a smart playlist: at the line's end on a desktop, on a line of its
+// own under the chips on a phone.
+export component NarrowingLine inherits VerticalLayout {
+    in property <Form> form;
+    in property <[string]> filters;
+    in property <string> offer;
+    callback filter-removed(int);
+    callback cleared();
+    callback offered();
+    private property <bool> phone: root.form == Form.phone;
+
+    spacing: Theme.spacing-8;
+
+    HorizontalLayout {
+        spacing: Theme.spacing-8;
+
+        for filter[index] in root.filters: Centered {
+            horizontal-stretch: 0;
+            ValueChip {
+                label: filter;
+                removed => { root.filter-removed(index); }
+            }
+        }
+        Button {
+            kind: ButtonKind.ghost;
+            label: "Clear all";
+            size: root.phone ? ButtonSize.large : ButtonSize.small;
+            clicked => { root.cleared(); }
+        }
+        Rectangle { horizontal-stretch: 1; }
+        if root.offer != "" && !root.phone: OfferLink {
+            text: root.offer;
+            clicked => { root.offered(); }
+        }
+    }
+    if root.offer != "" && root.phone: HorizontalLayout {
+        OfferLink {
+            text: root.offer;
+            clicked => { root.offered(); }
+        }
+    }
+}
+
+// Client/Shared/List controls: the filter, the Filters button and the sort of a desktop list, with
+// the Columns button for a table and what else the page offers (such as Play) as children.
+// Active means the filters are at work.
+export component ListControls inherits HorizontalLayout {
+    in-out property <string> filter-text;
+    in property <bool> filters-active;
+    in property <string> sort-label;
+    in property <bool> has-sort: true;
+    in property <bool> has-columns;
+    // Draws Filters and Columns as their icons alone, for a bar too narrow for the words.
+    in property <bool> compact;
+    callback filters-clicked();
+    callback sort-clicked();
+    callback columns-clicked();
+
+    spacing: Theme.spacing-8;
+    alignment: start;
+
+    // A narrow bar takes its room from the filter box: a squeezed button draws over its neighbour.
+
+    FilterField { text <=> root.filter-text; }
+    Centered {
+        Button {
+            kind: root.filters-active ? ButtonKind.active : ButtonKind.ghost;
+            label: "Filters";
+            size: ButtonSize.small;
+            icon: "settings";
+            compact: root.compact;
+            clicked => { root.filters-clicked(); }
+        }
+    }
+    if root.has-columns: Centered {
+        Button {
+            kind: ButtonKind.ghost;
+            label: "Columns";
+            size: ButtonSize.medium;
+            icon: "columns";
+            compact: root.compact;
+            clicked => { root.columns-clicked(); }
+        }
+    }
+    if root.has-sort: Centered {
+        Button {
+            kind: ButtonKind.ghost;
+            label: root.sort-label;
+            size: ButtonSize.small;
+            has-trailing-icon: true;
+            trailing-icon: "chevron-down";
+            clicked => { root.sort-clicked(); }
+        }
+    }
+    Centered { @children }
+}
+
+// Client/Library/Match line: whether all or any of the rules under it must
+// hold.
+export component MatchLine inherits HorizontalLayout {
+    in property <Form> form;
+    in property <string> sentence;
+    in property <string> match;
+    callback match-clicked();
+
+    spacing: Theme.spacing-8;
+
+    Text {
+        text: root.sentence;
+        color: Theme.text-primary;
+        font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
+        vertical-alignment: center;
+    }
+    FieldSelect { form: root.form; text: root.match; clicked => { root.match-clicked(); } }
+    Text {
+        text: "of these rules";
+        color: Theme.text-primary;
+        font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
+        vertical-alignment: center;
+    }
+}

@@ -1,0 +1,162 @@
+// Client/Booklet: the booklet of an album full screen over the album's page, one page at a
+// time, with the arrows that turn it. Not drawn is the page the server could not render.
+// Desktop and Phone are `form`. Composed from base components and Theme tokens only.
+import { Theme } from "../../theme.slint";
+import { Ink } from "../../exceptions.slint";
+import { Button, ButtonKind, ButtonSize } from "../../actions.slint";
+import { PageSurface, BookletBar } from "../../chrome.slint";
+import { Form } from "../../overlays.slint";
+
+export component BookletScreen inherits PageSurface {
+    in property <Form> form;
+    in property <string> title;
+    // "2 of 16".
+    in property <string> position;
+    in property <image> page;
+    in property <bool> page-not-drawn;
+    in property <bool> has-previous: true;
+    in property <bool> has-next: true;
+    callback closed();
+    callback previous-clicked();
+    callback next-clicked();
+    callback try-again-clicked();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <float> page-ratio: root.page.height > 0 ? root.page.width / root.page.height : 0;
+    // The bar above and an equal strip below leave the page this much, so it sits in the middle.
+    // A window that is narrow for its height must still keep both arrows in sight.
+    private property <length> desktop-page-height: min(root.height - 2 * Theme.size-64,
+        root.page-ratio > 0 ? (root.width - 4 * Theme.size-64) / root.page-ratio : 0px);
+    private property <ButtonSize> turn-size: root.is-phone ? ButtonSize.large : ButtonSize.medium;
+
+    // The design's lightbox is nearly black; the base has no such colour yet, so its darkest veil stands in.
+    background: Ink.lightbox;
+
+    VerticalLayout {
+        BookletBar {
+            form: root.form;
+            title: root.title;
+            position: root.position;
+            close => {
+                root.closed();
+            }
+        }
+        if !root.is-phone: HorizontalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            spacing: Theme.spacing-24;
+
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    kind: ButtonKind.ghost;
+                    size: root.turn-size;
+                    icon: "chevron-left";
+                    enabled: root.has-previous;
+                    clicked => {
+                        root.previous-clicked();
+                    }
+                }
+            }
+            if !root.page-not-drawn: VerticalLayout {
+                alignment: center;
+                Image {
+                    source: root.page;
+                    image-fit: contain;
+                    height: root.desktop-page-height;
+                    width: root.desktop-page-height * root.page-ratio;
+                }
+            }
+            if root.page-not-drawn: VerticalLayout {
+                alignment: center;
+                spacing: Theme.spacing-16;
+                Text {
+                    text: @tr("The server could not draw this page");
+                    color: Theme.text-secondary;
+                    font-size: Theme.font-size-15;
+                    horizontal-alignment: center;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Button {
+                        kind: ButtonKind.secondary;
+                        label: @tr("Try again");
+                        clicked => {
+                            root.try-again-clicked();
+                        }
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    kind: ButtonKind.ghost;
+                    size: root.turn-size;
+                    icon: "chevron-right";
+                    enabled: root.has-next;
+                    clicked => {
+                        root.next-clicked();
+                    }
+                }
+            }
+        }
+        if root.is-phone: VerticalLayout {
+            vertical-stretch: 1;
+            alignment: center;
+            spacing: Theme.spacing-16;
+
+            if !root.page-not-drawn: Image {
+                source: root.page;
+                image-fit: contain;
+                height: root.page.width > 0 ? root.width * root.page.height / root.page.width : 0px;
+            }
+            if root.page-not-drawn: Text {
+                text: @tr("The server could not draw this page");
+                color: Theme.text-secondary;
+                font-size: Theme.font-size-16;
+                horizontal-alignment: center;
+            }
+            if root.page-not-drawn: HorizontalLayout {
+                alignment: center;
+                Button {
+                    kind: ButtonKind.secondary;
+                    size: ButtonSize.large;
+                    label: @tr("Try again");
+                    clicked => {
+                        root.try-again-clicked();
+                    }
+                }
+            }
+        }
+        if root.is-phone: HorizontalLayout {
+            height: Theme.size-64;
+            alignment: center;
+            spacing: Theme.spacing-24;
+
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    kind: ButtonKind.ghost;
+                    size: ButtonSize.large;
+                    icon: "chevron-left";
+                    enabled: root.has-previous;
+                    clicked => {
+                        root.previous-clicked();
+                    }
+                }
+            }
+            VerticalLayout {
+                alignment: center;
+                Button {
+                    kind: ButtonKind.ghost;
+                    size: ButtonSize.large;
+                    icon: "chevron-right";
+                    enabled: root.has-next;
+                    clicked => {
+                        root.next-clicked();
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,153 @@
+// Client/Settings/Playback: what keeps playing, how the sound is levelled and what quality is
+// streamed. A phone sets the format and the bitrate of each way it streams on a line of its own.
+import { Theme } from "../../theme.slint";
+import { PageSurface } from "../../chrome.slint";
+import { Form, FieldSelect } from "../../overlays.slint";
+import { Setting, SettingControl } from "../../player.slint";
+import { SettingsShell, SettingsPage, SettingsPages, PlayingTrack } from "shell.slint";
+
+export component PlaybackScreen inherits PageSurface {
+    in property <Form> form <=> frame.form;
+    in property <bool> can-go-back <=> frame.can-go-back;
+    in property <bool> can-go-forward <=> frame.can-go-forward;
+    in property <[string]> playlists <=> frame.playlists;
+    in property <PlayingTrack> playing-track <=> frame.playing-track;
+    callback page-selected <=> frame.page-selected;
+    callback tab-selected <=> frame.tab-selected;
+    callback playlist-selected <=> frame.playlist-selected;
+    callback playlists-more <=> frame.playlists-more;
+    callback back <=> frame.back;
+    callback forward <=> frame.forward;
+    callback settings <=> frame.settings;
+    callback account <=> frame.account;
+    callback search-clicked <=> frame.search-clicked;
+    in property <bool> keep-playing;
+    // Only where the app can take a sound device for itself, which is on a Mac.
+    in property <bool> has-exclusive-mode;
+    in property <string> exclusive-mode-device: "USB DAC";
+    in property <bool> exclusive-mode;
+    in property <string> leveling-value;
+    // The desktop streams one way; its format and bitrate are one choice.
+    in property <string> streaming-value;
+    // A phone streams one way on wifi and one on mobile data. A format that has no bitrate leaves
+    // its bitrate empty.
+    in property <string> wifi-format;
+    in property <string> wifi-bitrate;
+    in property <string> mobile-format;
+    in property <string> mobile-bitrate;
+    callback settings-page-selected(int);
+    callback keep-playing-toggled(bool);
+    callback exclusive-mode-toggled(bool);
+    callback leveling-clicked();
+    callback streaming-clicked();
+    callback wifi-format-clicked();
+    callback wifi-bitrate-clicked();
+    callback mobile-format-clicked();
+    callback mobile-bitrate-clicked();
+
+    private property <bool> is-phone: root.form == Form.phone;
+
+    frame := SettingsShell {
+        width: root.width;
+        height: root.height;
+        crumbs: [@tr("Settings"), @tr("Playback")];
+        SettingsPage {
+            form: root.form;
+            window-width: root.width;
+            title: @tr("Playback");
+            current-page: SettingsPages.playback;
+            page-selected(index) => {
+                root.settings-page-selected(index);
+            }
+
+            Setting {
+                form: root.form;
+                control: SettingControl.switch;
+                title: @tr("Keep playing songs that sound alike");
+                note: @tr("When the queue has played to its end, the server is asked for songs that sound like the last one, and they play on, instead of stopping. A radio, started from a song, an album or an artist, always goes on.");
+                on: root.keep-playing;
+                toggled(state) => {
+                    root.keep-playing-toggled(state);
+                }
+            }
+            if root.has-exclusive-mode: Setting {
+                form: root.form;
+                control: SettingControl.switch;
+                title: @tr("Exclusive mode for {}", root.exclusive-mode-device);
+                note: @tr("The app takes the sound device for itself and sets it to the rate of each song, so that no other app plays on it and macOS does not mix or convert. Songs are still played as 32-bit float.");
+                on: root.exclusive-mode;
+                toggled(state) => {
+                    root.exclusive-mode-toggled(state);
+                }
+            }
+            Setting {
+                form: root.form;
+                title: @tr("Volume leveling");
+                value: root.leveling-value;
+                select-clicked => {
+                    root.leveling-clicked();
+                }
+            }
+            if !root.is-phone: Setting {
+                form: root.form;
+                title: @tr("Streaming");
+                value: root.streaming-value;
+                select-clicked => {
+                    root.streaming-clicked();
+                }
+            }
+            if root.is-phone: VerticalLayout {
+                spacing: Theme.spacing-6;
+                Text {
+                    text: @tr("Streaming on wifi");
+                    color: Theme.text-primary;
+                    font-size: Theme.font-size-16;
+                }
+                HorizontalLayout {
+                    spacing: Theme.spacing-8;
+                    alignment: start;
+                    FieldSelect {
+                        form: root.form;
+                        text: root.wifi-format;
+                        clicked => {
+                            root.wifi-format-clicked();
+                        }
+                    }
+                    if root.wifi-bitrate != "": FieldSelect {
+                        form: root.form;
+                        text: root.wifi-bitrate;
+                        clicked => {
+                            root.wifi-bitrate-clicked();
+                        }
+                    }
+                }
+            }
+            if root.is-phone: VerticalLayout {
+                spacing: Theme.spacing-6;
+                Text {
+                    text: @tr("Streaming on mobile data");
+                    color: Theme.text-primary;
+                    font-size: Theme.font-size-16;
+                }
+                HorizontalLayout {
+                    spacing: Theme.spacing-8;
+                    alignment: start;
+                    FieldSelect {
+                        form: root.form;
+                        text: root.mobile-format;
+                        clicked => {
+                            root.mobile-format-clicked();
+                        }
+                    }
+                    if root.mobile-bitrate != "": FieldSelect {
+                        form: root.form;
+                        text: root.mobile-bitrate;
+                        clicked => {
+                            root.mobile-bitrate-clicked();
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

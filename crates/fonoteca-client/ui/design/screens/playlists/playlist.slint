@@ -1,0 +1,334 @@
+// Client/Playlist, in both forms: one playlist's page, its record, its songs as a table of the
+// columns the reader picked (a list on the phone), or works with their movements under them.
+// Downloading, the menus of Play, More and one song, the add-to-playlist page of the phone, the
+// selection with its menu and the Rename and Delete dialogs are states of it. Composed from base
+// components and Theme tokens only.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { PageSurface, RecordHeader, RecordPicture } from "../../chrome.slint";
+import { Form, MenuEntry, MenuEntryKind, SheetHeading, SelectionBar, SelectionOffer } from "../../overlays.slint";
+import { RowState, ColumnsLine, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
+import { PlaylistsPage, PlayingTrack, MenuItem, ActionLines, ChoiceLines, HangingActions, PlaylistDialog, PlaylistDialogLayer, PlaylistActions, PlaylistColumn, PlaylistSong, SongList } from "parts.slint";
+import { Sheet } from "../../overlays.slint";
+
+export { PlaylistDialog, PlayingTrack, PlaylistColumn, PlaylistSong }
+
+// Which menu is open: Play's, More's, one song's, or the selection's.
+export enum PlaylistMenu { none, play, more, song, selection }
+
+export component PlaylistScreen inherits PageSurface {
+    in property <Form> form <=> page.form;
+    in property <[string]> playlists <=> page.playlists;
+    in property <PlayingTrack> playing-track <=> page.playing-track;
+    in property <[string]> trail <=> page.trail;
+    in property <bool> can-go-back <=> page.can-go-back;
+    in property <bool> can-go-forward <=> page.can-go-forward;
+    callback back <=> page.back;
+    callback forward <=> page.forward;
+    callback settings <=> page.settings;
+    callback account <=> page.account;
+    callback search <=> page.search;
+    callback sidebar-page-selected <=> page.sidebar-page-selected;
+    callback bottom-bar-page-selected <=> page.bottom-bar-page-selected;
+    callback playlist-selected <=> page.playlist-selected;
+
+    in property <string> title;
+    in property <string> facts;
+    in property <[image]> covers;
+    in property <string> download-icon: "download";
+    in property <string> download-label;
+    in property <bool> smart;
+    in property <[PlaylistColumn]> columns;
+    in property <[PlaylistSong]> songs;
+    in property <bool> selecting;
+    in property <string> selected-count;
+    in property <PlaylistMenu> menu: PlaylistMenu.none;
+    // Where a desktop menu of a song or of the selection hangs; Play's and More's hang from their buttons.
+    in property <length> menu-x;
+    in property <length> menu-y;
+    // The song a song menu belongs to; a phone sheet names it above its lines.
+    in property <PlaylistSong> menu-song;
+    // The line of the open menu whose submenu shows, or -1; and what the submenu offers.
+    in property <int> submenu-line: -1;
+    in property <[string]> submenu-choices;
+    in property <PlaylistDialog> dialog: PlaylistDialog.none;
+    in-out property <string> dialog-name;
+
+    callback play-clicked();
+    callback play-options-clicked();
+    callback download-clicked();
+    callback edit-rules-clicked();
+    callback more-clicked();
+    callback columns-clicked();
+    callback column-sorted(int);
+    callback song-clicked(int);
+    callback song-heart-clicked(int);
+    callback song-menu-clicked(int);
+    callback menu-dismissed();
+    callback selection-menu-clicked();
+    callback selection-cleared();
+    callback play-next-clicked();
+    callback add-to-queue-clicked();
+    callback shuffle-now-clicked();
+    callback shuffle-next-clicked();
+    callback shuffle-last-clicked();
+    callback rename-clicked();
+    callback delete-clicked();
+    callback play-now-clicked();
+    callback play-from-here-clicked();
+    callback start-radio-clicked();
+    callback love-clicked();
+    callback go-to-album-clicked();
+    callback go-to-artist-clicked();
+    callback details-clicked();
+    callback remove-from-playlist-clicked();
+    callback tags-clicked();
+    callback download-song-clicked();
+    callback select-clicked();
+    // A line with a submenu: it opens.
+    callback submenu-clicked(int);
+    callback submenu-picked(int);
+    callback submenu-closed();
+    callback dialog-confirmed();
+    callback dialog-cancelled();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <Form> row-form: root.is-phone ? Form.phone : Form.desktop;
+    private property <length> page-margin: root.is-phone ? Theme.spacing-16 : Margins.page;
+    private property <[MenuItem]> play-items: [
+        { label: @tr("Play next"), kind: MenuEntryKind.plain },
+        { label: @tr("Add to queue"), kind: MenuEntryKind.plain },
+        { label: @tr("Shuffle now"), kind: MenuEntryKind.plain },
+        { label: @tr("Shuffle next"), kind: MenuEntryKind.plain },
+        { label: @tr("Shuffle last"), kind: MenuEntryKind.plain },
+    ];
+    private property <[MenuItem]> more-items: [
+        { label: @tr("Rename"), kind: MenuEntryKind.plain },
+        { label: @tr("Move to folder"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 1 },
+        { label: @tr("Delete"), kind: MenuEntryKind.danger },
+    ];
+    private property <[MenuItem]> song-items: [
+        { label: @tr("Play from here"), kind: MenuEntryKind.plain },
+        { label: @tr("Play next"), kind: MenuEntryKind.plain },
+        { label: @tr("Add to queue"), kind: MenuEntryKind.plain },
+        { label: @tr("Start radio"), kind: MenuEntryKind.plain },
+        { label: @tr("Love"), kind: MenuEntryKind.plain },
+        { label: @tr("Rate"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 5 },
+        { label: @tr("Go to album"), kind: MenuEntryKind.plain },
+        { label: @tr("Go to artist"), kind: MenuEntryKind.plain },
+        { label: @tr("Details"), kind: MenuEntryKind.plain },
+        { label: @tr("Add to playlist"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 9 },
+        { label: @tr("Remove from playlist"), kind: MenuEntryKind.plain },
+        { label: @tr("Tags"), kind: MenuEntryKind.plain },
+        { label: @tr("Download"), kind: MenuEntryKind.plain },
+        { label: @tr("Select"), kind: MenuEntryKind.plain },
+    ];
+    private property <[MenuItem]> selection-items: [
+        { label: @tr("Play now"), kind: MenuEntryKind.plain },
+        { label: @tr("Play next"), kind: MenuEntryKind.plain },
+        { label: @tr("Add to queue"), kind: MenuEntryKind.plain },
+        { label: @tr("Add to playlist"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 3 },
+        { label: @tr("Tags"), kind: MenuEntryKind.plain },
+    ];
+    private property <[MenuItem]> open-items: root.menu == PlaylistMenu.play ? root.play-items
+        : root.menu == PlaylistMenu.more ? root.more-items
+        : root.menu == PlaylistMenu.song ? root.song-items
+        : root.selection-items;
+    private property <length> open-x: root.menu == PlaylistMenu.play ? actions.play-x
+        : root.menu == PlaylistMenu.more ? actions.more-x
+        : root.menu-x;
+    private property <length> open-y: root.menu == PlaylistMenu.play ? actions.play-bottom + Theme.spacing-4
+        : root.menu == PlaylistMenu.more ? actions.more-bottom + Theme.spacing-4
+        : root.menu-y;
+
+    // What a line of the open menu does, by the menu it is in.
+    function pick(index: int) {
+        if root.menu == PlaylistMenu.play {
+            if index == 0 { root.play-next-clicked(); }
+            if index == 1 { root.add-to-queue-clicked(); }
+            if index == 2 { root.shuffle-now-clicked(); }
+            if index == 3 { root.shuffle-next-clicked(); }
+            if index == 4 { root.shuffle-last-clicked(); }
+        }
+        if root.menu == PlaylistMenu.more {
+            if index == 0 { root.rename-clicked(); }
+            if index == 1 { root.submenu-clicked(index); }
+            if index == 2 { root.delete-clicked(); }
+        }
+        if root.menu == PlaylistMenu.song {
+            if index == 0 { root.play-from-here-clicked(); }
+            if index == 1 { root.play-next-clicked(); }
+            if index == 2 { root.add-to-queue-clicked(); }
+            if index == 3 { root.start-radio-clicked(); }
+            if index == 4 { root.love-clicked(); }
+            if index == 5 || index == 9 { root.submenu-clicked(index); }
+            if index == 6 { root.go-to-album-clicked(); }
+            if index == 7 { root.go-to-artist-clicked(); }
+            if index == 8 { root.details-clicked(); }
+            if index == 10 { root.remove-from-playlist-clicked(); }
+            if index == 11 { root.tags-clicked(); }
+            if index == 12 { root.download-song-clicked(); }
+            if index == 13 { root.select-clicked(); }
+        }
+        if root.menu == PlaylistMenu.selection {
+            if index == 0 { root.play-now-clicked(); }
+            if index == 1 { root.play-next-clicked(); }
+            if index == 2 { root.add-to-queue-clicked(); }
+            if index == 3 { root.submenu-clicked(index); }
+            if index == 4 { root.tags-clicked(); }
+        }
+    }
+
+    page := PlaylistsPage {
+        width: parent.width;
+        height: parent.height;
+
+        VerticalLayout {
+            padding-top: root.is-phone ? Theme.spacing-4 : Theme.spacing-8;
+            padding-left: root.page-margin;
+            padding-right: root.page-margin;
+            RecordHeader {
+                min-height: self.preferred-height;
+                form: root.form;
+                picture: RecordPicture.four-covers;
+                kind: @tr("Playlist");
+                title: root.title;
+                facts: root.facts;
+                covers: root.covers;
+
+                actions := PlaylistActions {
+                    form: root.form;
+                    download-icon: root.download-icon;
+                    download-label: root.download-label;
+                    smart: root.smart;
+                    play-clicked => {
+                        root.play-clicked();
+                    }
+                    play-options-clicked => {
+                        root.play-options-clicked();
+                    }
+                    download-clicked => {
+                        root.download-clicked();
+                    }
+                    edit-rules-clicked => {
+                        root.edit-rules-clicked();
+                    }
+                    more-clicked => {
+                        root.more-clicked();
+                    }
+                }
+            }
+        }
+        if !root.is-phone: ColumnsLine {
+            clicked => {
+                root.columns-clicked();
+            }
+        }
+        SongList {
+            form: root.form;
+            columns: root.columns;
+            songs: root.songs;
+            column-sorted(index) => {
+                root.column-sorted(index);
+            }
+            song-clicked(index) => {
+                root.song-clicked(index);
+            }
+            song-heart-clicked(index) => {
+                root.song-heart-clicked(index);
+            }
+            song-menu-clicked(index) => {
+                root.song-menu-clicked(index);
+            }
+        }
+    }
+
+    // The bar sits above the player on a desktop and above the mini player on a phone.
+    if root.selecting: SelectionBar {
+        form: root.form;
+        offers: SelectionOffer.menu;
+        count: root.selected-count;
+        width: self.preferred-width;
+        x: (root.width - self.width) / 2 + (root.is-phone ? 0px : (Exception.size-240 + Theme.spacing-1) / 2);
+        y: root.height - self.height - (root.is-phone ? Theme.spacing-136 + Theme.spacing-16 : Exception.size-80 + Theme.spacing-24);
+        menu-clicked => {
+            root.selection-menu-clicked();
+        }
+        cleared => {
+            root.selection-cleared();
+        }
+    }
+
+    if !root.is-phone && root.menu != PlaylistMenu.none: HangingActions {
+        width: root.width;
+        height: root.height;
+        menu-x: root.open-x;
+        menu-y: root.open-y;
+        items: root.open-items;
+        submenu-line: root.submenu-line;
+        submenu-choices: root.submenu-choices;
+        picked(index) => {
+            root.pick(index);
+        }
+        submenu-picked(index) => {
+            root.submenu-picked(index);
+        }
+    }
+
+    if root.is-phone && root.menu != PlaylistMenu.none: Sheet {
+        width: root.width;
+        height: root.height;
+        dismissed => {
+            root.menu-dismissed();
+        }
+        if root.menu == PlaylistMenu.play && root.submenu-line < 0: SheetHeading {
+            title: @tr("More ways to play");
+        }
+        if root.menu == PlaylistMenu.song && root.submenu-line < 0: PhoneListRow {
+            lead: PhoneLead.square-cover;
+            end: PhoneEnd.none;
+            two-lines: true;
+            title: root.menu-song.title;
+            detail: root.menu-song.detail;
+            cover: root.menu-song.cover;
+        }
+        if root.submenu-line < 0: ActionLines {
+            form: Form.phone;
+            items: root.open-items;
+            picked(index) => {
+                root.pick(index);
+            }
+        }
+        if root.submenu-line >= 0: MenuEntry {
+            form: Form.phone;
+            kind: MenuEntryKind.back;
+            label: root.open-items[root.submenu-line].label;
+            triggered => {
+                root.submenu-closed();
+            }
+        }
+        if root.submenu-line >= 0: ChoiceLines {
+            form: Form.phone;
+            choices: root.submenu-choices;
+            picked(index) => {
+                root.submenu-picked(index);
+            }
+        }
+    }
+
+    if root.dialog != PlaylistDialog.none: PlaylistDialogLayer {
+        width: root.width;
+        height: root.height;
+        form: root.form;
+        dialog: root.dialog;
+        playlist-name: root.title;
+        name <=> root.dialog-name;
+        confirmed => {
+            root.dialog-confirmed();
+        }
+        cancelled => {
+            root.dialog-cancelled();
+        }
+    }
+}

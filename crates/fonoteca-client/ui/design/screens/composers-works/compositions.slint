@@ -1,0 +1,174 @@
+// Client/Compositions, in both forms: every composition of the library as a table (a list on the
+// phone), with the filter, Filters and Columns above it. Composed from base components and Theme
+// tokens only.
+import { Margins } from "../../margins.slint";
+import { Theme } from "../../theme.slint";
+import { SidebarPage, BottomBarPage } from "../../chrome.slint";
+import { Form, FilterField, ListControls } from "../../overlays.slint";
+import { Button, ButtonKind, ButtonSize } from "../../actions.slint";
+import { RowState, SortDirection, ColumnAlign, TableHeader, ColumnHeading, TableRow, PageTitle, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
+import { PhoneFiltersLine } from "../../phone-filters.slint";
+import { Shell } from "../home-browse-search/shell.slint";
+
+// A column of the table; the first is the title's, which carries the cover.
+export struct CompositionColumn {
+    label: string,
+    sort: SortDirection,
+    align: ColumnAlign,
+    width: length,
+}
+
+export struct CompositionEntry {
+    title: string,
+    cover: image,
+    state: RowState,
+    // The design tints every second line; the glue counts them.
+    striped: bool,
+    loved: bool,
+    // One text for each column after the title's, in the columns' order.
+    cells: [string],
+    // The phone's second line (the composer and the year) and its note (how many performances).
+    detail: string,
+    note: string,
+}
+
+export component CompositionsScreen inherits Shell {
+    in property <string> composition-count;
+    in property <[CompositionColumn]> columns;
+    in property <[CompositionEntry]> compositions;
+    in-out property <string> filter-text;
+    in property <bool> filters-active;
+    in property <string> sort-label;
+    callback composition-clicked(int);
+    callback heart-clicked(int);
+    callback menu-clicked(int);
+    callback column-sorted(int);
+    callback filters-clicked();
+    callback sort-clicked();
+    callback columns-clicked();
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <length> page-margin: root.is-phone ? Theme.spacing-16 : Margins.page;
+
+    sidebar-page: SidebarPage.compositions;
+    bottom-bar-page: BottomBarPage.library;
+
+    flick := Flickable {
+        content-height: page.preferred-height;
+        content-width: self.width;
+
+        page := VerticalLayout {
+            padding-top: root.is-phone ? Theme.spacing-4 : Theme.spacing-8;
+            padding-bottom: Theme.spacing-24;
+            alignment: start;
+
+            VerticalLayout {
+                padding-left: root.page-margin;
+                padding-right: root.page-margin;
+                padding-bottom: Theme.spacing-8;
+                spacing: Theme.spacing-4;
+
+                PageTitle {
+                    form: root.is-phone ? Form.phone : Form.desktop;
+                    title: @tr("Compositions");
+                    count: root.composition-count;
+                    VerticalLayout {
+                        alignment: center;
+                        if !root.is-phone: ListControls {
+                            filter-text <=> root.filter-text;
+                            filters-active: root.filters-active;
+                            has-sort: false;
+                            has-columns: true;
+                            compact: root.width < Theme.compact-actions-breakpoint;
+                            filters-clicked => {
+                                root.filters-clicked();
+                            }
+                            columns-clicked => {
+                                root.columns-clicked();
+                            }
+                        }
+                        if root.is-phone: Button {
+                            kind: ButtonKind.ghost;
+                            size: ButtonSize.large;
+                            icon: "columns";
+                            clicked => {
+                                root.columns-clicked();
+                            }
+                        }
+                    }
+                }
+                if root.is-phone: FilterField {
+                    form: Form.phone;
+                    text <=> root.filter-text;
+                }
+                if root.is-phone: PhoneFiltersLine {
+                    filters-active: root.filters-active;
+                    sort-label: root.sort-label;
+                    filters-clicked => {
+                        root.filters-clicked();
+                    }
+                    sort-clicked => {
+                        root.sort-clicked();
+                    }
+                }
+            }
+            if !root.is-phone: VerticalLayout {
+                padding-left: Margins.table;
+                padding-right: Margins.table;
+                TableHeader {
+                    for column[index] in root.columns: ColumnHeading {
+                        width: column.width;
+                        label: column.label;
+                        sort: column.sort;
+                        align: column.align;
+                        clicked => {
+                            root.column-sorted(index);
+                        }
+                    }
+                }
+                for entry[index] in root.compositions: TableRow {
+                    state: entry.state;
+                    title: entry.title;
+                    cover: entry.cover;
+                    loved: entry.loved;
+                    title-column-width: root.columns[0].width;
+                    striped: entry.striped;
+                    clicked => {
+                        root.composition-clicked(index);
+                    }
+                    heart-clicked => {
+                        root.heart-clicked(index);
+                    }
+                    menu-clicked => {
+                        root.menu-clicked(index);
+                    }
+                    for cell[cell-index] in entry.cells: Text {
+                        width: root.columns[cell-index + 1].width;
+                        text: cell;
+                        color: Theme.text-secondary;
+                        font-size: Theme.font-size-14;
+                        horizontal-alignment: root.columns[cell-index + 1].align == ColumnAlign.right ? right : left;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+            if root.is-phone: VerticalLayout {
+                for entry[index] in root.compositions: PhoneListRow {
+                    lead: PhoneLead.square-cover;
+                    end: PhoneEnd.none;
+                    two-lines: true;
+                    title: entry.title;
+                    detail: entry.detail;
+                    note: entry.note;
+                    loved: entry.loved;
+                    cover: entry.cover;
+                    striped: entry.striped;
+                    clicked => {
+                        root.composition-clicked(index);
+                    }
+                }
+            }
+        }
+    }
+}

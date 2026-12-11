@@ -1,0 +1,29 @@
+// Client/Toast and Toast · Working: what was just done, or what is under way, over the bottom of
+// whichever page is shown, centred in the part the page uses and clear of the player.
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { Form, Toast, ToastMeaning } from "../../overlays.slint";
+
+export { ToastMeaning }
+
+export component ToastLayer inherits VerticalLayout {
+    in property <Form> form;
+    in property <ToastMeaning> meaning: ToastMeaning.done;
+    in property <string> message;
+    private property <bool> phone: root.form == Form.phone;
+
+    // The desktop's toast leaves the sidebar and its rule aside and sits above the player bar; the
+    // phone's sits above the mini player and the bottom bar.
+    padding-left: root.phone ? 0 : Exception.size-240 + Theme.spacing-1;
+    padding-bottom: root.phone ? Theme.size-64 + Theme.size-72 + Theme.spacing-16 : Theme.spacing-80 + Theme.spacing-24;
+    alignment: end;
+
+    HorizontalLayout {
+        alignment: center;
+        Toast {
+            form: root.form;
+            meaning: root.meaning;
+            message: root.message;
+        }
+    }
+}

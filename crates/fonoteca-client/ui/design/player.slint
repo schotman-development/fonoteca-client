@@ -1,0 +1,1527 @@
+// Player and settings widgets: the player bar and mini player with their seek bar, the phone's now
+// playing pieces, the lyrics state, the signal path step and the settings pieces of sound and account.
+// Sizes, spacing and colours come from Theme. A value written as a literal lives in exceptions.slint.
+import { Theme } from "theme.slint";
+import { Exception, Ink } from "exceptions.slint";
+import { Icon } from "icon.slint";
+import { Button, ButtonKind, ButtonSize, PlayButton, PlayButtonSize, SoundButton, Link, LinkSize, Switch } from "actions.slint";
+import { Cover, SignalDot, SignalQuality, StatusTone, Status, Avatar, AvatarSize } from "media.slint";
+import { Form, FieldSelect, ValueInput } from "overlays.slint";
+
+// A layout puts a fixed-size item at the start of its cross axis; this sits it in the middle.
+component Middle inherits VerticalLayout {
+    alignment: center;
+}
+
+// What the player bar, the mini player and the now playing page show of the song playing.
+export struct PlayingTrack {
+    cover: image,
+    title: string,
+    artist: string,
+    is-playing: bool,
+    quality: SignalQuality,
+    elapsed: string,
+    length: string,
+    progress: float,
+    peaks: [float],
+    output-icon: string,
+    output-label: string,
+    volume-label: string,
+}
+
+export enum PlayerSource { track, live, work }
+
+export enum RepeatMode { off, all, one }
+
+export enum SeekLook { waveform, simple-bar, movement-waveform }
+
+// Client/Seek bar and Client/Listening/Song seek bar: the song is only the peaks it is given.
+// A movement is drawn as a waveform too; its peaks are the movement's, not the track's.
+export component SeekBar inherits Rectangle {
+    in property <Form> form: Form.desktop;
+    in property <SeekLook> look: SeekLook.waveform;
+    // Each from 0 to 1, spread over the width however many there are.
+    in property <[float]> peaks;
+    // From 0 to 1.
+    in property <float> progress;
+    callback seeked(float);
+
+    property <bool> phone: root.form == Form.phone;
+    property <length> plot-height: Theme.size-28;
+    property <length> bar-pitch: Exception.waveform-pitch;
+    property <length> bar-width: Exception.waveform-bar-width;
+    property <int> bar-count: floor(root.width / root.bar-pitch);
+    property <length> played-edge: root.width * clamp(root.progress, 0, 1);
+
+    preferred-width: root.phone ? Theme.size-380 : Exception.size-444;
+    // The phone's touch target is taller than the 28px it draws.
+    height: root.phone ? Theme.size-48 : Theme.size-28;
+
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: root.plot-height;
+
+        if root.look != SeekLook.simple-bar: Rectangle {
+            for index in root.bar-count: Rectangle {
+                property <float> peak: clamp(root.peaks[floor(index * root.peaks.length / root.bar-count)], 0, 1);
+
+                x: index * root.bar-pitch + (root.bar-pitch - root.bar-width) / 2;
+                y: (parent.height - self.height) / 2;
+                width: root.bar-width;
+                height: root.bar-width + self.peak * (root.plot-height - root.bar-width);
+                border-radius: self.width / 2;
+                background: (index + 0.5) * root.bar-pitch <= root.played-edge ? Theme.accent-solid : Theme.border-strong;
+            }
+
+            Rectangle {
+                x: root.played-edge - self.width / 2;
+                width: Theme.spacing-2;
+                background: Theme.accent-solid;
+            }
+        }
+
+        if root.look == SeekLook.simple-bar: Rectangle {
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                height: Exception.size-4;
+                background: Theme.border-strong;
+                border-radius: Theme.radius-2;
+            }
+
+            Rectangle {
+                y: (parent.height - self.height) / 2;
+                width: root.played-edge;
+                height: Exception.size-4;
+                background: Theme.accent-solid;
+                border-radius: Theme.radius-2;
+            }
+
+            Rectangle {
+                x: root.played-edge - self.width / 2;
+                y: (parent.height - self.height) / 2;
+                width: Theme.size-12;
+                height: Theme.size-12;
+                background: Theme.accent-solid;
+                border-radius: self.width / 2;
+            }
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            root.seeked(clamp(self.mouse-x / root.width, 0, 1));
+        }
+        moved => {
+            if self.pressed {
+                root.seeked(clamp(self.mouse-x / root.width, 0, 1));
+            }
+        }
+    }
+}
+
+// Components/Client/Player bar. Track and Work show the transport over the seek bar; Live keeps only
+// what a stream can do. Work names its movement where a track names its artist. The design draws only
+// the wide bar: a narrower one shrinks its side blocks and, below that, closes up its controls.
+export component PlayerBar inherits Rectangle {
+    in property <PlayerSource> source: PlayerSource.track;
+    in property <image> cover;
+    in property <string> title;
+    // The artist of a track; the movement of a work.
+    in property <string> subtitle;
+    in property <bool> playing;
+    in property <SignalQuality> quality: SignalQuality.lossless;
+    in property <bool> shuffled;
+    in property <RepeatMode> repeat: RepeatMode.off;
+    in property <string> elapsed;
+    in property <string> length;
+    in property <float> progress;
+    in property <[float]> peaks;
+    in property <SeekLook> seek-look: SeekLook.waveform;
+    in property <string> output-icon: "loudspeaker";
+    in property <string> output-label;
+    in property <string> volume-label;
+    callback play-pause();
+    callback previous();
+    callback next();
+    callback shuffle-toggled();
+    callback repeat-cycled();
+    callback queue-clicked();
+    callback output-clicked();
+    callback volume-clicked();
+    callback signal-path-clicked();
+    callback more-clicked();
+    callback seeked(float);
+
+    property <bool> is-live: root.source == PlayerSource.live;
+    // A work's bar follows the movement that plays, not the whole piece.
+    property <SeekLook> shown-look: root.source == PlayerSource.work && root.seek-look == SeekLook.waveform ? SeekLook.movement-waveform : root.seek-look;
+
+    // Narrower than this, the transport and the labelled tools do not fit side by side. It is the sum
+    // of the wide bar's parts: the transport, twice the tools, the paddings and gaps.
+    property <bool> compact: root.width < (6 * Theme.size-32 + Theme.size-40 + 4 * Theme.spacing-12 + 2 * Theme.spacing-32)
+        + 2 * (2 * Theme.size-72 + Theme.size-32 + 2 * Theme.spacing-4) + 4 * Theme.spacing-16;
+    property <length> edge: root.compact ? Theme.spacing-8 : Theme.spacing-16;
+    property <length> signal-width: root.compact ? Theme.size-24 : Theme.size-32;
+    property <length> group-gap: root.compact ? Theme.spacing-4 : Theme.spacing-32;
+    property <length> transport-gap: root.compact ? 0px : Theme.spacing-12;
+    // The signal light, the transport and the queue, which stay in the middle of the bar.
+    property <length> middle-width: root.signal-width + 5 * Theme.size-32 + Theme.size-40 + 4 * root.transport-gap + 2 * root.group-gap;
+    // The two side blocks are equal, so the transport stays centred.
+    property <length> side-width: min(Exception.size-288, (root.width - root.middle-width - 4 * root.edge) / 2);
+
+    height: Exception.size-80;
+    background: Theme.surface-sidebar;
+
+    // Without a y a Rectangle sits in the middle of its parent, not on the top edge.
+    Rectangle {
+        y: 0px;
+        height: Theme.spacing-1;
+        background: Theme.border-default;
+    }
+
+    HorizontalLayout {
+        y: Theme.spacing-1;
+        height: parent.height - Theme.spacing-1;
+        padding-left: root.edge;
+        padding-right: root.edge;
+        spacing: root.edge;
+
+        HorizontalLayout {
+            width: root.side-width;
+            spacing: root.compact ? Theme.spacing-8 : Theme.spacing-12;
+
+            Middle {
+                Cover {
+                    source: root.cover;
+                    width: root.compact ? Theme.size-40 : Theme.size-56;
+                    height: self.width;
+                    corner-radius: Theme.radius-6;
+                }
+            }
+
+            Middle {
+                VerticalLayout {
+                    Text {
+                        text: root.title;
+                        color: Theme.text-primary;
+                        font-size: Theme.font-size-15;
+                        font-weight: Theme.font-weight-semibold;
+                        overflow: elide;
+                    }
+
+                    Text {
+                        text: root.subtitle;
+                        color: Theme.text-secondary;
+                        font-size: Theme.font-size-14;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
+        Middle {
+            horizontal-stretch: 1;
+
+            VerticalLayout {
+                spacing: Theme.spacing-2;
+
+                HorizontalLayout {
+                    alignment: center;
+                    spacing: root.group-gap;
+
+                    Rectangle {
+                        width: root.signal-width;
+                        height: Theme.size-32;
+                        SignalDot {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            quality: root.quality;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.signal-path-clicked(); }
+                        }
+                    }
+
+                    HorizontalLayout {
+                        spacing: root.transport-gap;
+
+                        if !root.is-live: Button {
+                            kind: root.shuffled ? ButtonKind.active : ButtonKind.ghost;
+                            size: ButtonSize.small;
+                            icon: root.shuffled ? "shuffle" : "shuffle-off";
+                            clicked => { root.shuffle-toggled(); }
+                        }
+                        if !root.is-live: Button {
+                            kind: ButtonKind.ghost;
+                            size: ButtonSize.small;
+                            icon: "previous";
+                            clicked => { root.previous(); }
+                        }
+                        PlayButton {
+                            size: PlayButtonSize.small;
+                            playing: root.playing;
+                            clicked => { root.play-pause(); }
+                        }
+                        if !root.is-live: Button {
+                            kind: ButtonKind.ghost;
+                            size: ButtonSize.small;
+                            icon: "next";
+                            clicked => { root.next(); }
+                        }
+                        if !root.is-live: Button {
+                            kind: root.repeat == RepeatMode.off ? ButtonKind.ghost : ButtonKind.active;
+                            size: ButtonSize.small;
+                            icon: root.repeat == RepeatMode.off ? "repeat-off" : root.repeat == RepeatMode.one ? "repeat-one" : "repeat";
+                            clicked => { root.repeat-cycled(); }
+                        }
+                    }
+
+                    // Live has no queue, but the light and the play button stay where they are.
+                    Rectangle {
+                        width: Theme.size-32;
+                        if !root.is-live: Button {
+                            kind: ButtonKind.ghost;
+                            size: ButtonSize.small;
+                            icon: "queue";
+                            clicked => { root.queue-clicked(); }
+                        }
+                    }
+                }
+
+                if !root.is-live: HorizontalLayout {
+                    alignment: center;
+                    spacing: Theme.spacing-8;
+
+                    Text {
+                        text: root.elapsed;
+                        width: Theme.size-36;
+                        color: Theme.text-tertiary;
+                        font-size: Theme.font-size-13;
+                        vertical-alignment: center;
+                    }
+                    SeekBar {
+                        look: root.shown-look;
+                        peaks: root.peaks;
+                        progress: root.progress;
+                        seeked(position) => { root.seeked(position); }
+                    }
+                    Text {
+                        text: root.length;
+                        width: Theme.size-36;
+                        color: Theme.text-tertiary;
+                        font-size: Theme.font-size-13;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+
+        HorizontalLayout {
+            width: root.side-width;
+            alignment: end;
+            spacing: root.compact ? 0px : Theme.spacing-4;
+
+            if !root.compact: Middle {
+                SoundButton {
+                    icon: root.output-icon;
+                    label: root.output-label;
+                    clicked => { root.output-clicked(); }
+                }
+            }
+            if !root.compact: Middle {
+                SoundButton {
+                    icon: "volume";
+                    label: root.volume-label;
+                    clicked => { root.volume-clicked(); }
+                }
+            }
+            if root.compact: Middle {
+                Button {
+                    kind: ButtonKind.ghost;
+                    size: ButtonSize.small;
+                    icon: root.output-icon;
+                    label: root.output-label;
+                    compact: true;
+                    clicked => { root.output-clicked(); }
+                }
+            }
+            if root.compact: Middle {
+                Button {
+                    kind: ButtonKind.ghost;
+                    size: ButtonSize.small;
+                    icon: "volume";
+                    label: root.volume-label;
+                    compact: true;
+                    clicked => { root.volume-clicked(); }
+                }
+            }
+            if !root.is-live: Middle {
+                Button {
+                    kind: ButtonKind.ghost;
+                    size: ButtonSize.small;
+                    icon: "more";
+                    clicked => { root.more-clicked(); }
+                }
+            }
+        }
+    }
+}
+
+// Components/Client/Mini player: what plays over the phone's bottom bar; a tap opens now playing.
+export component MiniPlayer inherits Rectangle {
+    in property <PlayerSource> source: PlayerSource.track;
+    in property <image> cover;
+    in property <string> title;
+    in property <string> subtitle;
+    in property <bool> playing;
+    in property <SignalQuality> quality: SignalQuality.lossless;
+    callback opened();
+    callback play-pause();
+    callback next();
+
+    property <bool> is-live: root.source == PlayerSource.live;
+    property <bool> is-work: root.source == PlayerSource.work;
+
+    height: Exception.size-71 + Theme.spacing-1;
+    background: Theme.surface-sidebar;
+
+    TouchArea {
+        clicked => { root.opened(); }
+    }
+
+    Rectangle {
+        y: 0px;
+        height: Theme.spacing-1;
+        background: Theme.border-default;
+    }
+
+    HorizontalLayout {
+        y: Theme.spacing-1;
+        height: parent.height - Theme.spacing-1;
+        padding-left: Theme.spacing-16;
+        padding-right: root.is-live ? Theme.spacing-16 : Theme.spacing-8;
+        spacing: Theme.spacing-12;
+
+        Middle {
+            Cover {
+                source: root.cover;
+                width: Theme.size-48;
+                height: Theme.size-48;
+                corner-radius: Theme.radius-6;
+            }
+        }
+
+        Middle {
+            horizontal-stretch: 1;
+
+            VerticalLayout {
+                HorizontalLayout {
+                    spacing: Theme.spacing-8;
+
+                    Text {
+                        text: root.title;
+                        color: Theme.text-primary;
+                        font-size: root.is-work ? Exception.mini-title-size : Theme.font-size-16;
+                        font-weight: Theme.font-weight-semibold;
+                        wrap: root.is-work ? TextWrap.word-wrap : TextWrap.no-wrap;
+                        overflow: root.is-work ? TextOverflow.clip : TextOverflow.elide;
+                    }
+                    Middle {
+                        SignalDot { quality: root.quality; }
+                    }
+                }
+
+                Text {
+                    text: root.subtitle;
+                    color: Theme.text-tertiary;
+                    font-size: Theme.font-size-14;
+                    overflow: elide;
+                }
+            }
+        }
+
+        Middle {
+            PlayButton {
+                size: PlayButtonSize.medium;
+                playing: root.playing;
+                clicked => { root.play-pause(); }
+            }
+        }
+        if !root.is-live: Middle {
+            Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.large;
+                icon: "next";
+                clicked => { root.next(); }
+            }
+        }
+    }
+}
+
+// Components/Client/Listening/Now playing heading: what plays, with what can be done with it at its
+// right. A station has no heart; a work names its part under its title.
+export component NowPlayingHeading inherits Rectangle {
+    in property <PlayerSource> source: PlayerSource.track;
+    in property <string> title;
+    in property <string> names;
+    in property <string> album;
+    in property <string> part;
+    in property <bool> favourite;
+    callback favourite-toggled();
+    callback more-clicked();
+
+    preferred-height: layout.preferred-height;
+
+    layout := HorizontalLayout {
+        spacing: Theme.spacing-8;
+
+        VerticalLayout {
+            horizontal-stretch: 1;
+            spacing: Theme.spacing-2;
+
+            Text {
+                text: root.title;
+                color: Theme.text-primary;
+                font-size: Theme.font-size-24;
+                font-weight: Theme.font-weight-bold;
+                wrap: word-wrap;
+            }
+            if root.source == PlayerSource.work: Text {
+                text: root.part;
+                color: Theme.text-primary;
+                font-size: Theme.font-size-16;
+                wrap: word-wrap;
+            }
+            Text {
+                text: root.names;
+                color: Theme.text-secondary;
+                font-size: Theme.font-size-16;
+                wrap: word-wrap;
+            }
+            if root.source == PlayerSource.track: Text {
+                text: root.album;
+                color: Theme.text-tertiary;
+                font-size: Theme.font-size-16;
+                wrap: word-wrap;
+            }
+        }
+
+        HorizontalLayout {
+            alignment: start;
+
+            if root.source != PlayerSource.live: Button {
+                kind: root.favourite ? ButtonKind.active : ButtonKind.ghost;
+                size: ButtonSize.large;
+                icon: root.favourite ? "heart-filled" : "heart";
+                clicked => { root.favourite-toggled(); }
+            }
+            Button {
+                kind: ButtonKind.ghost;
+                size: ButtonSize.large;
+                icon: "more";
+                clicked => { root.more-clicked(); }
+            }
+        }
+    }
+}
+
+// Components/Client/Listening/Now playing close bar: the chevron that puts a phone's sheet away.
+export component NowPlayingCloseBar inherits HorizontalLayout {
+    callback closed();
+
+    height: Theme.size-48;
+    alignment: center;
+
+    Button {
+        kind: ButtonKind.ghost;
+        size: ButtonSize.large;
+        icon: "chevron-down";
+        clicked => { root.closed(); }
+    }
+}
+
+// Components/Client/Listening/Phone sheet bar: the top of the queue and the lyrics on a phone. Only
+// the queue has something to clear.
+export component PhoneSheetBar inherits HorizontalLayout {
+    in property <string> title;
+    in property <bool> has-clear: true;
+    callback closed();
+    callback cleared();
+
+    height: Theme.size-64;
+    padding-left: Theme.spacing-4;
+    padding-right: Theme.spacing-4;
+    spacing: Theme.spacing-4;
+
+    Middle {
+        Button {
+            kind: ButtonKind.ghost;
+            size: ButtonSize.large;
+            icon: "chevron-down";
+            clicked => { root.closed(); }
+        }
+    }
+
+    Text {
+        text: root.title;
+        color: Theme.text-primary;
+        font-size: Theme.font-size-22;
+        font-weight: Theme.font-weight-semibold;
+        vertical-alignment: center;
+        overflow: elide;
+        horizontal-stretch: 1;
+    }
+
+    if root.has-clear: Middle {
+        Rectangle {
+            width: clear-label.preferred-width + 2 * Theme.spacing-20;
+            height: Theme.size-48;
+
+            clear-label := Text {
+                text: "Clear";
+                color: Theme.status-danger;
+                font-size: Theme.font-size-16;
+                font-weight: Theme.font-weight-semibold;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.cleared(); }
+            }
+        }
+    }
+}
+
+// Components/Client/Listening/Sheet tools: the top right of a desktop's sheet, the EQ and the switch
+// for the lyrics the sheet shows.
+export component SheetTools inherits HorizontalLayout {
+    in property <bool> lyrics-shown;
+    callback eq-clicked();
+    callback lyrics-toggled();
+
+    alignment: end;
+    spacing: Theme.spacing-4;
+
+    Button {
+        kind: ButtonKind.ghost;
+        size: ButtonSize.medium;
+        icon: "sound";
+        clicked => { root.eq-clicked(); }
+    }
+    Button {
+        kind: root.lyrics-shown ? ButtonKind.active : ButtonKind.ghost;
+        size: ButtonSize.medium;
+        icon: "lyrics";
+        clicked => { root.lyrics-toggled(); }
+    }
+}
+
+// Components/Client/Listening/Phone now playing controls: the seek bar with the signal path's light
+// between its times, over the transport. A live stream keeps only what it can do.
+export component PhoneNowPlayingControls inherits VerticalLayout {
+    in property <PlayerSource> source: PlayerSource.track;
+    in property <bool> playing;
+    in property <bool> shuffled;
+    in property <RepeatMode> repeat: RepeatMode.off;
+    in property <string> elapsed;
+    in property <string> length;
+    in property <float> progress;
+    in property <[float]> peaks;
+    in property <SeekLook> seek-look: SeekLook.waveform;
+    in property <SignalQuality> quality: SignalQuality.lossless;
+    in property <string> quality-label;
+    callback play-pause();
+    callback previous();
+    callback next();
+    callback shuffle-toggled();
+    callback repeat-cycled();
+    callback seeked(float);
+    callback signal-path-clicked();
+
+    property <bool> is-live: root.source == PlayerSource.live;
+    property <StatusTone> quality-tone: root.quality == SignalQuality.lossless ? StatusTone.success
+        : root.quality == SignalQuality.enhanced ? StatusTone.accent
+        : root.quality == SignalQuality.high-quality ? StatusTone.muted
+        : StatusTone.warning;
+
+    spacing: Theme.spacing-32;
+
+    VerticalLayout {
+        // A stream has no seek bar, yet keeps its place so the transport does not move.
+        Rectangle {
+            height: Theme.size-48;
+            if !root.is-live: SeekBar {
+                form: Form.phone;
+                look: root.source == PlayerSource.work && root.seek-look == SeekLook.waveform ? SeekLook.movement-waveform : root.seek-look;
+                peaks: root.peaks;
+                progress: root.progress;
+                seeked(position) => { root.seeked(position); }
+            }
+        }
+
+        Rectangle {
+            height: Theme.size-48;
+
+            if !root.is-live: Text {
+                x: 0;
+                y: 0;
+                text: root.elapsed;
+                color: Theme.text-tertiary;
+                font-size: Theme.font-size-13;
+            }
+            if !root.is-live: Text {
+                x: parent.width - self.width;
+                y: 0;
+                text: root.length;
+                color: Theme.text-tertiary;
+                font-size: Theme.font-size-13;
+            }
+            HorizontalLayout {
+                alignment: center;
+                Rectangle {
+                    preferred-width: quality-status.preferred-width;
+                    quality-status := Status {
+                        tone: root.quality-tone;
+                        label: root.quality-label;
+                    }
+                    TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.signal-path-clicked(); }
+                    }
+                }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: root.is-live ? center : space-between;
+
+        if !root.is-live: Button {
+            kind: root.shuffled ? ButtonKind.active : ButtonKind.ghost;
+            size: ButtonSize.large;
+            icon: root.shuffled ? "shuffle" : "shuffle-off";
+            clicked => { root.shuffle-toggled(); }
+        }
+        if !root.is-live: Button {
+            kind: ButtonKind.ghost;
+            size: ButtonSize.large;
+            icon: "previous";
+            clicked => { root.previous(); }
+        }
+        PlayButton {
+            size: PlayButtonSize.large;
+            playing: root.playing;
+            clicked => { root.play-pause(); }
+        }
+        if !root.is-live: Button {
+            kind: ButtonKind.ghost;
+            size: ButtonSize.large;
+            icon: "next";
+            clicked => { root.next(); }
+        }
+        if !root.is-live: Button {
+            kind: root.repeat == RepeatMode.off ? ButtonKind.ghost : ButtonKind.active;
+            size: ButtonSize.large;
+            icon: root.repeat == RepeatMode.off ? "repeat-off" : root.repeat == RepeatMode.one ? "repeat-one" : "repeat";
+            clicked => { root.repeat-cycled(); }
+        }
+    }
+}
+
+// Components/Client/Listening/Phone now playing tools: the foot of now playing. A live stream has only
+// its output.
+export component PhoneNowPlayingTools inherits HorizontalLayout {
+    in property <PlayerSource> source: PlayerSource.track;
+    in property <bool> lyrics-shown;
+    in property <string> output-icon: "loudspeaker";
+    in property <string> output-label;
+    callback lyrics-toggled();
+    callback output-clicked();
+    callback queue-clicked();
+
+    property <bool> is-live: root.source == PlayerSource.live;
+
+    height: Theme.size-48;
+    alignment: root.is-live ? center : space-between;
+
+    if !root.is-live: Button {
+        kind: root.lyrics-shown ? ButtonKind.active : ButtonKind.ghost;
+        size: ButtonSize.large;
+        icon: "lyrics";
+        clicked => { root.lyrics-toggled(); }
+    }
+    Middle {
+        SoundButton {
+            icon: root.output-icon;
+            label: root.output-label;
+            clicked => { root.output-clicked(); }
+        }
+    }
+    if !root.is-live: Button {
+        kind: ButtonKind.ghost;
+        size: ButtonSize.large;
+        icon: "queue";
+        clicked => { root.queue-clicked(); }
+    }
+}
+
+// Components/Client/Listening/Lyrics state: in the lyrics' place while there are none to show, a
+// message or a problem with what to do about it.
+export component LyricsState inherits VerticalLayout {
+    // Shows the advice and the way to try again.
+    in property <bool> problem;
+    in property <string> headline;
+    in property <string> advice;
+    callback retried();
+
+    padding-top: Exception.size-280;
+    padding-left: Theme.spacing-48;
+    padding-right: Theme.spacing-48;
+    padding-bottom: Theme.spacing-48;
+    alignment: start;
+    spacing: Theme.spacing-16;
+
+    HorizontalLayout {
+        alignment: center;
+        Icon {
+            name: "lyrics";
+            size: Theme.size-40;
+            colour: Theme.text-tertiary;
+        }
+    }
+
+    VerticalLayout {
+        spacing: Theme.spacing-8;
+
+        Text {
+            text: root.headline;
+            color: Theme.text-primary;
+            font-size: Theme.font-size-22;
+            font-weight: Theme.font-weight-semibold;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+        if root.problem: Text {
+            text: root.advice;
+            color: Theme.text-secondary;
+            font-size: Theme.font-size-16;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+    }
+
+    if root.problem: HorizontalLayout {
+        alignment: center;
+        Button {
+            kind: ButtonKind.secondary;
+            size: ButtonSize.large;
+            label: "Try again";
+            clicked => { root.retried(); }
+        }
+    }
+}
+
+// Components/Client/Listening/Signal path step: what one step did to the sound, under a dot in the
+// colour of what it leaves; the quality is said in words too. Warning is the one error-like tone.
+export component SignalPathStep inherits HorizontalLayout {
+    in property <Form> form: Form.desktop;
+    in property <StatusTone> tone: StatusTone.success;
+    in property <string> step;
+    in property <string> quality;
+
+    property <bool> phone: root.form == Form.phone;
+
+    spacing: Theme.spacing-12;
+
+    Rectangle {
+        width: Theme.spacing-8;
+        height: root.phone ? Exception.size-22 : Exception.size-21;
+        y: 0;
+
+        Rectangle {
+            y: (parent.height - self.height) / 2;
+            width: Theme.spacing-8;
+            height: Theme.spacing-8;
+            border-radius: self.width / 2;
+            background: root.tone == StatusTone.success ? Theme.status-success
+                : root.tone == StatusTone.accent ? Theme.accent-solid
+                : root.tone == StatusTone.warning ? Theme.status-warning
+                : root.tone == StatusTone.danger ? Theme.status-danger
+                : Theme.text-tertiary;
+        }
+    }
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+
+        Text {
+            text: root.step;
+            color: Theme.text-primary;
+            font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.quality;
+            color: Theme.text-tertiary;
+            font-size: Theme.font-size-14;
+        }
+    }
+}
+
+// Components/Client/Settings/Band badge: a band's number, the same on the graph, where it is dragged,
+// and in its row. Picked is the band last touched.
+export component BandBadge inherits Rectangle {
+    in property <int> number;
+    in property <bool> picked;
+
+    width: Theme.size-24;
+    height: Theme.size-24;
+    background: root.picked ? Theme.accent-solid : Theme.surface-page;
+    border-radius: self.width / 2;
+    border-width: Theme.border-width-2;
+    border-color: Theme.accent-solid;
+
+    Text {
+        text: "\{root.number}";
+        color: root.picked ? Theme.accent-on-solid : Theme.text-primary;
+        font-size: Theme.font-size-13;
+        font-weight: Theme.font-weight-bold;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export struct EqPoint {
+    number: int,
+    hertz: float,
+    gain: float,
+    picked: bool,
+}
+
+struct GridLabel {
+    value: float,
+    text: string,
+}
+
+global EqScale {
+    out property <float> lowest-hertz: 20;
+    out property <float> highest-hertz: 20000;
+    out property <float> gain-limit: 15;
+
+    // From 0 at the left edge to 1 at the right, a frequency on a logarithmic axis.
+    pure public function position(hertz: float) -> float {
+        return log(hertz / self.lowest-hertz, 10) / log(self.highest-hertz / self.lowest-hertz, 10);
+    }
+
+    pure public function hertz-at(position: float) -> float {
+        return self.lowest-hertz * pow(self.highest-hertz / self.lowest-hertz, clamp(position, 0, 1));
+    }
+
+    // From 0 at the top (the most gain) to 1 at the bottom.
+    pure public function height-of(gain: float) -> float {
+        return (self.gain-limit - gain) / (2 * self.gain-limit);
+    }
+
+    pure public function gain-at(height: float) -> float {
+        return self.gain-limit - clamp(height, 0, 1) * 2 * self.gain-limit;
+    }
+}
+
+// Components/Client/Settings/EQ graph: frequency along the bottom, gain up the side, the curve of all
+// the bands and a point for each to drag.
+export component EqGraph inherits Rectangle {
+    in property <Form> form: Form.desktop;
+    in property <[EqPoint]> points;
+    // Gain in dB at evenly spaced places along the frequency axis, the first at the left edge.
+    in property <[float]> curve;
+    callback point-picked(int);
+    callback point-moved(int, float, float);
+    // The press that picked a point has ended, and with it any drag.
+    callback point-released();
+
+    property <length> inset: Theme.spacing-16;
+    property <length> plot-width: root.width - 2 * root.inset;
+    property <length> plot-height: root.height - 2 * root.inset;
+    property <[float]> frequency-lines: [50, 100, 200, 500, 1000, 2000, 5000, 10000];
+    property <[float]> gain-lines: [10, 5, 0, -5, -10];
+    property <[GridLabel]> frequency-labels: [{ value: 100, text: "100" }, { value: 1000, text: "1k" }, { value: 10000, text: "10k" }];
+    property <[GridLabel]> gain-labels: [{ value: 10, text: "+10" }, { value: 0, text: "0" }, { value: -10, text: "−10" }];
+
+    height: root.form == Form.phone ? Exception.size-220 : Exception.size-240;
+    background: Theme.state-hover;
+    border-radius: Theme.radius-8;
+
+    plot := Rectangle {
+        x: root.inset;
+        y: root.inset;
+        width: root.plot-width;
+        height: root.plot-height;
+
+        for hertz in root.frequency-lines: Rectangle {
+            x: root.plot-width * EqScale.position(hertz);
+            width: Theme.spacing-1;
+            background: Theme.border-default;
+        }
+        for gain in root.gain-lines: Rectangle {
+            y: root.plot-height * EqScale.height-of(gain);
+            height: Theme.spacing-1;
+            background: gain == 0 ? Theme.border-strong : Theme.border-default;
+        }
+        for label in root.frequency-labels: Text {
+            x: root.plot-width * EqScale.position(label.value) + Theme.spacing-4;
+            y: root.plot-height - self.height;
+            text: label.text;
+            color: Theme.text-tertiary;
+            font-size: Theme.font-size-13;
+        }
+        for label in root.gain-labels: Text {
+            x: Theme.spacing-2;
+            y: root.plot-height * EqScale.height-of(label.value) - self.height;
+            text: label.text;
+            color: Theme.text-tertiary;
+            font-size: Theme.font-size-13;
+        }
+
+        // Slint cannot loop over path elements yet, so each stretch of the curve is a path of its
+        // own, drawn between two samples.
+        for gain[index] in root.curve: Path {
+            property <length> step: root.plot-width / (root.curve.length - 1);
+            property <float> from-y: root.plot-height / 1px * EqScale.height-of(gain);
+            property <float> to-y: root.plot-height / 1px * EqScale.height-of(root.curve[min(index + 1, root.curve.length - 1)]);
+
+            visible: index < root.curve.length - 1;
+            x: index * self.step;
+            width: self.step;
+            height: root.plot-height;
+            viewbox-width: self.step / 1px;
+            viewbox-height: root.plot-height / 1px;
+            commands: "M 0 \{self.from-y} L \{self.step / 1px} \{self.to-y}";
+            stroke: Theme.accent-solid;
+            stroke-width: Theme.border-width-2;
+            stroke-line-cap: round;
+        }
+    }
+
+    for point in root.points: BandBadge {
+        property <length> center-x: root.inset + root.plot-width * EqScale.position(point.hertz);
+        property <length> center-y: root.inset + root.plot-height * EqScale.height-of(point.gain);
+
+        x: self.center-x - self.width / 2;
+        y: self.center-y - self.height / 2;
+        number: point.number;
+        picked: point.picked;
+
+        TouchArea {
+            mouse-cursor: move;
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down {
+                    root.point-picked(point.number);
+                } else if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                    root.point-released();
+                }
+            }
+            moved => {
+                if self.pressed {
+                    root.point-moved(point.number,
+                        EqScale.hertz-at((parent.center-x + self.mouse-x - self.pressed-x - root.inset) / root.plot-width),
+                        EqScale.gain-at((parent.center-y + self.mouse-y - self.pressed-y - root.inset) / root.plot-height));
+                }
+            }
+        }
+    }
+}
+
+// Components/Client/Settings/EQ picked band: the band picked on the graph, in words, with the button
+// that removes it.
+export component EqPickedBand inherits HorizontalLayout {
+    in property <Form> form: Form.desktop;
+    in property <string> band;
+    callback removed();
+
+    spacing: Theme.spacing-8;
+
+    Text {
+        text: root.band;
+        color: Theme.text-secondary;
+        font-size: Theme.font-size-14;
+        vertical-alignment: center;
+        horizontal-stretch: 1;
+    }
+    Button {
+        kind: ButtonKind.ghost;
+        size: root.form == Form.phone ? ButtonSize.large : ButtonSize.small;
+        icon: "trash";
+        clicked => { root.removed(); }
+    }
+}
+
+// Components/Client/Settings/Band headings: the names over the columns of the desktop's band rows.
+export component BandHeadings inherits HorizontalLayout {
+    spacing: Theme.spacing-12;
+
+    Rectangle {
+        width: Theme.size-24;
+    }
+    Text {
+        text: "Filter";
+        width: Exception.band-filter-column;
+        color: Theme.text-tertiary;
+        font-size: Theme.font-size-13;
+        font-weight: Theme.font-weight-semibold;
+    }
+    for heading in ["Hz", "dB", "Q"]: Text {
+        text: heading;
+        width: Exception.band-number-column;
+        color: Theme.text-tertiary;
+        font-size: Theme.font-size-13;
+        font-weight: Theme.font-weight-semibold;
+    }
+}
+
+// A number of a band, named above its box on a phone.
+component BandNumber inherits VerticalLayout {
+    in property <string> label;
+    in-out property <string> text;
+    callback edited(string);
+
+    // The three numbers of a phone share the line in equal columns.
+    horizontal-stretch: 1;
+    min-width: 0px;
+    preferred-width: 0px;
+    spacing: Theme.spacing-6;
+
+    Text {
+        text: root.label;
+        color: Theme.text-secondary;
+        font-size: Theme.font-size-14;
+    }
+    ValueInput {
+        height: Theme.size-48;
+        preferred-width: 0px;
+        text <=> root.text;
+        edited(text) => { root.edited(text); }
+    }
+}
+
+// Components/Client/Settings/Band row: one band, its number, its filter, its frequency, gain and Q,
+// and a button that removes it. A phone sets the numbers on a line of their own.
+export component BandRow inherits VerticalLayout {
+    in property <Form> form: Form.desktop;
+    in property <int> number;
+    in property <bool> picked;
+    in property <string> filter;
+    in-out property <string> hertz;
+    in-out property <string> gain;
+    in-out property <string> quality-factor;
+    callback filter-clicked();
+    callback removed();
+    callback hertz-edited(string);
+    callback gain-edited(string);
+    callback quality-factor-edited(string);
+
+    property <bool> phone: root.form == Form.phone;
+
+    spacing: Theme.spacing-4;
+
+    HorizontalLayout {
+        spacing: Theme.spacing-12;
+
+        Middle {
+            horizontal-stretch: 0;
+            BandBadge {
+                number: root.number;
+                picked: root.picked;
+            }
+        }
+        FieldSelect {
+            form: root.form;
+            text: root.filter;
+            horizontal-stretch: root.phone ? 1 : 0;
+            // Not `width`: a phone's select takes what the badge and the button leave.
+            min-width: root.phone ? 0px : Exception.band-filter-column;
+            max-width: root.phone ? Exception.unbounded : Exception.band-filter-column;
+            clicked => { root.filter-clicked(); }
+        }
+        if !root.phone: ValueInput {
+            width: Exception.band-number-column;
+            text <=> root.hertz;
+            edited(text) => { root.hertz-edited(text); }
+        }
+        if !root.phone: ValueInput {
+            width: Exception.band-number-column;
+            text <=> root.gain;
+            edited(text) => { root.gain-edited(text); }
+        }
+        if !root.phone: ValueInput {
+            width: Exception.band-number-column;
+            text <=> root.quality-factor;
+            edited(text) => { root.quality-factor-edited(text); }
+        }
+        Middle {
+            horizontal-stretch: 0;
+            Button {
+                kind: ButtonKind.ghost;
+                size: root.phone ? ButtonSize.large : ButtonSize.small;
+                icon: "trash";
+                clicked => { root.removed(); }
+            }
+        }
+    }
+
+    if root.phone: HorizontalLayout {
+        spacing: Theme.spacing-8;
+
+        BandNumber {
+            label: "Hz";
+            text <=> root.hertz;
+            edited(text) => { root.hertz-edited(text); }
+        }
+        BandNumber {
+            label: "dB";
+            text <=> root.gain;
+            edited(text) => { root.gain-edited(text); }
+        }
+        BandNumber {
+            label: "Q";
+            text <=> root.quality-factor;
+            edited(text) => { root.quality-factor-edited(text); }
+        }
+    }
+}
+
+// Components/Client/Settings/Headphone preset: an EQ someone made for the headphone, who, for what
+// target, how many bands, and who distributes it.
+export component HeadphonePreset inherits VerticalLayout {
+    in property <Form> form: Form.desktop;
+    in property <string> author;
+    in property <string> details;
+    in property <string> summary;
+    in property <string> distributor: "OPRA by Roon";
+    in property <bool> has-source: true;
+    callback loaded();
+    callback distributor-clicked();
+    callback source-clicked();
+
+    property <bool> phone: root.form == Form.phone;
+
+    spacing: Theme.spacing-8;
+
+    VerticalLayout {
+        Text {
+            text: root.author;
+            color: Theme.text-primary;
+            font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
+            font-weight: Theme.font-weight-semibold;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.details;
+            color: Theme.text-secondary;
+            font-size: Theme.font-size-14;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.summary;
+            color: Theme.text-tertiary;
+            font-size: Theme.font-size-14;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            spacing: Theme.spacing-4;
+
+            Text {
+                text: "Distributed by";
+                color: Theme.text-tertiary;
+                font-size: Theme.font-size-14;
+                vertical-alignment: center;
+            }
+            Link {
+                label: root.distributor;
+                size: LinkSize.small;
+                clicked => { root.distributor-clicked(); }
+            }
+        }
+    }
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: Theme.spacing-16;
+
+        Button {
+            kind: ButtonKind.secondary;
+            size: root.phone ? ButtonSize.large : ButtonSize.medium;
+            label: "Load into EQ";
+            clicked => { root.loaded(); }
+        }
+        if root.has-source: Middle {
+            Link {
+                label: "Source";
+                size: root.phone ? LinkSize.regular : LinkSize.small;
+                clicked => { root.source-clicked(); }
+            }
+        }
+    }
+}
+
+// Components/Client/Settings/Preset setting: the sound preset, its select, the menu beside it and up to
+// two notes of what there is to know. A note shows when it has words.
+export component PresetSetting inherits VerticalLayout {
+    in property <Form> form: Form.desktop;
+    in property <string> title: "Preset";
+    in property <string> preset;
+    in property <string> first-note;
+    in property <string> second-note;
+    callback preset-clicked();
+    callback menu-clicked();
+
+    property <bool> phone: root.form == Form.phone;
+
+    spacing: root.phone ? Theme.spacing-6 : Theme.spacing-4;
+
+    if !root.phone: HorizontalLayout {
+        spacing: Theme.spacing-8;
+
+        Text {
+            text: root.title;
+            color: Theme.text-primary;
+            font-size: Theme.font-size-15;
+            vertical-alignment: center;
+            horizontal-stretch: 1;
+        }
+        FieldSelect {
+            form: Form.desktop;
+            text: root.preset;
+            width: Exception.size-232;
+            clicked => { root.preset-clicked(); }
+        }
+        Button {
+            horizontal-stretch: 0;
+            kind: ButtonKind.ghost;
+            size: ButtonSize.medium;
+            icon: "more";
+            clicked => { root.menu-clicked(); }
+        }
+    }
+
+    if root.phone: Text {
+        text: root.title;
+        color: Theme.text-primary;
+        font-size: Theme.font-size-16;
+    }
+    if root.phone: HorizontalLayout {
+        FieldSelect {
+            form: Form.phone;
+            text: root.preset;
+            horizontal-stretch: 1;
+            clicked => { root.preset-clicked(); }
+        }
+        Button {
+            horizontal-stretch: 0;
+            kind: ButtonKind.ghost;
+            size: ButtonSize.large;
+            icon: "more";
+            clicked => { root.menu-clicked(); }
+        }
+    }
+
+    if root.first-note != "": Text {
+        text: root.first-note;
+        color: Theme.text-tertiary;
+        font-size: Theme.font-size-14;
+        wrap: word-wrap;
+    }
+    if root.second-note != "": Text {
+        text: root.second-note;
+        color: Theme.text-tertiary;
+        font-size: Theme.font-size-14;
+        wrap: word-wrap;
+    }
+}
+
+// Components/Client/Settings/OPRA credit: OPRA's mark, what it is and where it lives. The mark is an
+// image the window gives; it is drawn in the text colour.
+export component OpraCredit inherits HorizontalLayout {
+    in property <Form> form: Form.desktop;
+    in property <image> logo;
+    in property <string> description: "OPRA is an open, community-maintained directory of headphone EQ curves.";
+    in property <string> address: "github.com/opra-project/OPRA";
+    callback address-clicked();
+
+    spacing: Theme.spacing-16;
+    alignment: start;
+
+    Image {
+        source: root.logo;
+        width: Theme.size-72;
+        height: Theme.size-28;
+        colorize: Theme.text-primary;
+        y: 0;
+    }
+
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: Theme.spacing-4;
+
+        Text {
+            text: root.description;
+            color: Theme.text-secondary;
+            font-size: Theme.font-size-14;
+            wrap: word-wrap;
+        }
+        HorizontalLayout {
+            alignment: start;
+            Link {
+                label: root.address;
+                size: root.form == Form.phone ? LinkSize.regular : LinkSize.small;
+                clicked => { root.address-clicked(); }
+            }
+        }
+    }
+}
+
+export enum SettingControl { select, switch }
+
+// Components/Client/Settings/Setting: one setting, what it is, its control and, where it needs one, a
+// note of what it does. A note shows when it has words.
+export component Setting inherits HorizontalLayout {
+    in property <Form> form: Form.desktop;
+    in property <SettingControl> control: SettingControl.select;
+    in property <string> title;
+    in property <string> note;
+    // The select's chosen value.
+    in property <string> value;
+    in property <bool> on;
+    callback select-clicked();
+    callback toggled(bool);
+
+    property <bool> phone: root.form == Form.phone;
+    property <bool> is-switch: root.control == SettingControl.switch;
+    property <bool> has-select-below: root.phone && !root.is-switch;
+    property <length> text-inset: root.phone ? Exception.size-13 : Exception.size-9-5;
+
+    spacing: root.phone ? Theme.spacing-16 : Theme.spacing-32;
+
+    // A phone's select sits under its title, a switch beside it. One column for both, never a
+    // conditional one: a layout under `if` does not grow to the height of its wrapped note.
+    VerticalLayout {
+        horizontal-stretch: 1;
+        spacing: root.has-select-below ? Theme.spacing-6 : Theme.spacing-4;
+        padding-top: root.has-select-below ? 0px : root.text-inset;
+        padding-bottom: root.has-select-below || root.note != "" ? 0px : root.text-inset;
+
+        Text {
+            text: root.title;
+            color: Theme.text-primary;
+            font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
+            wrap: word-wrap;
+        }
+        if root.has-select-below: FieldSelect {
+            form: Form.phone;
+            text: root.value;
+            clicked => { root.select-clicked(); }
+        }
+        if root.note != "": Text {
+            text: root.note;
+            color: Theme.text-tertiary;
+            font-size: Theme.font-size-14;
+            wrap: word-wrap;
+        }
+    }
+
+    if !root.phone && !root.is-switch: FieldSelect {
+        form: Form.desktop;
+        text: root.value;
+        width: Exception.size-280;
+        clicked => { root.select-clicked(); }
+    }
+
+    // The switch sits in a touch target of its own, a phone's as tall as a row.
+    if root.is-switch: Rectangle {
+        width: root.phone ? Theme.size-52 : Theme.size-40;
+        height: root.phone ? Theme.size-48 : Theme.size-40;
+
+        Switch {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            on: root.on;
+            phone: root.phone;
+            toggled(state) => { root.toggled(state); }
+        }
+    }
+}
+
+// Components/Client/Settings/Signed in: who is signed in, and where the sign-in is kept.
+export component SignedIn inherits HorizontalLayout {
+    in property <Form> form: Form.desktop;
+    in property <string> initials;
+    in property <string> headline;
+    in property <string> kept;
+
+    spacing: Theme.spacing-16;
+
+    Middle {
+        Avatar {
+            initials: root.initials;
+            size: AvatarSize.large;
+        }
+    }
+    Middle {
+        VerticalLayout {
+            Text {
+                text: root.headline;
+                color: Theme.text-primary;
+                font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
+                font-weight: Theme.font-weight-semibold;
+            }
+            Text {
+                text: root.kept;
+                color: Theme.text-tertiary;
+                font-size: Theme.font-size-14;
+            }
+        }
+    }
+}
+
+// Components/Client/Settings/Account fact: what is known of the account, its name beside it on desktop,
+// above it on a phone. A long value wraps.
+export component AccountFact inherits VerticalLayout {
+    in property <Form> form: Form.desktop;
+    in property <string> fact;
+    in property <string> value;
+
+    if root.form == Form.desktop: HorizontalLayout {
+        spacing: Theme.spacing-16;
+
+        Text {
+            text: root.fact;
+            width: Theme.size-120;
+            color: Theme.text-tertiary;
+            font-size: Theme.font-size-15;
+        }
+        Text {
+            text: root.value;
+            color: Theme.text-primary;
+            font-size: Theme.font-size-15;
+            wrap: word-wrap;
+            horizontal-stretch: 1;
+        }
+    }
+
+    if root.form == Form.phone: VerticalLayout {
+        Text {
+            text: root.fact;
+            color: Theme.text-tertiary;
+            font-size: Theme.font-size-14;
+        }
+        Text {
+            text: root.value;
+            color: Theme.text-primary;
+            font-size: Theme.font-size-16;
+            wrap: word-wrap;
+        }
+    }
+}

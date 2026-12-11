@@ -1,0 +1,220 @@
+// Client/Settings/Headphone presets: OPRA's directory of EQ presets for headphones. Search for a
+// headphone, pick it, load one of its presets into the EQ. Nothing searched yet, no match and the
+// results are states of it.
+import { Theme } from "../../theme.slint";
+import { Exception } from "../../exceptions.slint";
+import { PageSurface } from "../../chrome.slint";
+import { Form, TextField } from "../../overlays.slint";
+import { HeadphoneRow, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
+import { HeadphonePreset, OpraCredit } from "../../player.slint";
+import { SettingsShell, SettingsPage, SettingsPages, PlayingTrack } from "shell.slint";
+
+export struct HeadphoneEntry {
+    name: string,
+    kind: string,
+}
+
+export struct PresetEntry {
+    author: string,
+    details: string,
+    summary: string,
+    has-source: bool,
+}
+
+export component HeadphonePresetsScreen inherits PageSurface {
+    in property <Form> form <=> frame.form;
+    in property <bool> can-go-back <=> frame.can-go-back;
+    in property <bool> can-go-forward <=> frame.can-go-forward;
+    in property <[string]> playlists <=> frame.playlists;
+    in property <PlayingTrack> playing-track <=> frame.playing-track;
+    callback page-selected <=> frame.page-selected;
+    callback tab-selected <=> frame.tab-selected;
+    callback playlist-selected <=> frame.playlist-selected;
+    callback playlists-more <=> frame.playlists-more;
+    callback back <=> frame.back;
+    callback forward <=> frame.forward;
+    callback settings <=> frame.settings;
+    callback account <=> frame.account;
+    callback search-clicked <=> frame.search-clicked;
+    in property <image> opra-logo;
+    // What the directory holds, said under the empty search box.
+    in property <string> directory-note;
+    in-out property <string> search;
+    // "4 headphones", over what the search found.
+    in property <string> found-label;
+    in property <[HeadphoneEntry]> headphones;
+    // Which of the headphones shows its presets, or -1 when none does.
+    in property <int> picked-headphone: -1;
+    in property <[PresetEntry]> presets;
+    callback settings-page-selected(int);
+    callback opra-address-clicked();
+    callback headphone-clicked(int);
+    callback preset-loaded(int);
+    callback preset-distributor-clicked(int);
+    callback preset-source-clicked(int);
+
+    private property <bool> is-phone: root.form == Form.phone;
+    private property <bool> searched: root.search != "";
+    private property <bool> has-results: root.headphones.length > 0;
+    private property <bool> has-picked: root.picked-headphone >= 0 && root.picked-headphone < root.headphones.length;
+    private property <string> picked-name: root.has-picked ? root.headphones[root.picked-headphone].name : "";
+
+    frame := SettingsShell {
+        width: root.width;
+        height: root.height;
+        crumbs: [@tr("Settings"), @tr("Sound processing")];
+        SettingsPage {
+            form: root.form;
+            window-width: root.width;
+            title: @tr("Headphone presets");
+            current-page: SettingsPages.sound-processing;
+            column-top: Theme.spacing-8;
+            page-selected(index) => {
+                root.settings-page-selected(index);
+            }
+
+            OpraCredit {
+                form: root.form;
+                logo: root.opra-logo;
+                address-clicked => {
+                    root.opra-address-clicked();
+                }
+            }
+
+            if !root.searched: TextField {
+                form: root.form;
+                label: @tr("Search headphones");
+                placeholder: @tr("Brand or model");
+                text <=> root.search;
+                max-width: root.is-phone ? Theme.size-380 : Exception.size-420;
+            }
+            if !root.searched: Text {
+                text: root.directory-note;
+                color: Theme.text-tertiary;
+                font-size: Theme.font-size-14;
+                wrap: word-wrap;
+            }
+
+            if root.searched && !root.is-phone: HorizontalLayout {
+                spacing: Theme.spacing-48;
+                alignment: start;
+                VerticalLayout {
+                    width: Exception.size-320;
+                    spacing: Theme.spacing-12;
+                    alignment: start;
+                    VerticalLayout {
+                        spacing: Theme.spacing-8;
+                        TextField {
+                            form: root.form;
+                            label: @tr("Search headphones");
+                            placeholder: @tr("Brand or model");
+                            text <=> root.search;
+                            autofocus: true;
+                        }
+                        Text {
+                            text: root.has-results ? root.found-label : @tr("No headphones match.");
+                            color: Theme.text-tertiary;
+                            font-size: Theme.font-size-14;
+                            wrap: word-wrap;
+                        }
+                    }
+                    VerticalLayout {
+                        spacing: Theme.spacing-2;
+                        for headphone[index] in root.headphones: HeadphoneRow {
+                            name: headphone.name;
+                            kind: headphone.kind;
+                            picked: index == root.picked-headphone;
+                            clicked => {
+                                root.headphone-clicked(index);
+                            }
+                        }
+                    }
+                }
+                if root.has-picked: VerticalLayout {
+                    min-width: 0px;
+                    preferred-width: Exception.size-520;
+                    max-width: Exception.size-520;
+                    spacing: Theme.spacing-28;
+                    alignment: start;
+                    Text {
+                        text: root.picked-name;
+                        color: Theme.text-primary;
+                        font-size: Theme.font-size-18;
+                        font-weight: Theme.font-weight-semibold;
+                        wrap: word-wrap;
+                    }
+                    for preset[index] in root.presets: HeadphonePreset {
+                        form: root.form;
+                        author: preset.author;
+                        details: preset.details;
+                        summary: preset.summary;
+                        has-source: preset.has-source;
+                        loaded => {
+                            root.preset-loaded(index);
+                        }
+                        distributor-clicked => {
+                            root.preset-distributor-clicked(index);
+                        }
+                        source-clicked => {
+                            root.preset-source-clicked(index);
+                        }
+                    }
+                }
+            }
+
+            if root.searched && root.is-phone: VerticalLayout {
+                spacing: Theme.spacing-8;
+                TextField {
+                    form: root.form;
+                    label: @tr("Search headphones");
+                    placeholder: @tr("Brand or model");
+                    text <=> root.search;
+                    autofocus: true;
+                }
+                Text {
+                    text: root.has-results ? root.found-label : @tr("No headphones match.");
+                    color: Theme.text-tertiary;
+                    font-size: Theme.font-size-14;
+                    wrap: word-wrap;
+                }
+            }
+            if root.searched && root.is-phone && root.has-picked: VerticalLayout {
+                spacing: Theme.spacing-20;
+                Text {
+                    text: root.picked-name;
+                    color: Theme.text-primary;
+                    font-size: Theme.font-size-22;
+                    font-weight: Theme.font-weight-semibold;
+                }
+                for preset[index] in root.presets: HeadphonePreset {
+                    form: root.form;
+                    author: preset.author;
+                    details: preset.details;
+                    summary: preset.summary;
+                    has-source: preset.has-source;
+                    loaded => {
+                        root.preset-loaded(index);
+                    }
+                    distributor-clicked => {
+                        root.preset-distributor-clicked(index);
+                    }
+                    source-clicked => {
+                        root.preset-source-clicked(index);
+                    }
+                }
+            }
+            if root.searched && root.is-phone: VerticalLayout {
+                for headphone[index] in root.headphones: PhoneListRow {
+                    lead: PhoneLead.none;
+                    end: PhoneEnd.none;
+                    two-lines: true;
+                    title: headphone.name;
+                    detail: headphone.kind;
+                    clicked => {
+                        root.headphone-clicked(index);
+                    }
+                }
+            }
+        }
+    }
+}

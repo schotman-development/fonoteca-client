@@ -1,0 +1,51 @@
+// Client/Settings/Lyrics: whether lyrics the server has not got are looked up on LRCLIB.
+import { PageSurface } from "../../chrome.slint";
+import { Setting, SettingControl } from "../../player.slint";
+import { SettingsShell, SettingsPage, SettingsPages, PlayingTrack } from "shell.slint";
+import { Form } from "../../overlays.slint";
+
+export component LyricsSettingsScreen inherits PageSurface {
+    in property <Form> form <=> frame.form;
+    in property <bool> can-go-back <=> frame.can-go-back;
+    in property <bool> can-go-forward <=> frame.can-go-forward;
+    in property <[string]> playlists <=> frame.playlists;
+    in property <PlayingTrack> playing-track <=> frame.playing-track;
+    callback page-selected <=> frame.page-selected;
+    callback tab-selected <=> frame.tab-selected;
+    callback playlist-selected <=> frame.playlist-selected;
+    callback playlists-more <=> frame.playlists-more;
+    callback back <=> frame.back;
+    callback forward <=> frame.forward;
+    callback settings <=> frame.settings;
+    callback account <=> frame.account;
+    callback search-clicked <=> frame.search-clicked;
+    in property <bool> lookup-on;
+    callback settings-page-selected(int);
+    callback lookup-toggled(bool);
+
+    frame := SettingsShell {
+        width: root.width;
+        height: root.height;
+        crumbs: [@tr("Settings"), @tr("Lyrics")];
+        SettingsPage {
+            form: root.form;
+            window-width: root.width;
+            title: @tr("Lyrics");
+            current-page: SettingsPages.lyrics;
+            page-selected(index) => {
+                root.settings-page-selected(index);
+            }
+
+            Setting {
+                form: root.form;
+                control: SettingControl.switch;
+                title: @tr("Look up lyrics on LRCLIB");
+                note: @tr("When the server has no lyrics for a song, the artist, title, album and length of the song are sent to lrclib.net, a public lyrics service, to find them. The server's own lyrics always come first. What is found, and that nothing was, is kept on this device, so a song is looked up once.");
+                on: root.lookup-on;
+                toggled(state) => {
+                    root.lookup-toggled(state);
+                }
+            }
+        }
+    }
+}

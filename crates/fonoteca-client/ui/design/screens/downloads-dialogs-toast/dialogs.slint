@@ -1,0 +1,129 @@
+// What Downloads and the tags ask in a dialog: download an album, remove its download, name a
+// new folder, tick the tags of an album. Each dims the page it floats over and sits a third of the
+// way down the window, as drawn.
+import { Form, DialogLayer, DialogPlace, DialogHeading, DialogButtons, DialogAction, TextField } from "../../overlays.slint";
+import { TagRow } from "../../rows.slint";
+
+// Client/Dialog · Download and Dialog · Remove download: a question with a sentence under it and
+// one answer besides Cancel. The two differ only in the answer.
+component DownloadQuestion inherits DialogLayer {
+    place: DialogPlace.upper-third;
+    in property <string> title;
+    in property <string> note;
+    in property <string> action-label;
+    in property <DialogAction> action: DialogAction.primary;
+    callback confirmed();
+    callback cancelled();
+
+    DialogHeading {
+        form: root.form;
+        title: root.title;
+        note: root.note;
+    }
+    DialogButtons {
+        form: root.form;
+        action: root.action;
+        action-label: root.action-label;
+        confirmed => {
+            root.confirmed();
+        }
+        cancelled => {
+            root.cancelled();
+        }
+    }
+}
+
+// Asks before an album or playlist is kept on this device.
+export component DownloadDialog inherits DownloadQuestion {
+    action-label: "Download";
+}
+
+// Asks before what was kept on this device is let go.
+export component RemoveDownloadDialog inherits DownloadQuestion {
+    action: DialogAction.danger;
+    action-label: "Remove";
+}
+
+// Client/Dialog · New folder: a name, and Create once there is one.
+export component NewFolderDialog inherits DialogLayer {
+    place: DialogPlace.upper-third;
+    in-out property <string> name;
+    callback created();
+    callback cancelled();
+
+    DialogHeading {
+        form: root.form;
+        title: "New folder";
+    }
+    TextField {
+        form: root.form;
+        label: "Name";
+        look-focused: true;
+        text <=> root.name;
+    }
+    DialogButtons {
+        form: root.form;
+        action-label: "Create";
+        action-enabled: root.name != "";
+        confirmed => {
+            root.created();
+        }
+        cancelled => {
+            root.cancelled();
+        }
+    }
+}
+
+// One line of the tag tree: a tag to tick, or a name that only holds tags under it.
+export struct TagChoice {
+    name: string,
+    // How many tags it sits under; each level is drawn indented.
+    depth: int,
+    holds-tags-only: bool,
+    chosen: bool,
+}
+
+// Client/Dialog · Tags: the tags of an album as a tree, and a new one to add.
+export component TagsDialog inherits DialogLayer {
+    place: DialogPlace.upper-third;
+    in property <[TagChoice]> tags;
+    in-out property <string> new-tag;
+    callback tag-toggled(int, bool);
+    // The name typed in New tag, when there is one, is added before the dialog is done.
+    callback tag-added(string);
+    callback done();
+
+    DialogHeading {
+        form: root.form;
+        title: "Tags";
+    }
+    VerticalLayout {
+        for tag[index] in root.tags: TagRow {
+            form: root.form;
+            name: tag.name;
+            depth: tag.depth;
+            holds-tags-only: tag.holds-tags-only;
+            chosen: tag.chosen;
+            toggled(chosen) => {
+                root.tag-toggled(index, chosen);
+            }
+        }
+    }
+    TextField {
+        form: root.form;
+        label: "New tag";
+        placeholder: "Name";
+        text <=> root.new-tag;
+    }
+    DialogButtons {
+        form: root.form;
+        has-cancel: false;
+        action-label: "Done";
+        confirmed => {
+            if root.new-tag != "" {
+                root.tag-added(root.new-tag);
+            }
+            root.done();
+        }
+    }
+}

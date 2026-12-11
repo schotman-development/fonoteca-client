@@ -1,0 +1,236 @@
+// Client/Genres and Client/Genre, in both forms. Genres is every genre as a wide picture; Genre is
+// one genre's page: its banner, the genres above it, what it is, then its albums, artists, radio
+// stations and subgenres. A genre with subgenres has no about text, as drawn, so Genre · Subgenres
+// is this same screen with those lists filled. Composed from base components and Theme tokens only.
+import { Margins } from "../../margins.slint";
+import { Exception } from "../../exceptions.slint";
+import { Theme } from "../../theme.slint";
+import { PageSurface, SidebarPage, BottomBarPage } from "../../chrome.slint";
+import { Form } from "../../overlays.slint";
+import { Link, LinkSize } from "../../actions.slint";
+import { PageTitle, ShelfHeading, SourceLine } from "../../rows.slint";
+import { GenreBanner, TileArtwork } from "../../media.slint";
+import { PlayingTrack } from "../albums.slint";
+import { CrumbPage } from "page.slint";
+import { GenreGrid, GenreSummary } from "grids.slint";
+import { TileSummary } from "../../media.slint";
+import { TileShelf } from "../../rows.slint";
+
+export { GenreSummary, TileSummary }
+
+export component GenresScreen inherits PageSurface {
+    in property <Form> form <=> page.form;
+    in property <[string]> playlists <=> page.playlists;
+    in property <PlayingTrack> playing-track <=> page.playing-track;
+    in property <bool> can-go-back <=> page.can-go-back;
+    in property <bool> can-go-forward <=> page.can-go-forward;
+    callback back <=> page.back;
+    callback forward <=> page.forward;
+    callback search <=> page.search;
+    callback settings <=> page.settings;
+    callback account <=> page.account;
+    callback sidebar-page-selected <=> page.sidebar-page-selected;
+    callback bottom-bar-page-selected <=> page.bottom-bar-page-selected;
+    callback playlist-selected <=> page.playlist-selected;
+
+    in property <[GenreSummary]> genres;
+    callback genre-clicked(int);
+
+    private property <bool> phone: root.form == Form.phone;
+
+    page := CrumbPage {
+        width: root.width;
+        height: root.height;
+        sidebar-page: SidebarPage.genres;
+        bottom-bar-page: BottomBarPage.browse;
+        VerticalLayout {
+            padding-top: root.phone ? Theme.spacing-4 : Theme.spacing-8;
+            padding-bottom: Theme.spacing-24;
+            padding-left: root.phone ? Theme.spacing-16 : Margins.page;
+            padding-right: root.phone ? Theme.spacing-16 : Margins.page;
+            spacing: root.phone ? Theme.spacing-8 : Theme.spacing-12;
+            alignment: start;
+
+            PageTitle {
+                form: root.phone ? Form.phone : Form.desktop;
+                title: @tr("Genres");
+            }
+            GenreGrid {
+                form: root.form;
+                genres: root.genres;
+                genre-clicked(index) => {
+                    root.genre-clicked(index);
+                }
+            }
+        }
+    }
+}
+
+export component GenreScreen inherits PageSurface {
+    in property <Form> form <=> page.form;
+    in property <[string]> playlists <=> page.playlists;
+    in property <PlayingTrack> playing-track <=> page.playing-track;
+    in property <bool> can-go-back <=> page.can-go-back;
+    in property <bool> can-go-forward <=> page.can-go-forward;
+    in property <[string]> crumbs <=> page.crumbs;
+    callback back <=> page.back;
+    callback forward <=> page.forward;
+    callback search <=> page.search;
+    callback settings <=> page.settings;
+    callback account <=> page.account;
+    callback sidebar-page-selected <=> page.sidebar-page-selected;
+    callback bottom-bar-page-selected <=> page.bottom-bar-page-selected;
+    callback playlist-selected <=> page.playlist-selected;
+
+    in property <string> title;
+    in property <image> cover;
+    // The genres this one sits under, nearest last.
+    in property <[string]> parents;
+    // "113 albums · 32 artists"
+    in property <string> totals;
+    in property <string> description;
+    in property <string> source-name;
+    in property <[TileSummary]> albums;
+    in property <[TileSummary]> artists;
+    in property <[TileSummary]> stations;
+    in property <[GenreSummary]> subgenres;
+
+    callback parent-clicked(int);
+    callback more-clicked();
+    callback source-clicked();
+    callback album-clicked(int);
+    callback artist-clicked(int);
+    callback station-clicked(int);
+    callback subgenre-clicked(int);
+    callback albums-see-all-clicked();
+    callback artists-see-all-clicked();
+    callback stations-see-all-clicked();
+
+    private property <bool> phone: root.form == Form.phone;
+    private property <bool> has-about: root.description != "";
+
+    page := CrumbPage {
+        width: root.width;
+        height: root.height;
+        sidebar-page: SidebarPage.genres;
+        bottom-bar-page: BottomBarPage.browse;
+        VerticalLayout {
+            padding-bottom: Theme.spacing-24;
+            spacing: Theme.spacing-8;
+            alignment: start;
+
+            GenreBanner {
+                form: root.phone ? Form.phone : Form.desktop;
+                title: root.title;
+                source: root.cover;
+            }
+            VerticalLayout {
+                padding-top: root.phone ? Theme.spacing-4 : Theme.spacing-8;
+                padding-left: root.phone ? Theme.spacing-16 : Margins.page;
+                padding-right: root.phone ? Theme.spacing-16 : Margins.page;
+                spacing: root.phone ? Theme.spacing-24 : Theme.spacing-32;
+
+                if root.has-about: VerticalLayout {
+                    spacing: Theme.spacing-8;
+                    HorizontalLayout {
+                        spacing: Theme.spacing-16;
+                        alignment: start;
+                        for parent-name[index] in root.parents: Link {
+                            label: parent-name;
+                            clicked => {
+                                root.parent-clicked(index);
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.totals;
+                        color: Theme.text-tertiary;
+                        font-size: Theme.font-size-14;
+                    }
+                    Text {
+                        text: root.description;
+                        color: Theme.text-primary;
+                        font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
+                        wrap: word-wrap;
+                        max-width: root.phone ? Theme.size-380 : Exception.size-800;
+                    }
+                    HorizontalLayout {
+                        spacing: Theme.spacing-16;
+                        alignment: start;
+                        Link {
+                            size: LinkSize.small;
+                            label: @tr("More");
+                            clicked => {
+                                root.more-clicked();
+                            }
+                        }
+                        SourceLine {
+                            link: root.source-name;
+                            link-clicked => {
+                                root.source-clicked();
+                            }
+                        }
+                    }
+                }
+                if root.albums.length > 0: TileShelf {
+                    form: root.form;
+                    title: @tr("Albums");
+                    tiles: root.albums;
+                    has-see-all: true;
+                    has-arrows: !root.phone;
+                    tile-clicked(index) => {
+                        root.album-clicked(index);
+                    }
+                    see-all-clicked => {
+                        root.albums-see-all-clicked();
+                    }
+                }
+                if root.artists.length > 0: TileShelf {
+                    form: root.form;
+                    title: @tr("Artists");
+                    artwork: TileArtwork.person;
+                    tiles: root.artists;
+                    has-see-all: true;
+                    has-arrows: !root.phone;
+                    tile-clicked(index) => {
+                        root.artist-clicked(index);
+                    }
+                    see-all-clicked => {
+                        root.artists-see-all-clicked();
+                    }
+                }
+                if root.stations.length > 0: TileShelf {
+                    form: root.form;
+                    title: @tr("Popular radio stations");
+                    artwork: TileArtwork.folder;
+                    tiles: root.stations;
+                    has-see-all: true;
+                    has-arrows: !root.phone;
+                    tile-clicked(index) => {
+                        root.station-clicked(index);
+                    }
+                    see-all-clicked => {
+                        root.stations-see-all-clicked();
+                    }
+                }
+                if root.subgenres.length > 0: VerticalLayout {
+                    spacing: Theme.spacing-4;
+                    ShelfHeading {
+                        form: root.phone ? Form.phone : Form.desktop;
+                        title: @tr("Subgenres");
+                        has-see-all: false;
+                        has-refresh: false;
+                        has-arrows: false;
+                    }
+                    GenreGrid {
+                        form: root.form;
+                        genres: root.subgenres;
+                        genre-clicked(index) => {
+                            root.subgenre-clicked(index);
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

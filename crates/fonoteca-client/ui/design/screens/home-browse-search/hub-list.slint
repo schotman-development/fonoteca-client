@@ -1,0 +1,42 @@
+// The phone's Browse and Library pages are the same page: a title over the places it leads to.
+import { Theme } from "../../theme.slint";
+import { PageTitle, HubRow } from "../../rows.slint";
+import { Form } from "../../overlays.slint";
+
+export struct HubEntry {
+    icon: string,
+    title: string,
+    // How much the place holds; empty shows nothing.
+    note: string,
+}
+
+export component HubList inherits Flickable {
+    in property <string> title;
+    in property <[HubEntry]> entries;
+    callback entry-clicked(int);
+
+    vertical-stretch: 1;
+    content-height: page.preferred-height;
+
+    page := VerticalLayout {
+        alignment: start;
+        VerticalLayout {
+            padding-top: Theme.spacing-4;
+            padding-bottom: Theme.spacing-8;
+            padding-left: Theme.spacing-16;
+            padding-right: Theme.spacing-16;
+            PageTitle {
+                form: Form.phone;
+                title: root.title;
+            }
+        }
+        for entry[index] in root.entries: HubRow {
+            icon: entry.icon;
+            title: entry.title;
+            note: entry.note;
+            clicked => {
+                root.entry-clicked(index);
+            }
+        }
+    }
+}
