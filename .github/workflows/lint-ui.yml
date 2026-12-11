@@ -1,0 +1,30 @@
+# Checks the new UI against the design rules on every push to the rewrite
+# branch. It publishes nothing.
+name: Lint UI
+
+on:
+  push:
+    branches: [feat/ui-rewrite]
+
+permissions:
+  contents: read
+
+jobs:
+  lint-ui:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Renders from design-data.json, the design values committed with the generated files. CI has
+      # no copy of the figcraft file (40 MB), so it cannot tell whether design-data.json still
+      # matches the design: run the generator on the figcraft file after every design change.
+      - name: Check the generated files are what the generator writes
+        run: |
+          python3 -B scripts/design-tokens.py --from-data
+          git diff --exit-code -- crates/fonoteca-client/ui/design
+
+      - name: Run the lint against its known-bad and known-good fixtures
+        run: python3 scripts/lint-ui.py --self-test
+
+      - name: Lint the UI
+        run: python3 scripts/lint-ui.py

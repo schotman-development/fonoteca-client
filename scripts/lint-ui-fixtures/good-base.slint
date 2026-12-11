@@ -1,0 +1,9 @@
+import { Theme } from "theme.slint";
+// A comment may say #fff or 12px or red; a string may too.
+export component Chip {
+    height: 0px;
+    padding: Theme.spacing-8 * 2;
+    property <float> plot-ratio: self.width / 1px;
+    Text { text: "#fff 99px red"; font-size: Theme.font-size-14; color: transparent; }
+    Rectangle { background: Theme.surface-raised; TouchArea { clicked => {} } }
+}
