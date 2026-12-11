@@ -91,8 +91,10 @@ export component AlbumsScreen inherits PageSurface {
     private property <Form> row-form: root.phone ? Form.phone : Form.desktop;
     // The floating menus hang from where the design draws them: under the controls, under the
     // rule they belong to, and over the add-rule button.
+    private property <bool> compact-filters: root.width < Theme.compact-actions-breakpoint;
     private property <length> controls-bottom: Exception.size-144;
-    private property <length> first-rule-bottom: Exception.size-262;
+    // The narrow filters have a second line over the rules and a second line in each rule.
+    private property <length> first-rule-bottom: Exception.size-262 + (root.compact-filters ? 2 * Theme.size-48 : 0);
     private property <length> popup-right-x: root.width - Margins.page;
 
     frame := PageFrame {
@@ -132,6 +134,7 @@ export component AlbumsScreen inherits PageSurface {
                     }
                 }
                 if root.filters-open: DesktopFilters {
+                    compact: root.compact-filters;
                     match-label: root.match-label;
                     favorites-only: root.favorites-only;
                     rules: root.rules;
@@ -282,7 +285,7 @@ export component AlbumsScreen inherits PageSurface {
 
     if !root.phone && root.filters-open && root.picker == FilterPicker.values: Panel {
         floating: true;
-        x: Exception.size-640 + Theme.spacing-10;
+        x: min(Exception.size-640 + Theme.spacing-10, root.popup-right-x - self.width);
         y: root.first-rule-bottom;
         width: Exception.size-320;
         height: self.preferred-height;
@@ -301,7 +304,7 @@ export component AlbumsScreen inherits PageSurface {
 
     if !root.phone && root.filters-open && root.picker == FilterPicker.presets: Panel {
         floating: true;
-        x: Exception.size-640 + Theme.spacing-10;
+        x: min(Exception.size-640 + Theme.spacing-10, root.popup-right-x - self.width);
         y: root.first-rule-bottom + Theme.size-48 + Theme.size-48;
         width: Exception.size-240;
         height: self.preferred-height;
@@ -316,7 +319,7 @@ export component AlbumsScreen inherits PageSurface {
 
     if !root.phone && root.filters-open && root.picker == FilterPicker.fields: Panel {
         floating: true;
-        x: Exception.size-440 + Theme.spacing-9;
+        x: min(Exception.size-440 + Theme.spacing-9, root.popup-right-x - self.width);
         y: root.first-rule-bottom + Theme.spacing-8;
         width: Exception.size-260;
         height: self.preferred-height;

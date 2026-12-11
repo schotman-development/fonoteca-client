@@ -710,9 +710,12 @@ export component WorkRow inherits StateRow {
                     font-weight: Theme.font-weight-bold;
                     color: Theme.text-primary;
                     vertical-alignment: center;
+                    overflow: elide;
                 }
                 if root.years != "": RowNote {
                     text: root.years;
+                    // A long name gives way, not its years.
+                    min-width: self.preferred-width;
                 }
             }
             if root.phone: Text {
@@ -1397,6 +1400,8 @@ export component PageTitle inherits Rectangle {
             vertical-alignment: center;
             font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
             color: Theme.text-tertiary;
+            // Search puts what was typed here, which can be longer than the window.
+            overflow: elide;
         }
     }
     controls := HorizontalLayout {

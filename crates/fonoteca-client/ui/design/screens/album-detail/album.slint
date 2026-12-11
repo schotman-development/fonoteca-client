@@ -328,7 +328,7 @@ export component AlbumScreen inherits PageSurface {
                         root.credits-forward-clicked();
                     }
                 }
-                Flickable {
+                credit-strip := Flickable {
                     height: credit-tiles.preferred-height;
                     credit-tiles := HorizontalLayout {
                         spacing: root.is-phone ? Theme.spacing-12 : Theme.spacing-23;
@@ -357,7 +357,7 @@ export component AlbumScreen inherits PageSurface {
                     has-refresh: false;
                     has-arrows: false;
                 }
-                Flickable {
+                similar-strip := Flickable {
                     height: similar-tiles.preferred-height;
                     similar-tiles := HorizontalLayout {
                         spacing: root.is-phone ? Theme.spacing-12 : Theme.spacing-23;

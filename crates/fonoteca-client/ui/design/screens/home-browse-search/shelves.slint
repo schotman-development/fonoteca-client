@@ -72,6 +72,10 @@ export component RankingColumn inherits VerticalLayout {
 
     // A list shorter than its neighbours keeps its rows at the top beside theirs.
     alignment: start;
+    // Lists side by side share the width evenly: long album titles would otherwise leave the
+    // others only their play counts.
+    preferred-width: 0px;
+    horizontal-stretch: 1;
 
     VerticalLayout {
         padding-bottom: Theme.spacing-4;

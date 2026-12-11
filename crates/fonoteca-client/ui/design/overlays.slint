@@ -54,7 +54,12 @@ component FieldInput inherits Rectangle {
     callback edited(string);
 
     preferred-height: input.preferred-height;
+    min-height: input.preferred-height;
     horizontal-stretch: 1;
+    // A line longer than the box scrolls inside it instead of widening it. Narrower than this, or
+    // not clipping, it could not be focused.
+    min-width: Theme.spacing-1;
+    clip: true;
 
     public function focus-input() {
         input.focus();
@@ -78,14 +83,26 @@ component FieldInput inherits Rectangle {
     }
 
     input := TextInput {
+        // How far the line has moved to keep the cursor in sight.
+        property <length> scrolled;
+
         color: root.text-color;
         font-size: root.font-size;
         font-family: root.font-family;
         input-type: root.password ? InputType.password : InputType.text;
         wrap: root.wrapped ? TextWrap.word-wrap : TextWrap.no-wrap;
         vertical-alignment: root.wrapped ? TextVerticalAlignment.top : TextVerticalAlignment.center;
-        width: 100%;
+        // Placed by x, so the box does not take the width of the line as its own.
+        x: root.wrapped ? 0 : min(0px, max(parent.width - self.width, self.scrolled));
+        width: root.wrapped ? parent.width : max(parent.width, self.preferred-width);
         height: 100%;
+        cursor-position-changed(cursor) => {
+            if cursor.x + self.scrolled < 0 {
+                self.scrolled = -cursor.x;
+            } else if cursor.x + self.scrolled > parent.width - self.text-cursor-width {
+                self.scrolled = parent.width - self.text-cursor-width - cursor.x;
+            }
+        }
         accepted => { root.accepted(); }
         edited => { root.edited(self.text); }
     }
@@ -554,7 +571,9 @@ export component AddRule inherits Rectangle {
 
 // Library/Rule: one desktop filter rule: the field, how it compares, the value (the children) and
 // the way to take the rule out.
-export component RuleRow inherits HorizontalLayout {
+export component RuleRow inherits GridLayout {
+    // A narrow window puts the value on a line of its own, under the field and the comparison.
+    in property <bool> compact;
     in property <string> field;
     in property <string> operator;
     // An Icon name: a cross in the smart playlist's rules, a bin in the filters.
@@ -563,23 +582,36 @@ export component RuleRow inherits HorizontalLayout {
     callback operator-clicked();
     callback removed();
 
-    height: Theme.size-48;
-    spacing: Theme.spacing-12;
+    height: root.compact ? 2 * Theme.size-40 + 2 * Theme.spacing-8 : Theme.size-48;
+    spacing-horizontal: Theme.spacing-12;
+    spacing-vertical: Theme.spacing-8;
     padding-bottom: Theme.spacing-8;
 
     FieldSelect {
+        row: 0;
+        col: 0;
         form: Form.desktop;
         width: Exception.size-168;
         text: root.field;
         clicked => { root.field-clicked(); }
     }
     OperatorSelect {
+        row: 0;
+        col: 1;
         width: Theme.size-120;
         text: root.operator;
         clicked => { root.operator-clicked(); }
     }
-    @children
+    HorizontalLayout {
+        row: root.compact ? 1 : 0;
+        col: root.compact ? 0 : 2;
+        colspan: root.compact ? 3 : 1;
+        horizontal-stretch: 1;
+        @children
+    }
     Button {
+        row: 0;
+        col: root.compact ? 2 : 3;
         horizontal-stretch: 0;
         kind: ButtonKind.ghost;
         size: ButtonSize.small;
@@ -850,7 +882,8 @@ export component DialogLayer inherits Scrim {
     VerticalLayout {
         padding-left: root.form == Form.phone ? Theme.spacing-16 : 0;
         padding-right: root.form == Form.phone ? Theme.spacing-16 : 0;
-        VerticalLayout { vertical-stretch: 1; }
+        // Rectangles, not layouts: an empty layout can't grow, which left the dialog at the top.
+        Rectangle { vertical-stretch: 1; }
         HorizontalLayout {
             alignment: center;
             Panel {
@@ -863,7 +896,7 @@ export component DialogLayer inherits Scrim {
                 }
             }
         }
-        VerticalLayout { vertical-stretch: root.place == DialogPlace.upper-third ? 2 : 1; }
+        Rectangle { vertical-stretch: root.place == DialogPlace.upper-third ? 2 : 1; }
     }
 }
 

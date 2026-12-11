@@ -195,7 +195,8 @@ component HomeContent inherits Flickable {
                 }
             }
             HorizontalLayout {
-                spacing: Theme.spacing-48;
+                // A narrow desktop gives the room between the lists to their names.
+                spacing: root.window-width < Theme.home-cards-breakpoint ? Theme.spacing-24 : Theme.spacing-48;
                 if !root.is-paged || root.ranking-page == 0: RankingColumn {
                     form: root.form;
                     title: root.top-albums-title;

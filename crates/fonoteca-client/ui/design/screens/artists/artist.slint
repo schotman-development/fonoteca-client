@@ -473,7 +473,8 @@ export component ArtistScreen inherits PageSurface {
             }
         }
         if root.tab == ArtistTab.overview && root.top-tracks.length > 0: TopTracks {
-                columns: root.page-width < Exception.size-560 ? 1 : 2;
+            // Beside its cover, heart, length and menu, a narrower column leaves a title a few letters.
+            columns: root.page-width < Exception.size-800 ? 1 : 2;
             form: root.form;
             tracks: root.top-tracks;
             expanded: root.top-tracks-expanded;

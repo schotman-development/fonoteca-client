@@ -83,6 +83,8 @@ component PhoneRuleEditor inherits PhoneRule {
 // The desktop's filters above the grid: how the rules combine, the rules in their box, and
 // what ends them.
 export component DesktopFilters inherits VerticalLayout {
+    // A narrow window has no room for the sentence, the choices beside it and a rule on one line.
+    in property <bool> compact;
     in property <string> match-label;
     in property <bool> favorites-only;
     in property <[FilterRule]> rules;
@@ -98,18 +100,27 @@ export component DesktopFilters inherits VerticalLayout {
 
     spacing: Theme.spacing-8;
 
-    HorizontalLayout {
-        height: Theme.size-40;
-        alignment: space-between;
-        MatchLine {
-            form: Form.desktop;
-            sentence: "Albums that match";
-            match: root.match-label;
-            match-clicked => {
-                root.match-clicked();
+    GridLayout {
+        spacing: Theme.spacing-8;
+        HorizontalLayout {
+            row: 0;
+            col: 0;
+            height: Theme.size-40;
+            alignment: start;
+            MatchLine {
+                form: Form.desktop;
+                sentence: "Albums that match";
+                match: root.match-label;
+                match-clicked => {
+                    root.match-clicked();
+                }
             }
         }
         HorizontalLayout {
+            row: root.compact ? 1 : 0;
+            col: root.compact ? 0 : 1;
+            height: Theme.size-40;
+            alignment: root.compact ? LayoutAlignment.start : LayoutAlignment.end;
             spacing: Theme.spacing-16;
             Checkbox {
                 label: "Favorites only";
@@ -143,6 +154,7 @@ export component DesktopFilters inherits VerticalLayout {
                 }
             }
             for rule[index] in root.rules: RuleRow {
+                compact: root.compact;
                 field: rule.field;
                 operator: rule.operator;
                 remove-icon: "trash";
