@@ -90,6 +90,7 @@ export component HeadphonePresetsScreen inherits PageSurface {
             }
             if !root.searched: Text {
                 text: root.directory-note;
+                overflow: elide;
                 color: Theme.text-tertiary;
                 font-size: Theme.font-size-14;
                 wrap: word-wrap;
@@ -113,6 +114,7 @@ export component HeadphonePresetsScreen inherits PageSurface {
                         }
                         Text {
                             text: root.has-results ? root.found-label : @tr("No headphones match.");
+                            overflow: elide;
                             color: Theme.text-tertiary;
                             font-size: Theme.font-size-14;
                             wrap: word-wrap;
@@ -138,6 +140,7 @@ export component HeadphonePresetsScreen inherits PageSurface {
                     alignment: start;
                     Text {
                         text: root.picked-name;
+                        overflow: elide;
                         color: Theme.text-primary;
                         font-size: Theme.font-size-18;
                         font-weight: Theme.font-weight-semibold;
@@ -173,6 +176,7 @@ export component HeadphonePresetsScreen inherits PageSurface {
                 }
                 Text {
                     text: root.has-results ? root.found-label : @tr("No headphones match.");
+                    overflow: elide;
                     color: Theme.text-tertiary;
                     font-size: Theme.font-size-14;
                     wrap: word-wrap;
@@ -182,6 +186,7 @@ export component HeadphonePresetsScreen inherits PageSurface {
                 spacing: Theme.spacing-20;
                 Text {
                     text: root.picked-name;
+                    overflow: elide;
                     color: Theme.text-primary;
                     font-size: Theme.font-size-22;
                     font-weight: Theme.font-weight-semibold;

@@ -415,9 +415,9 @@ export component TracksScreen inherits PageSurface {
     if !root.phone && root.menu == TracksMenu.columns: Panel {
         floating: true;
         x: root.menu-x;
-        y: root.menu-y;
+        y: min(root.menu-y, root.height - self.height - Theme.spacing-8);
         width: Exception.size-260;
-        height: Exception.size-420;
+        height: min(Exception.size-420, root.height - 2 * Theme.spacing-8);
         Flickable {
             VerticalLayout {
                 for choice[index] in root.column-choices: MenuTick {

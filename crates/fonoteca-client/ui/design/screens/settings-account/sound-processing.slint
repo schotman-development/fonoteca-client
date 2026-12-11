@@ -283,9 +283,9 @@ export component SoundProcessingScreen inherits PageSurface {
     if root.headroom-open: Panel {
         floating: true;
         x: root.headroom-menu-x;
-        y: root.headroom-menu-y;
+        y: min(root.headroom-menu-y, root.height - self.height - Theme.spacing-8);
         width: root.is-phone ? Theme.size-380 : Exception.size-280;
-        height: self.preferred-height;
+        height: min(self.preferred-height, root.height - 2 * Theme.spacing-8);
         ChoiceLines {
             form: root.form;
             choices: root.headroom-choices;
@@ -301,9 +301,9 @@ export component SoundProcessingScreen inherits PageSurface {
     if !root.is-phone && root.preset-menu-open: Panel {
         floating: true;
         x: root.preset-menu-x;
-        y: root.preset-menu-y;
+        y: min(root.preset-menu-y, root.height - self.height - Theme.spacing-8);
         width: root.desktop-menu-width;
-        height: self.preferred-height;
+        height: min(self.preferred-height, root.height - 2 * Theme.spacing-8);
         ActionList {
             form: root.form;
             actions: root.preset-actions;
@@ -316,9 +316,9 @@ export component SoundProcessingScreen inherits PageSurface {
     if !root.is-phone && root.preset-menu-open && root.device-list-line >= 0: Panel {
         floating: true;
         x: root.preset-menu-x - root.desktop-device-width - root.hang;
-        y: root.preset-menu-y + root.device-list-line * Theme.size-36;
+        y: min(root.preset-menu-y + root.device-list-line * Theme.size-36, root.height - self.height - Theme.spacing-8);
         width: root.desktop-device-width;
-        height: self.preferred-height;
+        height: min(self.preferred-height, root.height - 2 * Theme.spacing-8);
         ActionList {
             form: root.form;
             actions: root.device-actions;

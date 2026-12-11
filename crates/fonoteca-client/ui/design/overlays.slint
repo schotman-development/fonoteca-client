@@ -467,6 +467,7 @@ export component LabelledSelect inherits Rectangle {
                 spacing: Theme.spacing-6;
                 Text {
                     text: root.text;
+                    overflow: elide;
                     color: Theme.text-primary;
                     font-size: Theme.font-size-14;
                     font-weight: Theme.font-weight-semibold;
@@ -494,7 +495,7 @@ export component ValueChip inherits Rectangle {
         padding-left: Theme.spacing-10;
         padding-right: Theme.spacing-6;
         spacing: Theme.spacing-4;
-        Text { text: root.label; color: Theme.accent-text; font-size: Theme.font-size-14; vertical-alignment: center; }
+        Text { text: root.label; overflow: elide; color: Theme.accent-text; font-size: Theme.font-size-14; vertical-alignment: center; }
         Rectangle {
             width: Theme.size-14;
             Icon { name: "x"; size: Theme.size-14; colour: Theme.accent-text; y: (parent.height - self.height) / 2; }
@@ -703,6 +704,7 @@ export component MenuEntry inherits Rectangle {
             }
             if root.detail != "": Text {
                 text: root.detail;
+                overflow: elide;
                 color: Theme.text-tertiary;
                 font-size: Theme.font-size-14;
                 wrap: word-wrap;
@@ -749,6 +751,7 @@ export component MenuTick inherits Rectangle {
         }
         Text {
             text: root.label;
+            overflow: elide;
             color: Theme.text-primary;
             font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
             vertical-alignment: center;
@@ -778,11 +781,26 @@ export component MenuHeading inherits Rectangle {
         padding-bottom: root.in-command-center ? Theme.spacing-4 : 0;
         Text {
             text: root.label;
+            overflow: elide;
             color: Theme.text-tertiary;
             font-size: Theme.font-size-13;
             font-weight: Theme.font-weight-semibold;
             vertical-alignment: center;
         }
+    }
+}
+
+// What a popup, sheet or dialog holds: once it is taller than the room it is given it scrolls.
+component ScrollingContent inherits Flickable {
+    min-width: lines.min-width;
+    preferred-width: lines.preferred-width;
+    preferred-height: lines.preferred-height;
+    content-height: max(self.height, lines.min-height);
+    // Dragging does nothing but select text while everything is in sight.
+    interactive: self.content-height > self.height;
+
+    lines := VerticalLayout {
+        @children
     }
 }
 
@@ -796,6 +814,9 @@ export component Panel inherits Rectangle {
     in property <length> inset: root.dialog ? Theme.spacing-24 : Theme.spacing-6;
 
     preferred-height: content.preferred-height;
+    // A box drawn over the page can be given less than it holds, and scrolls; one that is part of
+    // the page is as tall as what it holds.
+    min-height: root.floating || root.sheet || root.dialog ? 0px : content.preferred-height;
     background: Theme.surface-raised;
     border-top-left-radius: root.sheet ? Theme.radius-16 : root.dialog ? Theme.radius-12 : Theme.radius-10;
     border-top-right-radius: root.sheet ? Theme.radius-16 : root.dialog ? Theme.radius-12 : Theme.radius-10;
@@ -808,9 +829,11 @@ export component Panel inherits Rectangle {
     drop-shadow-blur: Theme.size-24;
 
     TouchArea { }
-    content := VerticalLayout {
-        padding: root.inset;
-        @children
+    content := ScrollingContent {
+        VerticalLayout {
+            padding: root.inset;
+            @children
+        }
     }
 }
 
@@ -864,7 +887,12 @@ export component Sheet inherits Scrim {
                 SheetHandle {
                     pulled-down => { root.dismissed(); }
                 }
-                @children
+                // Under the handle, so pulling the handle still closes a sheet that scrolls.
+                ScrollingContent {
+                    VerticalLayout {
+                        @children
+                    }
+                }
             }
         }
     }
@@ -889,7 +917,7 @@ export component DialogLayer inherits Scrim {
             Panel {
                 dialog: true;
                 width: root.dialog-width;
-                height: self.preferred-height;
+                height: min(self.preferred-height, root.height - 2 * Theme.spacing-24);
                 VerticalLayout {
                     spacing: Theme.spacing-20;
                     @children
@@ -912,6 +940,7 @@ export component SheetHeading inherits HorizontalLayout {
 
     Text {
         text: root.title;
+        overflow: elide;
         color: Theme.text-primary;
         font-size: Theme.font-size-22;
         font-weight: Theme.font-weight-semibold;
@@ -936,6 +965,7 @@ export component DialogHeading inherits VerticalLayout {
 
     Text {
         text: root.title;
+        overflow: elide;
         color: Theme.text-primary;
         font-size: root.phone ? Theme.font-size-22 : Theme.font-size-18;
         font-weight: Theme.font-weight-semibold;
@@ -943,6 +973,7 @@ export component DialogHeading inherits VerticalLayout {
     }
     if root.note != "": Text {
         text: root.note;
+        overflow: elide;
         color: Theme.text-secondary;
         font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
         wrap: word-wrap;
@@ -990,10 +1021,12 @@ export component Toast inherits Rectangle {
     in property <string> message;
     private property <bool> phone: root.form == Form.phone;
     private property <bool> failed: root.meaning == ToastMeaning.error;
+    // A name in the message is cut once the toast is as wide as an error's.
+    private property <length> widest: root.phone ? Theme.size-380 : Theme.size-372;
     private property <float> phase: mod(animation-tick() / 1s, 1);
 
     height: root.failed ? row.preferred-height : root.phone ? Theme.size-48 : Theme.size-40;
-    width: root.failed ? (root.phone ? Theme.size-380 : Theme.size-372) : row.preferred-width;
+    width: root.failed ? root.widest : min(row.preferred-width, root.widest);
     background: Theme.text-primary;
     border-radius: Theme.radius-12;
 
@@ -1018,6 +1051,7 @@ export component Toast inherits Rectangle {
         }
         Text {
             text: root.message;
+            overflow: elide;
             color: Theme.surface-page;
             font-size: Theme.font-size-15;
             vertical-alignment: center;

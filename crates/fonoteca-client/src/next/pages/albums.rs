@@ -7,8 +7,8 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
-use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::tile::Covers;
+use crate::next::pages::shared::{model_of, show_rows};
 use crate::next::route::Place;
 use crate::next::source::Album;
 use crate::next::ui::{
@@ -36,6 +36,8 @@ struct Page {
     shown_ids: RefCell<Vec<String>>,
     tiles: Rc<VecModel<TileSummary>>,
     covers: Covers,
+    /// Kept for as long as the page, so a rule's value being typed is not made again.
+    rules: Rc<VecModel<FilterRule>>,
     /// Counts arrivals and departures, so an answer that comes after the person left is dropped.
     generation: Cell<u64>,
 }
@@ -48,6 +50,7 @@ impl Feature for Albums {
     fn wire(&self, ctx: &Ctx, ui: &AppWindow) {
         let albums = ui.global::<AlbumsPage>();
         albums.set_albums(ModelRc::from(self.page.tiles.clone()));
+        albums.set_rules(ModelRc::from(self.page.rules.clone()));
         self.page.wire_state_changes(ctx, &albums);
         self.page.wire_filters(ctx, &albums);
         albums.on_album_clicked({
@@ -182,11 +185,12 @@ impl Page {
         page.set_filters_open(view.filters_open);
         page.set_match_label(view.match_label.into());
         page.set_favorites_only(view.favorites_only);
-        page.set_rules(model_of(view.rules.into_iter().map(|rule| FilterRule {
+        let rules = view.rules.into_iter().map(|rule| FilterRule {
             field: rule.field.into(),
             operator: rule.operator.into(),
             value: rule.value.into(),
-        })));
+        });
+        show_rows(&self.rules, rules.collect());
         page.set_picker(match view.picker {
             PickerShown::Nothing => FilterPicker::None,
             PickerShown::Values => FilterPicker::Values,

@@ -176,6 +176,7 @@ export component Link {
 
     text := Text {
         text: root.label;
+        overflow: elide;
         color: Theme.accent-text;
         font-size: root.size == LinkSize.small ? Theme.font-size-14 : Theme.font-size-15;
         font-weight: Theme.font-weight-semibold;
@@ -269,6 +270,7 @@ export component Pill {
 
         text := Text {
             text: root.label;
+            overflow: elide;
             color: root.active ? Theme.accent-text : Theme.text-secondary;
             font-size: Theme.font-size-14;
             font-weight: root.active ? Theme.font-weight-semibold : Theme.font-weight-regular;
@@ -379,6 +381,7 @@ export component Choice {
         }
         Text {
             text: root.label;
+            overflow: elide;
             color: root.chosen ? Theme.text-primary : Theme.text-secondary;
             font-size: Theme.font-size-14;
             font-weight: root.chosen ? Theme.font-weight-semibold : Theme.font-weight-regular;
@@ -434,6 +437,7 @@ export component Checkbox {
         }
         if root.label != "": Text {
             text: root.label;
+            overflow: elide;
             color: Theme.text-primary;
             font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
             vertical-alignment: center;

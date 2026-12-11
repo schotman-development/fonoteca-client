@@ -170,9 +170,9 @@ export component TagsScreen inherits PageSurface {
     if !root.phone && root.menu == TagsMenu.move-to: Panel {
         floating: true;
         x: root.menu-x + Exception.size-240 + root.submenu-gap;
-        y: root.menu-y + root.move-to-row-top;
+        y: min(root.menu-y + root.move-to-row-top, root.height - self.height - Theme.spacing-8);
         width: Exception.size-264;
-        height: self.preferred-height;
+        height: min(self.preferred-height, root.height - 2 * Theme.spacing-8);
         VerticalLayout {
             for target[index] in root.move-targets: MenuChoice {
                 label: target;

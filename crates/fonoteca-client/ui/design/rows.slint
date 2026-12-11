@@ -1177,6 +1177,7 @@ export component LyricLine inherits Rectangle {
             padding-bottom: Theme.spacing-8;
             Text {
                 text: root.line;
+                overflow: elide;
                 wrap: word-wrap;
                 font-size: root.form == Form.phone ? Exception.font-size-26 : Theme.font-size-28;
                 font-weight: Theme.font-weight-bold;
@@ -1208,6 +1209,7 @@ export component ShelfHeading inherits Rectangle {
         spacing: Theme.spacing-4;
         Text {
             text: root.title;
+            overflow: elide;
             vertical-alignment: center;
             font-size: root.phone ? Theme.font-size-22 : Theme.font-size-18;
             font-weight: Theme.font-weight-semibold;
@@ -1282,6 +1284,7 @@ export component TagRow inherits HorizontalLayout {
 
     if root.holds-tags-only: Text {
         text: root.name;
+        overflow: elide;
         color: Theme.text-primary;
         font-size: Theme.font-size-15;
         font-weight: Theme.font-weight-semibold;
@@ -1390,6 +1393,7 @@ export component PageTitle inherits Rectangle {
         alignment: start;
         Text {
             text: root.title;
+            overflow: elide;
             vertical-alignment: center;
             font-size: Theme.font-size-24;
             font-weight: Theme.font-weight-bold;
@@ -1437,6 +1441,7 @@ export component SourceLine inherits Rectangle {
             }
             link-text := Text {
                 text: root.link;
+                overflow: elide;
                 vertical-alignment: center;
                 font-size: Theme.font-size-14;
                 color: Theme.accent-text;
@@ -1459,6 +1464,7 @@ export component DetailLine inherits Rectangle {
         spacing: Theme.spacing-16;
         Text {
             text: root.name;
+            overflow: elide;
             width: root.fact ? Theme.size-72 : Exception.size-140;
             vertical-alignment: top;
             font-size: root.text-size;
@@ -1475,7 +1481,10 @@ export component DetailLine inherits Rectangle {
             VerticalLayout {
                 Text {
                     text: root.value;
+                    overflow: elide;
                     wrap: word-wrap;
+                    // A short value is not squeezed by a long text beside the record.
+                    min-width: min(self.preferred-width, Theme.size-112);
                     vertical-alignment: top;
                     font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
                     font-weight: root.style == DetailStyle.link ? 500 : Theme.font-weight-regular;
@@ -1512,6 +1521,7 @@ export component FigureCard inherits Rectangle {
             alignment: center;
             Text {
                 text: root.value;
+                overflow: elide;
                 font-size: Theme.font-size-22;
                 font-weight: Theme.font-weight-semibold;
                 color: Theme.text-primary;

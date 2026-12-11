@@ -172,6 +172,7 @@ export component AlbumsScreen inherits PageSurface {
                     alignment: start;
                     Text {
                         text: root.scope-label;
+                        overflow: elide;
                         color: Theme.text-primary;
                         font-size: Theme.font-size-15;
                         font-weight: Theme.font-weight-semibold;
@@ -238,6 +239,7 @@ export component AlbumsScreen inherits PageSurface {
                     alignment: start;
                     Text {
                         text: root.scope-label;
+                        overflow: elide;
                         color: Theme.text-primary;
                         font-size: Theme.font-size-16;
                         font-weight: Theme.font-weight-semibold;
@@ -273,7 +275,7 @@ export component AlbumsScreen inherits PageSurface {
         x: root.popup-right-x - self.width;
         y: root.controls-bottom;
         width: Exception.size-240;
-        height: self.preferred-height;
+        height: min(self.preferred-height, root.height - self.y - Theme.spacing-8);
         ChoiceList {
             form: Form.desktop;
             choices: root.sort-choices;
@@ -288,7 +290,7 @@ export component AlbumsScreen inherits PageSurface {
         x: min(Exception.size-640 + Theme.spacing-10, root.popup-right-x - self.width);
         y: root.first-rule-bottom;
         width: Exception.size-320;
-        height: self.preferred-height;
+        height: min(self.preferred-height, root.height - self.y - Theme.spacing-8);
         PickerSearch {
             placeholder: root.picker-placeholder;
             text <=> root.picker-search;
@@ -307,7 +309,7 @@ export component AlbumsScreen inherits PageSurface {
         x: min(Exception.size-640 + Theme.spacing-10, root.popup-right-x - self.width);
         y: root.first-rule-bottom + Theme.size-48 + Theme.size-48;
         width: Exception.size-240;
-        height: self.preferred-height;
+        height: min(self.preferred-height, root.height - self.y - Theme.spacing-8);
         ChoiceList {
             form: Form.desktop;
             choices: root.preset-choices;
@@ -322,7 +324,7 @@ export component AlbumsScreen inherits PageSurface {
         x: min(Exception.size-440 + Theme.spacing-9, root.popup-right-x - self.width);
         y: root.first-rule-bottom + Theme.spacing-8;
         width: Exception.size-260;
-        height: self.preferred-height;
+        height: min(self.preferred-height, root.height - self.y - Theme.spacing-8);
         PickerSearch {
             placeholder: "Search fields";
             text <=> root.picker-search;
@@ -341,7 +343,7 @@ export component AlbumsScreen inherits PageSurface {
         x: root.popup-right-x - self.width;
         y: root.controls-bottom + Theme.size-64;
         width: Exception.size-260;
-        height: self.preferred-height;
+        height: min(self.preferred-height, root.height - self.y - Theme.spacing-8);
         HorizontalLayout {
             spacing: Theme.spacing-8;
             padding: Theme.spacing-4;

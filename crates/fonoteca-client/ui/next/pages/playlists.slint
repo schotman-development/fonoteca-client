@@ -307,15 +307,11 @@ export component SmartPlaylistRoute {
         x: root.width - self.width - Margins.page;
         y: Theme.size-52 + Theme.size-112;
         width: Exception.size-240;
-        // A list longer than a low window has below it scrolls.
-        height: min(choices.preferred-height + 2 * self.inset, root.height - self.y - Theme.spacing-8);
-        Flickable {
-            content-height: choices.preferred-height;
-            choices := ChoiceList {
-                form: Form.desktop;
-                choices: SmartPlaylistPage.choices;
-                picked(index) => { SmartPlaylistPage.choice-picked(index); }
-            }
+        height: min(self.preferred-height, root.height - self.y - Theme.spacing-8);
+        ChoiceList {
+            form: Form.desktop;
+            choices: SmartPlaylistPage.choices;
+            picked(index) => { SmartPlaylistPage.choice-picked(index); }
         }
     }
     if Chrome.form == Form.phone && SmartPlaylistPage.choices.length > 0: Sheet {

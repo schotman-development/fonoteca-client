@@ -14,6 +14,7 @@ export component Placeholder inherits PageFrame {
 
     Text {
         text: root.name + (Chrome.subject == "" ? "" : ": " + Chrome.subject) + " is not built yet.";
+        overflow: elide;
         color: Theme.text-secondary;
         font-size: Theme.font-size-15;
         horizontal-alignment: center;

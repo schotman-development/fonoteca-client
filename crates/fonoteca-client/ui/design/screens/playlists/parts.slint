@@ -132,9 +132,9 @@ export component HangingActions inherits PageSurface {
     if root.submenu-line >= 0: Panel {
         floating: true;
         x: root.submenu-side;
-        y: root.menu-y + root.submenu-line * Theme.size-36;
+        y: min(root.menu-y + root.submenu-line * Theme.size-36, root.height - self.height - Theme.spacing-8);
         width: Exception.size-264;
-        height: self.preferred-height;
+        height: min(self.preferred-height, root.height - 2 * Theme.spacing-8);
         ChoiceLines {
             form: Form.desktop;
             choices: root.submenu-choices;

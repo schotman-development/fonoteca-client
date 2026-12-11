@@ -130,6 +130,7 @@ export component RadioScreen inherits PageSurface {
     if !root.phone && root.languages-open: LanguagePopup {
         x: root.languages-x;
         y: root.languages-y;
+        height: min(self.preferred-height, root.height - self.y - Theme.spacing-8);
         languages: root.languages;
         language-toggled(index, chosen) => {
             root.language-toggled(index, chosen);

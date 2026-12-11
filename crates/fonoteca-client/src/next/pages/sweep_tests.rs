@@ -1,7 +1,9 @@
 //! Opens every route, and every layer a route can open, at every width the layout has to fit and
 //! measures what is drawn, as it opens and again with a long text in every box: no text or control
 //! leaves the window sideways, none covers another, no field is squeezed away, no name is cut to a
-//! few letters and no dialog sits against the window's top.
+//! few letters and no dialog sits against the window's top. Long names are also submitted and
+//! measured where they then show, letters are typed into every box one by one, and every layer is
+//! opened in a low window, which it must not leave.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
@@ -15,7 +17,7 @@ use crate::next::route::Place;
 use crate::next::sample::Sample;
 use crate::next::ui::{
     AccountPage, AlbumPage, AlbumsPage, AppWindow, Chrome, PlaylistPage, PlaylistsPage, RadioPage,
-    Route, SearchPage, SettingsPage, SharedChrome, SoundPage, TagsPage,
+    Route, SearchPage, SettingsPage, SharedChrome, SoundPage, TagsPage, TracksPage,
 };
 
 const WIDTHS: [u32; 9] = [412, 700, 800, 820, 860, 900, 1000, 1100, 1280];
@@ -28,6 +30,17 @@ const SLACK: f32 = 1.0;
 const NARROWEST_FIELD: f32 = 120.0;
 /// Longer than any box is wide, as a stream's address or a playlist's name can be.
 const LONG_TEXT: &str = "https://radio.example.org/a-station-with-a-very-long-name/stream.mp3";
+/// Names a person or a server may give: one that can wrap and one that cannot.
+const LONG_NAMES: [&str; 2] = [
+    "A very long name with many words in it that goes on and on past the edge of any window there is",
+    "Anunbrokennamethatgoesonandonwithoutasinglespaceinitanywhereuntilitiswiderthananywindowthereis",
+];
+const NAME_WIDTHS: [u32; 3] = [412, 700, 1280];
+const TYPING_WIDTHS: [u32; 2] = [412, 1280];
+const LOW_HEIGHT: u32 = 640;
+const LETTERS: [&str; 3] = ["q", "z", "j"];
+/// The Year field of the album filters, which offers more values than a low window has room for.
+const YEAR_FIELD: i32 = 2;
 /// A text of at least so many letters in a box no wider than this is cut to an ellipsis or to a few
 /// letters before one.
 const CUT_SHORT: [(usize, f32); 3] = [(3, 14.0), (6, 40.0), (8, 48.0)];
@@ -110,10 +123,21 @@ fn layers() -> Vec<Layer> {
             add_filter_rule(ui);
             ui.global::<AlbumsPage>().invoke_rule_field_clicked(0);
         }),
-        layer(Route::Albums, "saved filters", |ui| {
+        layer(Route::Albums, "rule years", |ui| {
             let albums = ui.global::<AlbumsPage>();
             albums.invoke_filters_clicked();
-            albums.invoke_saved_filters_clicked();
+            albums.invoke_rule_added();
+            albums.invoke_field_picked(YEAR_FIELD);
+            albums.invoke_rule_value_clicked(0);
+        }),
+        layer(Route::Tracks, "columns", |ui| {
+            ui.global::<TracksPage>().invoke_columns_clicked();
+        }),
+        layer(Route::Radio, "languages", |ui| {
+            ui.global::<RadioPage>().invoke_languages_clicked();
+        }),
+        layer(Route::SettingSound, "preset menu", |ui| {
+            ui.global::<SoundPage>().invoke_preset_menu_clicked();
         }),
         layer(Route::Playlists, "new playlist", |ui| {
             ui.global::<PlaylistsPage>().invoke_more_clicked();
@@ -173,8 +197,10 @@ fn click_on(ui: &AppWindow, label: &str) {
     let element = ElementHandle::find_by_accessible_label(ui, label)
         .next()
         .unwrap_or_else(|| panic!("nothing is labelled {label}"));
-    let (at, size) = (element.absolute_position(), element.size());
-    let position = LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0);
+    click_at(ui, Area::of(&element).centre());
+}
+
+fn click_at(ui: &AppWindow, position: LogicalPosition) {
     let button = PointerEventButton::Left;
     ui.window()
         .dispatch_event(WindowEvent::PointerMoved { position });
@@ -216,6 +242,13 @@ impl Area {
         }
     }
 
+    fn centre(self) -> LogicalPosition {
+        LogicalPosition::new(
+            (self.left + self.right) / 2.0,
+            (self.top + self.bottom) / 2.0,
+        )
+    }
+
     fn is_empty(self) -> bool {
         self.right - self.left <= SLACK || self.bottom - self.top <= SLACK
     }
@@ -239,6 +272,8 @@ impl Area {
 
 struct Piece {
     kind: Kind,
+    /// The element it was, to tell it from the others.
+    key: String,
     name: String,
     area: Area,
 }
@@ -333,6 +368,7 @@ fn pieces(ui: &AppWindow) -> Vec<Piece> {
             let id = element.id().unwrap_or_default();
             pieces.push(Piece {
                 kind,
+                key,
                 name: format!("{type_name} {id} '{label}'"),
                 area,
             });
@@ -399,6 +435,12 @@ fn faults(ui: &AppWindow, width: f32) -> Vec<String> {
             }
         }
     }
+    for toast in ElementHandle::find_by_element_type_name(ui, "Toast") {
+        let area = Area::of(&toast);
+        if area.left < -SLACK || area.right > width + SLACK {
+            faults.push(format!("outside: Toast {} to {}", area.left, area.right));
+        }
+    }
     for dialog in ElementHandle::find_by_element_type_name(ui, "DialogLayer") {
         for panel in dialog
             .query_descendants()
@@ -413,21 +455,34 @@ fn faults(ui: &AppWindow, width: f32) -> Vec<String> {
     faults
 }
 
-fn button_count(ui: &AppWindow) -> usize {
+fn all_of(ui: &AppWindow, base: &str) -> Vec<ElementHandle> {
     ElementQuery::from_root(ui)
         .match_descendants()
-        .match_inherits("Button")
+        .match_inherits(base)
         .find_all()
-        .len()
 }
 
-/// A new window of that width with a song playing, so the player's screens and the bars show one.
-fn window(width: u32) -> (AppWindow, Ctx) {
+/// Opens the layer and makes sure that something did open, so a layer that is no longer wired does
+/// not pass for one that fits.
+fn open_layer(ui: &AppWindow, layer: &Layer) {
+    let closed = all_of(ui, "Panel").len();
+    (layer.open)(ui);
+    settle();
+    assert!(
+        all_of(ui, "Panel").len() > closed,
+        "{:?} {} opens nothing",
+        layer.route,
+        layer.name
+    );
+}
+
+/// A new window of that size with a song playing, so the player's screens and the bars show one.
+fn window(width: u32, height: u32) -> (AppWindow, Ctx) {
     let ui = AppWindow::new().unwrap();
     let ctx = crate::next::wire(&ui, Sample::default());
     ctx.nav.start(&ctx);
     ui.show().unwrap();
-    ui.window().set_size(PhysicalSize::new(width, HEIGHT));
+    ui.window().set_size(PhysicalSize::new(width, height));
     open(&ui, &ctx, &Place::about(Route::Album, "sample-0"));
     ui.global::<AlbumPage>().invoke_play_clicked();
     (ui, ctx)
@@ -438,6 +493,39 @@ fn type_in_every_box(ui: &AppWindow) {
         input.set_accessible_value(LONG_TEXT);
     }
     settle();
+}
+
+/// A new window showing the screen, with nothing hovered.
+fn shown(screen: &Screen, width: u32, height: u32) -> (AppWindow, Ctx) {
+    let (ui, ctx) = window(width, height);
+    open(&ui, &ctx, &screen.place);
+    if let Some(layer) = &screen.layer {
+        open_layer(&ui, layer);
+    }
+    // The X server's pointer, or the click that opened the layer, may rest on a row and give it
+    // the buttons only a hovered one has.
+    ui.window().dispatch_event(WindowEvent::PointerExited);
+    assert_eq!(ui.window().size().width, width);
+    (ui, ctx)
+}
+
+fn title_of(screen: &Screen) -> String {
+    format!(
+        "{:?} {} {}",
+        screen.place.route,
+        screen.place.subject.as_deref().unwrap_or_default(),
+        screen.layer.as_ref().map_or("", |layer| layer.name),
+    )
+}
+
+fn assert_none(found: BTreeSet<String>) {
+    let found: Vec<_> = found.into_iter().collect();
+    assert!(
+        found.is_empty(),
+        "{} faults:\n{}",
+        found.len(),
+        found.join("\n")
+    );
 }
 
 fn open(ui: &AppWindow, ctx: &Ctx, place: &Place) {
@@ -457,29 +545,16 @@ fn every_screen_fits_every_width() {
     // pushed some off the window, where they are no longer among its elements.
     let mut buttons = HashMap::new();
     for width in WIDTHS.into_iter().rev() {
-        for (index, Screen { place, layer }) in screens().iter().enumerate() {
-            let (ui, ctx) = window(width);
-            open(&ui, &ctx, place);
-            if let Some(layer) = layer {
-                (layer.open)(&ui);
-                settle();
-            }
-            // The X server's pointer, or the click that opened the layer, may rest on a row and
-            // give it the buttons only a hovered one has.
-            ui.window().dispatch_event(WindowEvent::PointerExited);
-            assert_eq!(ui.window().size().width, width);
+        for (index, screen_to_open) in screens().iter().enumerate() {
+            let (ui, _ctx) = shown(screen_to_open, width, HEIGHT);
             let complaint = ui.global::<Chrome>().get_toast_message();
-            assert_eq!(complaint, "", "{:?} shows nothing real", place.route);
-            let screen = format!(
-                "{:?} {} {} at {width}",
-                place.route,
-                place.subject.as_deref().unwrap_or_default(),
-                layer.as_ref().map_or("", |layer| layer.name),
-            );
+            let route = screen_to_open.place.route;
+            assert_eq!(complaint, "", "{route:?} shows nothing real");
+            let screen = format!("{} at {width}", title_of(screen_to_open));
             for fault in faults(&ui, width as f32) {
                 found.insert(format!("{screen}: {fault}"));
             }
-            let count = button_count(&ui);
+            let count = all_of(&ui, "Button").len();
             let widest = *buttons.entry(index).or_insert(count);
             if width >= 700 && count < widest {
                 found.insert(format!("{screen}: {count} buttons of {widest}"));
@@ -491,11 +566,203 @@ fn every_screen_fits_every_width() {
             ui.hide().unwrap();
         }
     }
-    let found: Vec<_> = found.into_iter().collect();
-    assert!(
-        found.is_empty(),
-        "{} faults:\n{}",
-        found.len(),
-        found.join("\n")
-    );
+    assert_none(found);
+}
+
+/// Submits `name` wherever a person gives one: a new playlist, a renamed one, a tag and a station.
+/// Returns the faults of the toast that says what was done.
+fn submit_name(ui: &AppWindow, ctx: &Ctx, name: &str, width: f32) -> Vec<String> {
+    open(ui, ctx, &Place::of(Route::Playlists));
+    ui.global::<PlaylistsPage>().invoke_more_clicked();
+    settle();
+    click_on(ui, "New playlist");
+    settle();
+    ui.global::<PlaylistsPage>().set_dialog_name(name.into());
+    ui.global::<PlaylistsPage>().invoke_dialog_confirmed();
+    settle();
+
+    open(ui, ctx, &Place::about(Route::Playlist, "sample-playlist-0"));
+    ui.global::<PlaylistPage>().invoke_more_clicked();
+    settle();
+    click_on(ui, "Rename");
+    settle();
+    ui.global::<PlaylistPage>().set_dialog_name(name.into());
+    ui.global::<PlaylistPage>().invoke_dialog_confirmed();
+    settle();
+
+    open(ui, ctx, &Place::of(Route::Tags));
+    ui.global::<TagsPage>().invoke_new_tag_clicked();
+    ui.global::<TagsPage>().set_new_tag_name(name.into());
+    ui.global::<TagsPage>().invoke_new_tag_created();
+    settle();
+
+    open(ui, ctx, &Place::of(Route::Radio));
+    let radio = ui.global::<RadioPage>();
+    radio.invoke_add_station_clicked();
+    radio.set_new_station_name(name.into());
+    radio.set_new_station_address(LONG_TEXT.into());
+    radio.invoke_station_created();
+    settle();
+    let toast: Vec<_> = faults(ui, width)
+        .into_iter()
+        .filter(|fault| fault.contains("Toast"))
+        .collect();
+    // It floats over the page, which would count as one thing covering another.
+    ui.global::<Chrome>().set_toast_message("".into());
+    toast
+}
+
+/// The screens that show a submitted name: its lists, its own page and, once the station is
+/// played, the player's screens.
+fn named_places() -> Vec<Place> {
+    let about = Place::about;
+    vec![
+        Place::of(Route::Home),
+        Place::of(Route::Playlists),
+        about(Route::Playlist, "sample-playlist-0"),
+        Place::of(Route::Tags),
+        about(Route::Tag, "sample-tag-24"),
+        Place::of(Route::Radio),
+        Place::of(Route::NowPlaying),
+        Place::of(Route::Queue),
+        Place::of(Route::Albums),
+    ]
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn submitted_long_names_fit_every_width() {
+    let mut found = BTreeSet::new();
+    for name in LONG_NAMES {
+        for width in NAME_WIDTHS {
+            let (ui, ctx) = window(width, HEIGHT);
+            for fault in submit_name(&ui, &ctx, name, width as f32) {
+                found.insert(format!("toast at {width}: {fault}"));
+            }
+            for place in named_places() {
+                open(&ui, &ctx, &place);
+                if place.route == Route::Radio {
+                    click_on(&ui, name);
+                    settle();
+                }
+                ui.window().dispatch_event(WindowEvent::PointerExited);
+                ui.global::<Chrome>().set_toast_message("".into());
+                if matches!(
+                    place.route,
+                    Route::Playlists | Route::Playlist | Route::Tags | Route::Tag
+                ) {
+                    let shows = ElementHandle::find_by_element_type_name(&ui, "Text")
+                        .any(|text| text.accessible_label().is_some_and(|label| label == name));
+                    assert!(shows, "{:?} does not show the name", place.route);
+                }
+                for fault in faults(&ui, width as f32) {
+                    found.insert(format!(
+                        "{:?} at {width} named '{name:.12}': {fault}",
+                        place.route
+                    ));
+                }
+            }
+            ui.hide().unwrap();
+        }
+    }
+    assert_none(found);
+}
+
+/// The boxes to type in that can be pressed: those nothing covers, and under a veil only those
+/// of the layer over it.
+fn boxes(ui: &AppWindow) -> Vec<Area> {
+    let veils = all_of(ui, "Scrim");
+    let over_veil: HashSet<String> = veils
+        .iter()
+        .flat_map(|veil| veil.query_descendants().find_all())
+        .map(|element| key(&element))
+        .collect();
+    let veiled: HashSet<String> = ElementHandle::find_by_element_type_name(ui, "TextInput")
+        .map(|input| key(&input))
+        .filter(|input| !veils.is_empty() && !over_veil.contains(input))
+        .collect();
+    pieces(ui)
+        .into_iter()
+        .filter(|piece| piece.kind == Kind::Control && !veiled.contains(&piece.key))
+        .filter(|piece| piece.name.starts_with("TextInput "))
+        .map(|piece| piece.area)
+        .collect()
+}
+
+fn type_letter(ui: &AppWindow, letter: &str) {
+    let text: slint::SharedString = letter.into();
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: text.clone() });
+    ui.window()
+        .dispatch_event(WindowEvent::KeyReleased { text });
+    settle();
+}
+
+/// What the boxes of the screen hold. The one typed in is looked for by what it holds, as what is
+/// typed may move it.
+fn held(ui: &AppWindow) -> Vec<String> {
+    ElementHandle::find_by_element_type_name(ui, "TextInput")
+        .filter_map(|input| input.accessible_value())
+        .map(String::from)
+        .collect()
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn every_box_takes_several_letters() {
+    let mut found = BTreeSet::new();
+    for width in TYPING_WIDTHS {
+        for screen in &screens() {
+            let (probe, _ctx) = shown(screen, width, HEIGHT);
+            let places: Vec<_> = boxes(&probe).into_iter().map(Area::centre).collect();
+            probe.hide().unwrap();
+            // A window each, as what is typed in one box may change where the next one is.
+            for place in places {
+                let (ui, _ctx) = shown(screen, width, HEIGHT);
+                click_at(&ui, place);
+                settle();
+                for letter in LETTERS {
+                    type_letter(&ui, letter);
+                }
+                let held = held(&ui);
+                if !held.iter().any(|text| text.contains(&LETTERS.concat())) {
+                    found.insert(format!(
+                        "{} at {width}: pressed at {},{}, the boxes hold {held:?}",
+                        title_of(screen),
+                        place.x,
+                        place.y
+                    ));
+                }
+                ui.hide().unwrap();
+            }
+        }
+    }
+    assert_none(found);
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn every_layer_fits_a_low_window() {
+    let mut found = BTreeSet::new();
+    for width in TYPING_WIDTHS {
+        for screen in screens().iter().filter(|screen| screen.layer.is_some()) {
+            let (ui, _ctx) = shown(screen, width, LOW_HEIGHT);
+            // A box that is part of a scrolled page may reach below the window.
+            let in_pages = clips(&ui);
+            for panel in all_of(&ui, "Panel") {
+                let area = Area::of(&panel);
+                let leaves = area.top < -SLACK || area.bottom > LOW_HEIGHT as f32 + SLACK;
+                if leaves && !in_pages.contains_key(&key(&panel)) {
+                    found.insert(format!(
+                        "{} at {width}: from {} to {}",
+                        title_of(screen),
+                        area.top,
+                        area.bottom
+                    ));
+                }
+            }
+            ui.hide().unwrap();
+        }
+    }
+    assert_none(found);
 }

@@ -48,6 +48,7 @@ export component LyricsView inherits VerticalLayout {
             alignment: start;
             Text {
                 text: root.plain-text;
+                overflow: elide;
                 color: Theme.text-primary;
                 font-size: root.phone ? Exception.font-size-26 : Theme.font-size-28;
                 font-weight: Theme.font-weight-semibold;

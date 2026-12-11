@@ -4,12 +4,12 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use opensubsonic::Child;
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
-use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::sidebar::Sidebar;
+use crate::next::pages::shared::{model_of, show_rows};
 use crate::next::route::Place;
 use crate::next::smart::today;
 use crate::next::source::SourceError;
@@ -273,15 +273,7 @@ impl Page {
                 ..Default::default()
             })
             .collect();
-        if rows.len() != self.rules.row_count() {
-            self.rules.set_vec(rows);
-            return;
-        }
-        for (at, row) in rows.into_iter().enumerate() {
-            if self.rules.row_data(at).as_ref() != Some(&row) {
-                self.rules.set_row_data(at, row);
-            }
-        }
+        show_rows(&self.rules, rows);
     }
 }
 

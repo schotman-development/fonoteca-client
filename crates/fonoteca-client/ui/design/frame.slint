@@ -309,7 +309,7 @@ export component PageFrame inherits PageSurface {
         x: Exception.size-240 + Theme.spacing-1 + Theme.size-112;
         y: Theme.size-52 + Theme.spacing-2;
         width: Exception.size-480;
-        height: self.preferred-height;
+        height: min(self.preferred-height, root.height - self.y - Theme.spacing-8);
         groups: root.commands;
         triggered(group, entry) => {
             root.command-triggered(group, entry);

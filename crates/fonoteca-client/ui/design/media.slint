@@ -502,9 +502,11 @@ export component MediaTile inherits Rectangle {
             min-height: max(self.preferred-height, root.is-phone ? Theme.line-height-22 : Theme.line-height-21);
             horizontal-alignment: root.is-round ? center : left;
             vertical-alignment: top;
-            // A playlist's name wraps; every other name is cut to one line.
+            // A playlist's name wraps to the two lines a grid keeps for it; every other name is cut
+            // to one line.
             wrap: root.wraps-title ? word-wrap : no-wrap;
-            overflow: root.wraps-title ? clip : elide;
+            max-lines: root.wraps-title ? 2 : 1;
+            overflow: elide;
         }
         Text {
             text: root.detail;
@@ -688,6 +690,7 @@ export component BannerTile inherits Rectangle {
 
         Text {
             text: root.title;
+            overflow: elide;
             color: Ink.on-artwork;
             font-size: Theme.font-size-24;
             font-weight: Theme.font-weight-semibold;
@@ -697,6 +700,7 @@ export component BannerTile inherits Rectangle {
         }
         Text {
             text: root.detail;
+            overflow: elide;
             color: Ink.on-artwork;
             font-size: Theme.font-size-14;
             font-weight: Theme.font-weight-regular;

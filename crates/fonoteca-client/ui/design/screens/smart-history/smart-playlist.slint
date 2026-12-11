@@ -61,6 +61,7 @@ component SongPreview inherits VerticalLayout {
 
     Text {
         text: root.summary;
+        overflow: elide;
         color: Theme.text-primary;
         font-size: root.is-phone ? Theme.font-size-22 : Theme.font-size-18;
         font-weight: Theme.font-weight-semibold;
@@ -68,6 +69,7 @@ component SongPreview inherits VerticalLayout {
     }
     for song in root.songs: Text {
         text: song;
+        overflow: elide;
         color: Theme.text-secondary;
         font-size: root.is-phone ? Theme.font-size-16 : Theme.font-size-15;
         wrap: word-wrap;

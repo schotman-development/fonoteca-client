@@ -261,6 +261,7 @@ export component AlbumScreen inherits PageSurface {
 
                 Text {
                     text: root.about;
+                    overflow: elide;
                     wrap: word-wrap;
                     color: Theme.text-primary;
                     font-size: root.is-phone ? Theme.font-size-16 : Theme.font-size-15;

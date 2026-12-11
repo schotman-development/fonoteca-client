@@ -517,6 +517,8 @@ export component Breadcrumb inherits Rectangle {
     // Fills the height of the trail, so its words sit in the middle of it.
     preferred-height: Theme.line-height-20;
     preferred-width: row.preferred-width;
+    // A trail with a long name in it takes the room from that name, not from the short ones.
+    min-width: min(self.preferred-width, Theme.size-112);
 
     row := HorizontalLayout {
         spacing: Theme.spacing-6;
@@ -530,6 +532,7 @@ export component Breadcrumb inherits Rectangle {
         }
         Text {
             text: root.label;
+            overflow: elide;
             color: root.current ? Theme.text-secondary : Theme.text-tertiary;
             font-size: Theme.font-size-14;
             vertical-alignment: center;
@@ -551,8 +554,11 @@ export component Trail inherits Rectangle {
     callback root-clicked();
 
     height: Theme.size-32;
+    // A trail longer than the page ends at its edge instead of widening the window.
+    clip: true;
 
     HorizontalLayout {
+        width: parent.width;
         spacing: Theme.spacing-6;
         alignment: start;
 
@@ -632,12 +638,14 @@ export component RecordHeader inherits Rectangle {
             }
             Text {
                 text: root.title;
+                overflow: elide;
                 color: Theme.text-primary;
                 font-size: root.is-phone ? Theme.font-size-24 : Exception.font-size-32;
                 font-weight: Theme.font-weight-bold;
                 // Its own height, so a title of two lines is not squeezed to one by what is under it.
                 min-height: max(root.is-phone ? Theme.line-height-30 : Exception.line-height-40, self.preferred-height);
                 wrap: word-wrap;
+                max-lines: 3;
             }
             if root.names != "": TouchArea {
                 mouse-cursor: pointer;
@@ -645,6 +653,7 @@ export component RecordHeader inherits Rectangle {
                 VerticalLayout {
                     names-text := Text {
                         text: root.names;
+                        overflow: elide;
                         color: Theme.accent-text;
                         font-size: root.is-phone ? Theme.font-size-16 : Theme.font-size-15;
                         font-weight: Theme.font-weight-semibold;
@@ -655,6 +664,7 @@ export component RecordHeader inherits Rectangle {
             }
             facts-text := Text {
                 text: root.facts;
+                overflow: elide;
                 color: Theme.text-secondary;
                 font-size: Theme.font-size-14;
                 wrap: word-wrap;
@@ -852,6 +862,7 @@ export component CreatedForYouBanner inherits Rectangle {
     }
     Text {
         text: root.name;
+        overflow: elide;
         color: Ink.on-artwork;
         font-size: root.is-phone ? Theme.font-size-28 : Exception.font-size-40;
         font-weight: Theme.font-weight-semibold;
@@ -1081,6 +1092,7 @@ export component EmptyState inherits VerticalLayout {
     }
     Text {
         text: root.message;
+        overflow: elide;
         color: Theme.text-secondary;
         font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
         horizontal-alignment: center;
@@ -1259,6 +1271,7 @@ export component StepIntro inherits VerticalLayout {
 
     Text {
         text: root.heading;
+        overflow: elide;
         color: Theme.text-primary;
         font-size: Theme.font-size-24;
         font-weight: Theme.font-weight-bold;
@@ -1268,6 +1281,7 @@ export component StepIntro inherits VerticalLayout {
     }
     Text {
         text: root.sentence;
+        overflow: elide;
         color: Theme.text-secondary;
         font-size: root.is-phone ? Theme.font-size-16 : Theme.font-size-15;
         horizontal-alignment: center;

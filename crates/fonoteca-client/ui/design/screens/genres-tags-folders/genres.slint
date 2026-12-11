@@ -144,11 +144,13 @@ export component GenreScreen inherits PageSurface {
                     }
                     Text {
                         text: root.totals;
+                        overflow: elide;
                         color: Theme.text-tertiary;
                         font-size: Theme.font-size-14;
                     }
                     Text {
                         text: root.description;
+                        overflow: elide;
                         color: Theme.text-primary;
                         font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
                         wrap: word-wrap;

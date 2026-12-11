@@ -42,7 +42,7 @@ export component OutputDevicesScreen inherits PageSurface {
         x: root.width - Exception.size-128 - self.width;
         y: root.height - Exception.size-80 - Theme.spacing-4 - self.height;
         width: Exception.size-320;
-        height: self.preferred-height;
+        height: min(self.preferred-height, root.height - Exception.size-80 - Theme.spacing-4 - Theme.spacing-8);
         DeviceList {
             form: Form.desktop;
             devices: root.devices;
@@ -100,7 +100,7 @@ export component SignalPathScreen inherits PageSurface {
         x: root.width - Exception.size-128 - self.width;
         y: root.height - Exception.size-80 - Theme.spacing-4 - self.height;
         width: Exception.size-400;
-        height: self.preferred-height;
+        height: min(self.preferred-height, root.height - Exception.size-80 - Theme.spacing-4 - Theme.spacing-8);
         inset: Theme.spacing-20;
         VerticalLayout {
             spacing: Theme.spacing-16;

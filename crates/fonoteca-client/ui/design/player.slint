@@ -426,7 +426,7 @@ export component MiniPlayer inherits Rectangle {
                         font-size: root.is-work ? Exception.mini-title-size : Theme.font-size-16;
                         font-weight: Theme.font-weight-semibold;
                         wrap: root.is-work ? TextWrap.word-wrap : TextWrap.no-wrap;
-                        overflow: root.is-work ? TextOverflow.clip : TextOverflow.elide;
+                        overflow: elide;
                     }
                     Middle {
                         SignalDot { quality: root.quality; }
@@ -483,6 +483,7 @@ export component NowPlayingHeading inherits Rectangle {
 
             Text {
                 text: root.title;
+                overflow: elide;
                 color: Theme.text-primary;
                 font-size: Theme.font-size-24;
                 font-weight: Theme.font-weight-bold;
@@ -490,18 +491,21 @@ export component NowPlayingHeading inherits Rectangle {
             }
             if root.source == PlayerSource.work: Text {
                 text: root.part;
+                overflow: elide;
                 color: Theme.text-primary;
                 font-size: Theme.font-size-16;
                 wrap: word-wrap;
             }
             Text {
                 text: root.names;
+                overflow: elide;
                 color: Theme.text-secondary;
                 font-size: Theme.font-size-16;
                 wrap: word-wrap;
             }
             if root.source == PlayerSource.track: Text {
                 text: root.album;
+                overflow: elide;
                 color: Theme.text-tertiary;
                 font-size: Theme.font-size-16;
                 wrap: word-wrap;
@@ -859,6 +863,7 @@ export component SignalPathStep inherits HorizontalLayout {
 
         Text {
             text: root.step;
+            overflow: elide;
             color: Theme.text-primary;
             font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
             wrap: word-wrap;
@@ -1212,6 +1217,7 @@ export component HeadphonePreset inherits VerticalLayout {
     VerticalLayout {
         Text {
             text: root.author;
+            overflow: elide;
             color: Theme.text-primary;
             font-size: root.phone ? Theme.font-size-16 : Theme.font-size-15;
             font-weight: Theme.font-weight-semibold;
@@ -1219,12 +1225,14 @@ export component HeadphonePreset inherits VerticalLayout {
         }
         Text {
             text: root.details;
+            overflow: elide;
             color: Theme.text-secondary;
             font-size: Theme.font-size-14;
             wrap: word-wrap;
         }
         Text {
             text: root.summary;
+            overflow: elide;
             color: Theme.text-tertiary;
             font-size: Theme.font-size-14;
             wrap: word-wrap;
@@ -1426,6 +1434,7 @@ export component Setting inherits HorizontalLayout {
         }
         if root.note != "": Text {
             text: root.note;
+            overflow: elide;
             color: Theme.text-tertiary;
             font-size: Theme.font-size-14;
             wrap: word-wrap;
@@ -1473,12 +1482,14 @@ export component SignedIn inherits HorizontalLayout {
         VerticalLayout {
             Text {
                 text: root.headline;
+                overflow: elide;
                 color: Theme.text-primary;
                 font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
                 font-weight: Theme.font-weight-semibold;
             }
             Text {
                 text: root.kept;
+                overflow: elide;
                 color: Theme.text-tertiary;
                 font-size: Theme.font-size-14;
             }
@@ -1504,6 +1515,7 @@ export component AccountFact inherits VerticalLayout {
         }
         Text {
             text: root.value;
+            overflow: elide;
             color: Theme.text-primary;
             font-size: Theme.font-size-15;
             wrap: word-wrap;
@@ -1519,6 +1531,7 @@ export component AccountFact inherits VerticalLayout {
         }
         Text {
             text: root.value;
+            overflow: elide;
             color: Theme.text-primary;
             font-size: Theme.font-size-16;
             wrap: word-wrap;

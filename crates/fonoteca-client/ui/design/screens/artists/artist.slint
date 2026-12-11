@@ -62,6 +62,7 @@ component Biography inherits VerticalLayout {
                 for paragraph[index] in root.paragraphs: VerticalLayout {
                     if index < root.shown: Text {
                         text: paragraph;
+                        overflow: elide;
                         wrap: word-wrap;
                         color: Theme.text-primary;
                         font-size: Theme.font-size-15;
@@ -120,6 +121,7 @@ component Biography inherits VerticalLayout {
                 for paragraph[index] in root.paragraphs: VerticalLayout {
                     if index < root.shown: Text {
                         text: paragraph;
+                        overflow: elide;
                         wrap: word-wrap;
                         color: Theme.text-primary;
                         font-size: Theme.font-size-16;

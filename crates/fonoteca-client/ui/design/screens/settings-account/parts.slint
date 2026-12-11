@@ -81,6 +81,7 @@ export component GroupHeading inherits HorizontalLayout {
     }
     if root.value != "": Text {
         text: root.value;
+        overflow: elide;
         color: Theme.text-tertiary;
         font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
     }

@@ -56,7 +56,7 @@ component QueueDragGhost inherits Panel {
     floating: true;
     inset: 0;
     height: Theme.size-64;
-    width: ghost-row.preferred-width;
+    width: min(ghost-row.preferred-width, Exception.size-320);
 
     ghost-row := HorizontalLayout {
         height: Theme.size-64;
@@ -72,6 +72,7 @@ component QueueDragGhost inherits Panel {
         }
         Text {
             text: root.label;
+            overflow: elide;
             font-size: Theme.font-size-16;
             font-weight: Theme.font-weight-semibold;
             color: Theme.text-primary;

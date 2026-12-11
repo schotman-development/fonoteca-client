@@ -128,6 +128,7 @@ export component TrackDetailsLayer inherits Scrim {
                     padding-right: Theme.spacing-12;
                     Text {
                         text: root.details.note;
+                        overflow: elide;
                         color: Theme.text-secondary;
                         font-size: Theme.font-size-14;
                         wrap: word-wrap;
