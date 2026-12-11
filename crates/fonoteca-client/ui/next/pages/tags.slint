@@ -1,0 +1,117 @@
+import { TagsScreen, TagsMenu, TileSummary } from "../../design/screens/genres-tags-folders/tags.slint";
+import { TagScreen, TableColumn, TrackLine } from "../../design/screens/genres-tags-folders/tag.slint";
+import { Theme } from "../../design/theme.slint";
+import { Exception } from "../../design/exceptions.slint";
+import { Chrome } from "../chrome.slint";
+
+export { TagsMenu, TableColumn, TrackLine }
+
+export global TagsPage {
+    in property <string> title;
+    in property <bool> folder-open;
+    in property <[TileSummary]> entries;
+    in property <TagsMenu> menu;
+    in property <length> menu-x;
+    in property <length> menu-y;
+    in property <string> menu-title;
+    in property <bool> menu-is-folder;
+    in property <[string]> move-targets;
+    in property <bool> new-tag-open;
+    in-out property <string> new-tag-name;
+    in property <bool> delete-open;
+    in property <string> delete-title;
+
+    in property <string> tag-name;
+    in property <[TableColumn]> columns;
+    in property <[TrackLine]> tracks;
+    in-out property <string> filter-text;
+
+    callback entry-clicked(int);
+    callback entry-menu-clicked(int, length, length);
+    callback new-tag-clicked();
+    callback folder-menu-clicked();
+    callback menu-dismissed();
+    callback new-tag-in-clicked();
+    callback rename-clicked();
+    callback move-to-clicked();
+    callback move-target-picked(int);
+    callback delete-clicked();
+    callback new-tag-created();
+    callback new-tag-cancelled();
+    callback delete-confirmed();
+    callback delete-cancelled();
+
+    // How wide the screen is, which decides how wide the columns are.
+    callback resized(length);
+    callback filter-edited(string);
+    callback columns-clicked();
+    callback tag-menu-clicked();
+    callback play-clicked();
+    callback play-more-clicked();
+    callback column-sorted(int);
+    callback track-clicked(int);
+    callback heart-clicked(int);
+    callback track-menu-clicked(int);
+}
+
+export component TagsRoute inherits TagsScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    title: TagsPage.title;
+    folder-open: TagsPage.folder-open;
+    entries: TagsPage.entries;
+    menu: TagsPage.menu;
+    menu-x: TagsPage.menu-x < 0 ? self.width - 2 * Exception.size-264 - Theme.spacing-80 : min(TagsPage.menu-x, self.width - 2 * Exception.size-264);
+    menu-y: TagsPage.menu-x < 0 ? Theme.size-52 + Theme.size-112 : TagsPage.menu-y;
+    menu-title: TagsPage.menu-title;
+    menu-is-folder: TagsPage.menu-is-folder;
+    move-targets: TagsPage.move-targets;
+    new-tag-open: TagsPage.new-tag-open;
+    new-tag-name <=> TagsPage.new-tag-name;
+    delete-open: TagsPage.delete-open;
+    delete-title: TagsPage.delete-title;
+
+    entry-clicked(index) => { TagsPage.entry-clicked(index); }
+    entry-menu-clicked(index, x, y) => { TagsPage.entry-menu-clicked(index, x, y); }
+    new-tag-clicked => { TagsPage.new-tag-clicked(); }
+    folder-menu-clicked => { TagsPage.folder-menu-clicked(); }
+    menu-dismissed => { TagsPage.menu-dismissed(); }
+    new-tag-in-clicked => { TagsPage.new-tag-in-clicked(); }
+    rename-clicked => { TagsPage.rename-clicked(); }
+    move-to-clicked => { TagsPage.move-to-clicked(); }
+    move-target-picked(index) => { TagsPage.move-target-picked(index); }
+    delete-clicked => { TagsPage.delete-clicked(); }
+    new-tag-created => { TagsPage.new-tag-created(); }
+    new-tag-cancelled => { TagsPage.new-tag-cancelled(); }
+    delete-confirmed => { TagsPage.delete-confirmed(); }
+    delete-cancelled => { TagsPage.delete-cancelled(); }
+}
+
+export component TagRoute inherits TagScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    title: TagsPage.tag-name;
+    columns: TagsPage.columns;
+    tracks: TagsPage.tracks;
+    filter-text <=> TagsPage.filter-text;
+
+    init => { TagsPage.resized(self.width); }
+    changed width => { TagsPage.resized(self.width); }
+    changed filter-text => { TagsPage.filter-edited(self.filter-text); }
+    columns-clicked => { TagsPage.columns-clicked(); }
+    menu-clicked => { TagsPage.tag-menu-clicked(); }
+    play-clicked => { TagsPage.play-clicked(); }
+    play-more-clicked => { TagsPage.play-more-clicked(); }
+    column-sorted(index) => { TagsPage.column-sorted(index); }
+    track-clicked(index) => { TagsPage.track-clicked(index); }
+    heart-clicked(index) => { TagsPage.heart-clicked(index); }
+    track-menu-clicked(index) => { TagsPage.track-menu-clicked(index); }
+}

@@ -1,0 +1,111 @@
+import { TracksScreen, TrackColumn, TrackEntry, ColumnChoice, TracksMenu, TrackDetails, TrackField } from "../../design/screens/tracks.slint";
+import { Theme } from "../../design/theme.slint";
+import { Exception } from "../../design/exceptions.slint";
+import { Chrome } from "../chrome.slint";
+
+export { TrackColumn, TrackEntry, ColumnChoice, TracksMenu, TrackDetails, TrackField }
+
+export global TracksPage {
+    in property <string> track-count;
+    in property <[TrackColumn]> columns;
+    in property <[TrackEntry]> tracks;
+    in-out property <string> filter-text;
+    in property <[string]> filters;
+    in property <string> sort-label;
+    in property <TracksMenu> menu;
+    in property <[ColumnChoice]> column-choices;
+    in property <TrackEntry> menu-track;
+    in property <bool> details-open;
+    in property <TrackDetails> details;
+
+    // How wide the screen is, which decides how wide the columns are.
+    callback resized(length);
+    callback filter-edited(string);
+    callback sort-clicked();
+    callback column-sorted(int);
+    callback track-clicked(int);
+    callback heart-clicked(int);
+    callback menu-clicked(int);
+    callback play-clicked();
+    callback play-more-clicked();
+    callback columns-clicked();
+    callback column-toggled(int, bool);
+    callback columns-done();
+    callback filters-clicked();
+    callback filter-removed(int);
+    callback filters-cleared();
+    callback smart-playlist-offered();
+    callback menu-dismissed();
+    callback play-from-here-clicked();
+    callback play-next-clicked();
+    callback add-to-queue-clicked();
+    callback start-radio-clicked();
+    callback love-clicked();
+    callback rate-clicked();
+    callback go-to-album-clicked();
+    callback go-to-artist-clicked();
+    callback details-clicked();
+    callback add-to-playlist-clicked();
+    callback tags-clicked();
+    callback download-clicked();
+    callback select-clicked();
+    callback detail-field-clicked(int);
+    callback details-closed();
+}
+
+export component TracksRoute inherits TracksScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    track-count: TracksPage.track-count;
+    columns: TracksPage.columns;
+    tracks: TracksPage.tracks;
+    filter-text <=> TracksPage.filter-text;
+    filters: TracksPage.filters;
+    sort-label: TracksPage.sort-label;
+    menu: TracksPage.menu;
+    // Neither menu's button says where it is, so both hang from the right edge, under the title.
+    menu-x: self.width - (TracksPage.menu == TracksMenu.columns ? Exception.size-260 : Exception.size-240) - Theme.spacing-80;
+    menu-y: Theme.size-52 + Theme.size-112;
+    column-choices: TracksPage.column-choices;
+    menu-track: TracksPage.menu-track;
+    details-open: TracksPage.details-open;
+    details: TracksPage.details;
+
+    init => { TracksPage.resized(self.width); }
+    changed width => { TracksPage.resized(self.width); }
+    changed filter-text => { TracksPage.filter-edited(self.filter-text); }
+    sort-clicked => { TracksPage.sort-clicked(); }
+    column-sorted(heading) => { TracksPage.column-sorted(heading); }
+    track-clicked(row) => { TracksPage.track-clicked(row); }
+    heart-clicked(row) => { TracksPage.heart-clicked(row); }
+    menu-clicked(row) => { TracksPage.menu-clicked(row); }
+    play-clicked => { TracksPage.play-clicked(); }
+    play-more-clicked => { TracksPage.play-more-clicked(); }
+    columns-clicked => { TracksPage.columns-clicked(); }
+    column-toggled(choice, shown) => { TracksPage.column-toggled(choice, shown); }
+    columns-done => { TracksPage.columns-done(); }
+    filters-clicked => { TracksPage.filters-clicked(); }
+    filter-removed(chip) => { TracksPage.filter-removed(chip); }
+    filters-cleared => { TracksPage.filters-cleared(); }
+    smart-playlist-offered => { TracksPage.smart-playlist-offered(); }
+    menu-dismissed => { TracksPage.menu-dismissed(); }
+    play-from-here-clicked => { TracksPage.play-from-here-clicked(); }
+    play-next-clicked => { TracksPage.play-next-clicked(); }
+    add-to-queue-clicked => { TracksPage.add-to-queue-clicked(); }
+    start-radio-clicked => { TracksPage.start-radio-clicked(); }
+    love-clicked => { TracksPage.love-clicked(); }
+    rate-clicked => { TracksPage.rate-clicked(); }
+    go-to-album-clicked => { TracksPage.go-to-album-clicked(); }
+    go-to-artist-clicked => { TracksPage.go-to-artist-clicked(); }
+    details-clicked => { TracksPage.details-clicked(); }
+    add-to-playlist-clicked => { TracksPage.add-to-playlist-clicked(); }
+    tags-clicked => { TracksPage.tags-clicked(); }
+    download-clicked => { TracksPage.download-clicked(); }
+    select-clicked => { TracksPage.select-clicked(); }
+    detail-field-clicked(field) => { TracksPage.detail-field-clicked(field); }
+    details-closed => { TracksPage.details-closed(); }
+}

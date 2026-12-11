@@ -1,0 +1,45 @@
+import { ArtistsScreen } from "../../design/screens/artists/artists.slint";
+import { TileSummary } from "../../design/media.slint";
+import { Chrome } from "../chrome.slint";
+
+export global ArtistsPage {
+    in property <string> artist-count;
+    in property <[TileSummary]> artists;
+    in property <bool> loading;
+    in property <bool> offline;
+    in-out property <string> filter-text;
+    in property <bool> filters-active;
+    in property <[string]> filters;
+    in property <string> sort-label: "Name";
+    callback filter-edited(string);
+    callback artist-clicked(int);
+    callback filters-clicked();
+    callback sort-clicked();
+    callback filter-removed(int);
+    callback filters-cleared();
+    callback try-again();
+}
+
+export component ArtistsRoute inherits ArtistsScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    artist-count: ArtistsPage.artist-count;
+    artists: ArtistsPage.artists;
+    loading: ArtistsPage.loading;
+    offline: ArtistsPage.offline;
+    filter-text <=> ArtistsPage.filter-text;
+    filters-active: ArtistsPage.filters-active;
+    filters: ArtistsPage.filters;
+    sort-label: ArtistsPage.sort-label;
+    changed filter-text => { ArtistsPage.filter-edited(self.filter-text); }
+    artist-clicked(row) => { ArtistsPage.artist-clicked(row); }
+    filters-clicked => { ArtistsPage.filters-clicked(); }
+    sort-clicked => { ArtistsPage.sort-clicked(); }
+    filter-removed(row) => { ArtistsPage.filter-removed(row); }
+    filters-cleared => { ArtistsPage.filters-cleared(); }
+    try-again => { ArtistsPage.try-again(); }
+}

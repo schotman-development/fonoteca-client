@@ -1,0 +1,33 @@
+// The phone's Browse and Library pages, which lead to the places of the app.
+import { BrowseScreen, BrowseCounts } from "../../design/screens/home-browse-search/browse.slint";
+import { LibraryScreen, LibraryCounts } from "../../design/screens/home-browse-search/library.slint";
+import { SidebarPage } from "../../design/chrome.slint";
+import { Chrome } from "../chrome.slint";
+
+export { BrowseCounts, LibraryCounts }
+
+export global HubsPage {
+    in property <BrowseCounts> browse-counts;
+    in property <LibraryCounts> library-counts;
+    callback place-clicked(SidebarPage);
+}
+
+export component BrowseRoute inherits BrowseScreen {
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    counts: HubsPage.browse-counts;
+    place-clicked(place) => { HubsPage.place-clicked(place); }
+}
+
+export component LibraryRoute inherits LibraryScreen {
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    counts: HubsPage.library-counts;
+    place-clicked(place) => { HubsPage.place-clicked(place); }
+}

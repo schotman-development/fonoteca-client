@@ -1,0 +1,71 @@
+import { GenresScreen, GenreScreen, GenreSummary, TileSummary } from "../../design/screens/genres-tags-folders/genres.slint";
+import { Chrome } from "../chrome.slint";
+
+export { GenreSummary }
+
+export global GenresPage {
+    in property <[GenreSummary]> genres;
+    in property <string> title;
+    in property <image> cover;
+    in property <[string]> parents;
+    in property <string> totals;
+    in property <string> description;
+    in property <string> source-name;
+    in property <[TileSummary]> albums;
+    in property <[TileSummary]> artists;
+    in property <[TileSummary]> stations;
+    in property <[GenreSummary]> subgenres;
+
+    callback genre-clicked(int);
+    callback parent-clicked(int);
+    callback more-clicked();
+    callback source-clicked();
+    callback album-clicked(int);
+    callback artist-clicked(int);
+    callback station-clicked(int);
+    callback subgenre-clicked(int);
+    callback albums-see-all-clicked();
+    callback artists-see-all-clicked();
+    callback stations-see-all-clicked();
+}
+
+export component GenresRoute inherits GenresScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    genres: GenresPage.genres;
+    genre-clicked(index) => { GenresPage.genre-clicked(index); }
+}
+
+export component GenreRoute inherits GenreScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    title: GenresPage.title;
+    cover: GenresPage.cover;
+    parents: GenresPage.parents;
+    totals: GenresPage.totals;
+    description: GenresPage.description;
+    source-name: GenresPage.source-name;
+    albums: GenresPage.albums;
+    artists: GenresPage.artists;
+    stations: GenresPage.stations;
+    subgenres: GenresPage.subgenres;
+
+    parent-clicked(index) => { GenresPage.parent-clicked(index); }
+    more-clicked => { GenresPage.more-clicked(); }
+    source-clicked => { GenresPage.source-clicked(); }
+    album-clicked(index) => { GenresPage.album-clicked(index); }
+    artist-clicked(index) => { GenresPage.artist-clicked(index); }
+    station-clicked(index) => { GenresPage.station-clicked(index); }
+    subgenre-clicked(index) => { GenresPage.subgenre-clicked(index); }
+    albums-see-all-clicked => { GenresPage.albums-see-all-clicked(); }
+    artists-see-all-clicked => { GenresPage.artists-see-all-clicked(); }
+    stations-see-all-clicked => { GenresPage.stations-see-all-clicked(); }
+}

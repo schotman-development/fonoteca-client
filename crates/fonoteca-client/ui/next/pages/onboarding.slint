@@ -1,0 +1,78 @@
+import { OpeningScreen, ServerScreen, SignInScreen, ListenBrainzScreen, FoundServer, ServerSearch, SignInMethod } from "../../design/screens/onboarding.slint";
+import { Chrome } from "../chrome.slint";
+import { Step } from "../route.slint";
+
+export { FoundServer, ServerSearch, SignInMethod }
+
+export global OnboardingPage {
+    in property <ServerSearch> search: ServerSearch.looking;
+    in property <[FoundServer]> servers;
+    in-out property <string> address;
+    in-out property <SignInMethod> method: SignInMethod.api-key;
+    in property <bool> connection-is-plain;
+    // The secrets are emptied whenever the step changes.
+    in-out property <string> api-key;
+    in-out property <string> username;
+    in-out property <string> password;
+    in-out property <string> token;
+    // Why the sign-in or the token was refused.
+    in-out property <string> error;
+
+    // The app has started: shows the library when a sign-in was kept, else the first question.
+    callback begin();
+    callback server-chosen(int);
+    callback look-again();
+    callback type-address();
+    callback address-entered();
+    // One step towards the first question, from the screen's Back or Escape.
+    callback back();
+    callback sign-in();
+    callback connect-listenbrainz();
+    callback skip-listenbrainz();
+}
+
+export component OnboardingRoute {
+    if Chrome.step == Step.opening: OpeningScreen {
+        width: root.width;
+        height: root.height;
+        form: Chrome.form;
+    }
+    if Chrome.step == Step.server: ServerScreen {
+        width: root.width;
+        height: root.height;
+        form: Chrome.form;
+        search: OnboardingPage.search;
+        servers: OnboardingPage.servers;
+        address <=> OnboardingPage.address;
+        server-chosen(index) => { OnboardingPage.server-chosen(index); }
+        look-again => { OnboardingPage.look-again(); }
+        type-address-clicked => { OnboardingPage.type-address(); }
+        continue-clicked => { OnboardingPage.address-entered(); }
+        back-clicked => { OnboardingPage.back(); }
+    }
+    if Chrome.step == Step.sign-in: SignInScreen {
+        width: root.width;
+        height: root.height;
+        form: Chrome.form;
+        address: OnboardingPage.address;
+        connection-is-plain: OnboardingPage.connection-is-plain;
+        method <=> OnboardingPage.method;
+        api-key <=> OnboardingPage.api-key;
+        username <=> OnboardingPage.username;
+        password <=> OnboardingPage.password;
+        error-message: OnboardingPage.error;
+        changed method => { OnboardingPage.error = ""; }
+        sign-in-clicked => { OnboardingPage.sign-in(); }
+        back-clicked => { OnboardingPage.back(); }
+    }
+    if Chrome.step == Step.listenbrainz: ListenBrainzScreen {
+        width: root.width;
+        height: root.height;
+        form: Chrome.form;
+        token <=> OnboardingPage.token;
+        error-message: OnboardingPage.error;
+        connect-clicked => { OnboardingPage.connect-listenbrainz(); }
+        back-clicked => { OnboardingPage.back(); }
+        skip-clicked => { OnboardingPage.skip-listenbrainz(); }
+    }
+}

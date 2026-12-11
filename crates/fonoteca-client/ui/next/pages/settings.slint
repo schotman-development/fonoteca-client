@@ -1,0 +1,216 @@
+import { SettingsScreen, LibraryScreen, ListenBrainzScreen, AppearanceScreen, ColourScheme, PlaybackScreen, DownloadsScreen as DownloadSettingsScreen, LyricsSettingsScreen, ListChoice } from "../../design/screens/settings-account.slint";
+import { AccentColour } from "../../design/actions.slint";
+import { SeekLook } from "../../design/player.slint";
+import { SettingPicker } from "setting-picker.slint";
+import { Chrome } from "../chrome.slint";
+
+export global SettingsPage {
+    callback page-opened(int);
+    callback settings-page-selected(int);
+
+    in property <string> library-status;
+    in property <bool> scanning;
+    in property <bool> is-admin: true;
+    callback scan-clicked();
+
+    in property <string> listenbrainz-status;
+    in property <bool> has-token;
+    in-out property <string> token;
+    in property <bool> token-refused;
+    callback token-saved();
+    callback token-removed();
+
+    in property <ColourScheme> scheme;
+    in property <AccentColour> accent;
+    in property <string> accent-name;
+    in property <SeekLook> seek-look;
+    in property <[float]> sample-peaks;
+    in property <float> sample-progress;
+    callback scheme-picked(ColourScheme);
+    callback accent-picked(AccentColour);
+    callback seek-look-picked(SeekLook);
+
+    in property <bool> keep-playing;
+    in property <bool> has-exclusive-mode;
+    in property <string> exclusive-mode-device;
+    in property <bool> exclusive-mode;
+    in property <string> leveling-value;
+    in property <string> streaming-value;
+    in property <string> wifi-format;
+    in property <string> wifi-bitrate;
+    in property <string> mobile-format;
+    in property <string> mobile-bitrate;
+    callback keep-playing-toggled(bool);
+    callback exclusive-mode-toggled(bool);
+    callback leveling-clicked();
+    callback streaming-clicked();
+    callback wifi-format-clicked();
+    callback wifi-bitrate-clicked();
+    callback mobile-format-clicked();
+    callback mobile-bitrate-clicked();
+
+    in property <bool> has-downloads;
+    in property <string> used-label;
+    in property <string> waiting-label;
+    in property <string> quality-value;
+    in property <string> size-limit-value;
+    in property <bool> over-mobile-data;
+    in property <bool> remove-all-open;
+    callback quality-clicked();
+    callback size-limit-clicked();
+    callback mobile-data-toggled(bool);
+    callback remove-all-clicked();
+    callback remove-all-confirmed();
+    callback remove-all-cancelled();
+
+    in property <bool> lookup-on;
+    callback lookup-toggled(bool);
+
+    // The list a select offers; no title while none is open.
+    in property <string> picker-title;
+    in property <[ListChoice]> picker-choices;
+    callback picked(int);
+    callback picker-dismissed();
+}
+
+export component SettingsRoute inherits SettingsScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    page-opened(index) => { SettingsPage.page-opened(index); }
+}
+
+export component SettingLibraryRoute inherits LibraryScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    status: SettingsPage.library-status;
+    scanning: SettingsPage.scanning;
+    is-admin: SettingsPage.is-admin;
+    scan-clicked => { SettingsPage.scan-clicked(); }
+    settings-page-selected(index) => { SettingsPage.settings-page-selected(index); }
+}
+
+export component SettingListenbrainzRoute inherits ListenBrainzScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    status: SettingsPage.listenbrainz-status;
+    has-token: SettingsPage.has-token;
+    token-refused: SettingsPage.token-refused;
+    token <=> SettingsPage.token;
+    token-saved => { SettingsPage.token-saved(); }
+    token-removed => { SettingsPage.token-removed(); }
+    settings-page-selected(index) => { SettingsPage.settings-page-selected(index); }
+}
+
+export component SettingAppearanceRoute inherits AppearanceScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    scheme: SettingsPage.scheme;
+    accent: SettingsPage.accent;
+    accent-name: SettingsPage.accent-name;
+    seek-look: SettingsPage.seek-look;
+    sample-peaks: SettingsPage.sample-peaks;
+    sample-progress: SettingsPage.sample-progress;
+    scheme-picked(scheme) => { SettingsPage.scheme-picked(scheme); }
+    accent-picked(accent) => { SettingsPage.accent-picked(accent); }
+    seek-look-picked(look) => { SettingsPage.seek-look-picked(look); }
+    settings-page-selected(index) => { SettingsPage.settings-page-selected(index); }
+}
+
+export component SettingPlaybackRoute inherits PlaybackScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    keep-playing: SettingsPage.keep-playing;
+    has-exclusive-mode: SettingsPage.has-exclusive-mode;
+    exclusive-mode-device: SettingsPage.exclusive-mode-device;
+    exclusive-mode: SettingsPage.exclusive-mode;
+    leveling-value: SettingsPage.leveling-value;
+    streaming-value: SettingsPage.streaming-value;
+    wifi-format: SettingsPage.wifi-format;
+    wifi-bitrate: SettingsPage.wifi-bitrate;
+    mobile-format: SettingsPage.mobile-format;
+    mobile-bitrate: SettingsPage.mobile-bitrate;
+    keep-playing-toggled(on) => { SettingsPage.keep-playing-toggled(on); }
+    exclusive-mode-toggled(on) => { SettingsPage.exclusive-mode-toggled(on); }
+    leveling-clicked => { SettingsPage.leveling-clicked(); }
+    streaming-clicked => { SettingsPage.streaming-clicked(); }
+    wifi-format-clicked => { SettingsPage.wifi-format-clicked(); }
+    wifi-bitrate-clicked => { SettingsPage.wifi-bitrate-clicked(); }
+    mobile-format-clicked => { SettingsPage.mobile-format-clicked(); }
+    mobile-bitrate-clicked => { SettingsPage.mobile-bitrate-clicked(); }
+    settings-page-selected(index) => { SettingsPage.settings-page-selected(index); }
+
+    if SettingsPage.picker-title != "": SettingPicker {
+        width: root.width;
+        height: root.height;
+        form: Chrome.form;
+        title: SettingsPage.picker-title;
+        choices: SettingsPage.picker-choices;
+        picked(index) => { SettingsPage.picked(index); }
+        dismissed => { SettingsPage.picker-dismissed(); }
+    }
+}
+
+export component SettingDownloadsRoute inherits DownloadSettingsScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    has-downloads: SettingsPage.has-downloads;
+    used-label: SettingsPage.used-label;
+    waiting-label: SettingsPage.waiting-label;
+    quality-value: SettingsPage.quality-value;
+    size-limit-value: SettingsPage.size-limit-value;
+    over-mobile-data: SettingsPage.over-mobile-data;
+    remove-all-open: SettingsPage.remove-all-open;
+    quality-clicked => { SettingsPage.quality-clicked(); }
+    size-limit-clicked => { SettingsPage.size-limit-clicked(); }
+    mobile-data-toggled(on) => { SettingsPage.mobile-data-toggled(on); }
+    remove-all-clicked => { SettingsPage.remove-all-clicked(); }
+    remove-all-confirmed => { SettingsPage.remove-all-confirmed(); }
+    remove-all-cancelled => { SettingsPage.remove-all-cancelled(); }
+    settings-page-selected(index) => { SettingsPage.settings-page-selected(index); }
+
+    if SettingsPage.picker-title != "": SettingPicker {
+        width: root.width;
+        height: root.height;
+        form: Chrome.form;
+        title: SettingsPage.picker-title;
+        choices: SettingsPage.picker-choices;
+        picked(index) => { SettingsPage.picked(index); }
+        dismissed => { SettingsPage.picker-dismissed(); }
+    }
+}
+
+export component SettingLyricsRoute inherits LyricsSettingsScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    lookup-on: SettingsPage.lookup-on;
+    lookup-toggled(on) => { SettingsPage.lookup-toggled(on); }
+    settings-page-selected(index) => { SettingsPage.settings-page-selected(index); }
+}

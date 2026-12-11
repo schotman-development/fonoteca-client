@@ -1,0 +1,190 @@
+import { SoundProcessingScreen, HeadphonePresetsScreen, EqBandEntry, EqPoint, MenuAction, ListChoice, HeadphoneEntry, PresetEntry } from "../../design/screens/settings-account.slint";
+import { Form, TextField, DialogLayer, DialogHeading, DialogButtons, DialogAction } from "../../design/overlays.slint";
+import { SettingPicker } from "setting-picker.slint";
+import { SettingsPage } from "settings.slint";
+import { Chrome } from "../chrome.slint";
+
+export global SoundPage {
+    in property <string> preset;
+    in property <string> preset-first-note;
+    in property <string> preset-second-note;
+    in property <string> headroom-value;
+    in property <string> crossfeed-value;
+    in property <string> upsampling-value;
+    in property <bool> eq-on;
+    in property <[EqPoint]> eq-points;
+    in property <[float]> eq-curve;
+    in property <string> picked-band;
+    in-out property <string> preamp;
+    in property <[EqBandEntry]> bands;
+    in property <bool> headroom-open;
+    in property <[ListChoice]> headroom-choices;
+    in property <bool> preset-menu-open;
+    in property <[MenuAction]> preset-actions;
+    in property <int> device-list-line: -1;
+    in property <[MenuAction]> device-actions;
+    in property <bool> save-preset-open;
+    in-out property <string> preset-name;
+    // The design draws no dialog for renaming, so the route adds it.
+    in property <bool> rename-open;
+    in property <bool> paste-open;
+    in-out property <string> autoeq-text;
+    callback preset-clicked();
+    callback preset-menu-clicked();
+    callback preset-action-picked(int);
+    callback device-picked(int);
+    callback headroom-clicked();
+    callback headroom-picked(int);
+    callback crossfeed-clicked();
+    callback upsampling-clicked();
+    callback eq-toggled(bool);
+    callback headphone-presets-clicked();
+    callback paste-autoeq-clicked();
+    callback preamp-edited(string);
+    callback point-picked(int);
+    callback point-moved(int, float, float);
+    callback picked-band-removed();
+    callback band-filter-clicked(int);
+    callback band-hertz-edited(int, string);
+    callback band-gain-edited(int, string);
+    callback band-quality-factor-edited(int, string);
+    callback band-removed(int);
+    callback band-added();
+    callback preset-saved();
+    callback preset-renamed();
+    callback preset-save-cancelled();
+    callback autoeq-used();
+    callback paste-cancelled();
+
+    in property <string> directory-note;
+    in-out property <string> search;
+    in property <string> found-label;
+    in property <[HeadphoneEntry]> headphones;
+    in property <int> picked-headphone: -1;
+    in property <[PresetEntry]> presets;
+    // Each preset's source, in the order of `presets`.
+    in property <[string]> preset-links;
+    callback search-edited(string);
+    callback headphone-clicked(int);
+    callback preset-loaded(int);
+    callback catalogue-loaded();
+
+    in property <string> picker-title;
+    in property <[ListChoice]> picker-choices;
+    callback picked(int);
+    callback picker-dismissed();
+}
+
+export component SettingSoundRoute inherits SoundProcessingScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    preset: SoundPage.preset;
+    preset-first-note: SoundPage.preset-first-note;
+    preset-second-note: SoundPage.preset-second-note;
+    headroom-value: SoundPage.headroom-value;
+    crossfeed-value: SoundPage.crossfeed-value;
+    upsampling-value: SoundPage.upsampling-value;
+    eq-on: SoundPage.eq-on;
+    eq-points: SoundPage.eq-points;
+    eq-curve: SoundPage.eq-curve;
+    picked-band: SoundPage.picked-band;
+    bands: SoundPage.bands;
+    headroom-open: SoundPage.headroom-open;
+    headroom-choices: SoundPage.headroom-choices;
+    preset-menu-open: SoundPage.preset-menu-open;
+    preset-actions: SoundPage.preset-actions;
+    device-list-line: SoundPage.device-list-line;
+    device-actions: SoundPage.device-actions;
+    save-preset-open: SoundPage.save-preset-open;
+    paste-open: SoundPage.paste-open;
+    preamp <=> SoundPage.preamp;
+    preset-name <=> SoundPage.preset-name;
+    autoeq-text <=> SoundPage.autoeq-text;
+    preset-clicked => { SoundPage.preset-clicked(); }
+    preset-menu-clicked => { SoundPage.preset-menu-clicked(); }
+    headroom-clicked => { SoundPage.headroom-clicked(); }
+    crossfeed-clicked => { SoundPage.crossfeed-clicked(); }
+    upsampling-clicked => { SoundPage.upsampling-clicked(); }
+    headphone-presets-clicked => { SoundPage.headphone-presets-clicked(); }
+    paste-autoeq-clicked => { SoundPage.paste-autoeq-clicked(); }
+    picked-band-removed => { SoundPage.picked-band-removed(); }
+    band-added => { SoundPage.band-added(); }
+    preset-saved => { SoundPage.preset-saved(); }
+    preset-save-cancelled => { SoundPage.preset-save-cancelled(); }
+    autoeq-used => { SoundPage.autoeq-used(); }
+    paste-cancelled => { SoundPage.paste-cancelled(); }
+    preset-action-picked(index) => { SoundPage.preset-action-picked(index); }
+    device-picked(index) => { SoundPage.device-picked(index); }
+    headroom-picked(index) => { SoundPage.headroom-picked(index); }
+    eq-toggled(on) => { SoundPage.eq-toggled(on); }
+    point-picked(number) => { SoundPage.point-picked(number); }
+    point-moved(number, hertz, gain) => { SoundPage.point-moved(number, hertz, gain); }
+    band-filter-clicked(index) => { SoundPage.band-filter-clicked(index); }
+    band-hertz-edited(index, text) => { SoundPage.band-hertz-edited(index, text); }
+    band-gain-edited(index, text) => { SoundPage.band-gain-edited(index, text); }
+    band-quality-factor-edited(index, text) => { SoundPage.band-quality-factor-edited(index, text); }
+    band-removed(index) => { SoundPage.band-removed(index); }
+    settings-page-selected(index) => { SettingsPage.settings-page-selected(index); }
+    changed preamp => { SoundPage.preamp-edited(self.preamp); }
+
+    if SoundPage.picker-title != "": SettingPicker {
+        width: root.width;
+        height: root.height;
+        form: Chrome.form;
+        title: SoundPage.picker-title;
+        choices: SoundPage.picker-choices;
+        picked(index) => { SoundPage.picked(index); }
+        dismissed => { SoundPage.picker-dismissed(); }
+    }
+
+    if SoundPage.rename-open: DialogLayer {
+        width: root.width;
+        height: root.height;
+        form: Chrome.form;
+        DialogHeading {
+            form: Chrome.form;
+            title: @tr("Rename preset");
+        }
+        TextField {
+            form: Chrome.form;
+            label: @tr("Name");
+            text <=> SoundPage.preset-name;
+            autofocus: true;
+        }
+        DialogButtons {
+            form: Chrome.form;
+            action: DialogAction.primary;
+            action-label: @tr("Rename");
+            action-enabled: SoundPage.preset-name != "";
+            confirmed => { SoundPage.preset-renamed(); }
+            cancelled => { SoundPage.preset-save-cancelled(); }
+        }
+    }
+}
+
+export component SettingHeadphonesRoute inherits HeadphonePresetsScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    opra-logo: @image-url("../../../data/opra-logo.png");
+    directory-note: SoundPage.directory-note;
+    found-label: SoundPage.found-label;
+    headphones: SoundPage.headphones;
+    picked-headphone: SoundPage.picked-headphone;
+    presets: SoundPage.presets;
+    search <=> SoundPage.search;
+    headphone-clicked(index) => { SoundPage.headphone-clicked(index); }
+    preset-loaded(index) => { SoundPage.preset-loaded(index); }
+    settings-page-selected(index) => { SettingsPage.settings-page-selected(index); }
+    changed search => { SoundPage.search-edited(self.search); }
+    opra-address-clicked => { Platform.open-url("https://github.com/opra-project/OPRA"); }
+    preset-distributor-clicked(index) => { Platform.open-url("https://github.com/opra-project/OPRA"); }
+    preset-source-clicked(index) => { Platform.open-url(SoundPage.preset-links[index]); }
+}

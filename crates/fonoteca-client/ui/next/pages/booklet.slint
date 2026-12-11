@@ -1,0 +1,30 @@
+import { BookletScreen } from "../../design/screens/album-detail/booklet.slint";
+import { Chrome } from "../chrome.slint";
+
+export global BookletPage {
+    in property <string> title;
+    in property <string> position;
+    in property <image> page;
+    in property <bool> page-not-drawn;
+    in property <bool> has-previous;
+    in property <bool> has-next;
+    callback closed();
+    callback previous-clicked();
+    callback next-clicked();
+    callback try-again-clicked();
+}
+
+export component BookletRoute inherits BookletScreen {
+    form: Chrome.form;
+    title: BookletPage.title;
+    position: BookletPage.position;
+    page: BookletPage.page;
+    page-not-drawn: BookletPage.page-not-drawn;
+    has-previous: BookletPage.has-previous;
+    has-next: BookletPage.has-next;
+
+    closed => { BookletPage.closed(); }
+    previous-clicked => { BookletPage.previous-clicked(); }
+    next-clicked => { BookletPage.next-clicked(); }
+    try-again-clicked => { BookletPage.try-again-clicked(); }
+}

@@ -1,0 +1,47 @@
+import { AccountScreen, AccountFactEntry } from "../../design/screens/settings-account.slint";
+import { Chrome } from "../chrome.slint";
+
+export global AccountPage {
+    in property <string> initials;
+    in property <string> headline;
+    in property <string> kept;
+    in property <[AccountFactEntry]> facts;
+    in property <string> sign-out-label;
+    in property <bool> password-open;
+    in-out property <string> new-password;
+    in-out property <string> repeat-password;
+    in property <string> password-problem;
+    in property <bool> can-change-password;
+    callback sign-out-clicked();
+    callback change-password-clicked();
+    callback change-server-clicked();
+    callback password-edited(string, string);
+    callback password-changed();
+    callback password-cancelled();
+}
+
+export component AccountRoute inherits AccountScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    initials: AccountPage.initials;
+    headline: AccountPage.headline;
+    kept: AccountPage.kept;
+    facts: AccountPage.facts;
+    sign-out-label: AccountPage.sign-out-label;
+    password-open: AccountPage.password-open;
+    password-problem: AccountPage.password-problem;
+    can-change-password: AccountPage.can-change-password;
+    new-password <=> AccountPage.new-password;
+    repeat-password <=> AccountPage.repeat-password;
+    sign-out-clicked => { AccountPage.sign-out-clicked(); }
+    change-password-clicked => { AccountPage.change-password-clicked(); }
+    change-server-clicked => { AccountPage.change-server-clicked(); }
+    password-changed => { AccountPage.password-changed(); }
+    password-cancelled => { AccountPage.password-cancelled(); }
+    changed new-password => { AccountPage.password-edited(self.new-password, self.repeat-password); }
+    changed repeat-password => { AccountPage.password-edited(self.new-password, self.repeat-password); }
+}

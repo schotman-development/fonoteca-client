@@ -1,0 +1,121 @@
+import { AlbumScreen, AlbumCredit, AlbumMenu } from "../../design/screens/album-detail/album.slint";
+import { ClassicalAlbumScreen } from "../../design/screens/album-detail/classical-album.slint";
+import { AlbumEntry } from "../../design/screens/album-detail/parts.slint";
+import { TileSummary } from "../../design/media.slint";
+import { Chrome } from "../chrome.slint";
+
+export { AlbumEntry, AlbumCredit, AlbumMenu }
+
+// The album and the classical album show the same album, so they share one page.
+export global AlbumPage {
+    in property <string> kind;
+    in property <string> title;
+    in property <string> names;
+    in property <string> facts;
+    in property <image> art;
+    in property <string> about;
+    in property <string> source-name;
+    in property <string> download-icon: "download";
+    in property <bool> has-booklet;
+    in property <int> rating;
+    in property <[AlbumEntry]> entries;
+    in property <[AlbumCredit]> credits;
+    in property <[TileSummary]> similar;
+    in property <AlbumMenu> menu;
+    callback play-clicked();
+    callback play-options-clicked();
+    callback download-clicked();
+    callback booklet-clicked();
+    callback more-clicked();
+    callback about-more-clicked();
+    callback source-clicked();
+    callback entry-clicked(int);
+    callback entry-heart-clicked(int);
+    callback entry-menu-clicked(int);
+    callback credit-clicked(int);
+    callback credits-back-clicked();
+    callback credits-forward-clicked();
+    callback similar-clicked(int);
+    callback play-next-clicked();
+    callback add-to-queue-clicked();
+    callback shuffle-now-clicked();
+    callback shuffle-next-clicked();
+    callback shuffle-last-clicked();
+    callback start-radio-clicked();
+    callback rated(int);
+    callback add-to-playlist-clicked();
+    callback tags-clicked();
+    callback menu-dismissed();
+}
+
+export component AlbumRoute inherits AlbumScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    kind: AlbumPage.kind;
+    title: AlbumPage.title;
+    names: AlbumPage.names;
+    facts: AlbumPage.facts;
+    art: AlbumPage.art;
+    about: AlbumPage.about;
+    source-name: AlbumPage.source-name;
+    download-icon: AlbumPage.download-icon;
+    has-booklet: AlbumPage.has-booklet;
+    rating: AlbumPage.rating;
+    entries: AlbumPage.entries;
+    credits: AlbumPage.credits;
+    similar: AlbumPage.similar;
+    menu: AlbumPage.menu;
+
+    play-clicked => { AlbumPage.play-clicked(); }
+    play-options-clicked => { AlbumPage.play-options-clicked(); }
+    download-clicked => { AlbumPage.download-clicked(); }
+    booklet-clicked => { AlbumPage.booklet-clicked(); }
+    more-clicked => { AlbumPage.more-clicked(); }
+    about-more-clicked => { AlbumPage.about-more-clicked(); }
+    source-clicked => { AlbumPage.source-clicked(); }
+    entry-clicked(row) => { AlbumPage.entry-clicked(row); }
+    entry-heart-clicked(row) => { AlbumPage.entry-heart-clicked(row); }
+    entry-menu-clicked(row) => { AlbumPage.entry-menu-clicked(row); }
+    credit-clicked(row) => { AlbumPage.credit-clicked(row); }
+    credits-back-clicked => { AlbumPage.credits-back-clicked(); }
+    credits-forward-clicked => { AlbumPage.credits-forward-clicked(); }
+    similar-clicked(row) => { AlbumPage.similar-clicked(row); }
+    play-next-clicked => { AlbumPage.play-next-clicked(); }
+    add-to-queue-clicked => { AlbumPage.add-to-queue-clicked(); }
+    shuffle-now-clicked => { AlbumPage.shuffle-now-clicked(); }
+    shuffle-next-clicked => { AlbumPage.shuffle-next-clicked(); }
+    shuffle-last-clicked => { AlbumPage.shuffle-last-clicked(); }
+    start-radio-clicked => { AlbumPage.start-radio-clicked(); }
+    rated(stars) => { AlbumPage.rated(stars); }
+    add-to-playlist-clicked => { AlbumPage.add-to-playlist-clicked(); }
+    tags-clicked => { AlbumPage.tags-clicked(); }
+    menu-dismissed => { AlbumPage.menu-dismissed(); }
+}
+
+export component ClassicalAlbumRoute inherits ClassicalAlbumScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    kind: AlbumPage.kind;
+    title: AlbumPage.title;
+    names: AlbumPage.names;
+    facts: AlbumPage.facts;
+    art: AlbumPage.art;
+    download-icon: AlbumPage.download-icon;
+    entries: AlbumPage.entries;
+
+    play-clicked => { AlbumPage.play-clicked(); }
+    play-options-clicked => { AlbumPage.play-options-clicked(); }
+    download-clicked => { AlbumPage.download-clicked(); }
+    more-clicked => { AlbumPage.more-clicked(); }
+    entry-clicked(row) => { AlbumPage.entry-clicked(row); }
+    entry-heart-clicked(row) => { AlbumPage.entry-heart-clicked(row); }
+    entry-menu-clicked(row) => { AlbumPage.entry-menu-clicked(row); }
+}

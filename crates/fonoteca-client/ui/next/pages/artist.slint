@@ -1,0 +1,83 @@
+import { ArtistScreen, ArtistTab, ArtistFact, TopTrack } from "../../design/screens/artists/artist.slint";
+import { TileSection } from "../../design/screens/artists/parts.slint";
+import { Chrome } from "../chrome.slint";
+
+export { ArtistTab, ArtistFact, TopTrack, TileSection }
+
+export global ArtistPage {
+    in property <ArtistTab> tab: ArtistTab.overview;
+    in property <bool> more-open;
+    in property <image> banner;
+    in property <image> picture;
+    in property <string> name;
+    in property <string> album-count;
+    in property <int> rating;
+    in property <[string]> biography;
+    in property <string> source-name;
+    in property <[ArtistFact]> facts;
+    in property <[TopTrack]> top-tracks;
+    in property <bool> top-tracks-expanded;
+    in property <[TileSection]> overview-shelves;
+    in property <[TileSection]> about-shelves;
+    in property <[TileSection]> release-sections;
+    callback tab-selected(ArtistTab);
+    callback play-clicked();
+    callback play-options-clicked();
+    callback radio-clicked();
+    callback more-clicked();
+    callback rated(int);
+    callback read-more-clicked();
+    callback source-clicked();
+    callback track-clicked(int);
+    callback track-heart-clicked(int);
+    callback track-menu-clicked(int);
+    callback show-more-clicked();
+    callback overview-tile-clicked(int, int);
+    callback overview-see-all-clicked(int);
+    callback about-tile-clicked(int, int);
+    callback about-see-all-clicked(int);
+    callback release-clicked(int, int);
+    callback release-see-all-clicked(int);
+}
+
+export component ArtistRoute inherits ArtistScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+
+    tab: ArtistPage.tab;
+    more-open: ArtistPage.more-open;
+    banner: ArtistPage.banner;
+    picture: ArtistPage.picture;
+    name: ArtistPage.name;
+    album-count: ArtistPage.album-count;
+    rating: ArtistPage.rating;
+    biography: ArtistPage.biography;
+    source-name: ArtistPage.source-name;
+    facts: ArtistPage.facts;
+    top-tracks: ArtistPage.top-tracks;
+    top-tracks-expanded: ArtistPage.top-tracks-expanded;
+    overview-shelves: ArtistPage.overview-shelves;
+    about-shelves: ArtistPage.about-shelves;
+    release-sections: ArtistPage.release-sections;
+
+    tab-selected(tab) => { ArtistPage.tab-selected(tab); }
+    play-clicked => { ArtistPage.play-clicked(); }
+    play-options-clicked => { ArtistPage.play-options-clicked(); }
+    radio-clicked => { ArtistPage.radio-clicked(); }
+    more-clicked => { ArtistPage.more-clicked(); }
+    rated(stars) => { ArtistPage.rated(stars); }
+    read-more-clicked => { ArtistPage.read-more-clicked(); }
+    source-clicked => { ArtistPage.source-clicked(); }
+    track-clicked(row) => { ArtistPage.track-clicked(row); }
+    track-heart-clicked(row) => { ArtistPage.track-heart-clicked(row); }
+    track-menu-clicked(row) => { ArtistPage.track-menu-clicked(row); }
+    show-more-clicked => { ArtistPage.show-more-clicked(); }
+    overview-tile-clicked(section, row) => { ArtistPage.overview-tile-clicked(section, row); }
+    overview-see-all-clicked(section) => { ArtistPage.overview-see-all-clicked(section); }
+    about-tile-clicked(section, row) => { ArtistPage.about-tile-clicked(section, row); }
+    about-see-all-clicked(section) => { ArtistPage.about-see-all-clicked(section); }
+    release-clicked(section, row) => { ArtistPage.release-clicked(section, row); }
+    release-see-all-clicked(section) => { ArtistPage.release-see-all-clicked(section); }
+}

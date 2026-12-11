@@ -26,6 +26,8 @@ mod lyrics;
 mod media;
 #[cfg(target_os = "android")]
 mod network;
+#[cfg(feature = "next")]
+mod next;
 mod offline;
 #[cfg(not(target_family = "wasm"))]
 mod opra;
@@ -59,6 +61,9 @@ use serde::{Deserialize, Serialize};
 
 /// How a seek bar draws its waveform, which the workbench's need too.
 pub use waveform::path as waveform_path;
+
+#[cfg(feature = "next")]
+pub use next::main as next_main;
 
 /// What the onboarding sets up, kept by [`store`].
 #[derive(Clone, Serialize, Deserialize)]

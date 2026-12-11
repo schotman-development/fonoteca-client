@@ -1,0 +1,105 @@
+import { AlbumsScreen, FilterRule, FilterPicker, ListChoice, PickerValue } from "../../design/screens/albums.slint";
+import { TileSummary } from "../../design/media.slint";
+import { Chrome } from "../chrome.slint";
+
+export global AlbumsPage {
+    in property <string> album-count;
+    in property <[TileSummary]> albums;
+    in property <string> sort-label;
+    in property <bool> sort-open;
+    in property <[ListChoice]> sort-choices;
+    in property <bool> filters-active;
+    in property <bool> filters-open;
+    in property <string> match-label;
+    in property <bool> favorites-only;
+    in property <[FilterRule]> rules;
+    in property <FilterPicker> picker;
+    in property <string> picker-title;
+    in property <string> picker-placeholder;
+    in property <[PickerValue]> picker-values;
+    in property <[ListChoice]> preset-choices;
+    in property <[ListChoice]> field-choices;
+    in property <[ListChoice]> saved-filter-choices;
+    in property <string> scope-label;
+    in-out property <string> picker-search;
+    in-out property <string> saved-filter-name;
+    in-out property <string> filter-text;
+    callback filter-edited(string);
+    callback picker-search-edited(string);
+    callback album-clicked(int);
+    callback sort-clicked();
+    callback sort-picked(int);
+    callback filters-clicked();
+    callback filters-done();
+    callback filters-cleared();
+    callback match-clicked();
+    callback favorites-toggled(bool);
+    callback rule-field-clicked(int);
+    callback rule-operator-clicked(int);
+    callback rule-value-edited(int, string);
+    callback rule-value-clicked(int);
+    callback rule-removed(int);
+    callback rule-added();
+    callback saved-filters-clicked();
+    callback saved-filter-saved();
+    callback saved-filter-picked(int);
+    callback value-picked(int);
+    callback preset-picked(int);
+    callback field-picked(int);
+    callback picker-closed();
+    callback scope-cleared();
+}
+
+export component AlbumsRoute inherits AlbumsScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    album-count: AlbumsPage.album-count;
+    albums: AlbumsPage.albums;
+    sort-label: AlbumsPage.sort-label;
+    sort-open: AlbumsPage.sort-open;
+    sort-choices: AlbumsPage.sort-choices;
+    filters-active: AlbumsPage.filters-active;
+    filters-open: AlbumsPage.filters-open;
+    match-label: AlbumsPage.match-label;
+    favorites-only: AlbumsPage.favorites-only;
+    rules: AlbumsPage.rules;
+    picker: AlbumsPage.picker;
+    picker-title: AlbumsPage.picker-title;
+    picker-placeholder: AlbumsPage.picker-placeholder;
+    picker-values: AlbumsPage.picker-values;
+    preset-choices: AlbumsPage.preset-choices;
+    field-choices: AlbumsPage.field-choices;
+    saved-filter-choices: AlbumsPage.saved-filter-choices;
+    scope-label: AlbumsPage.scope-label;
+    picker-search <=> AlbumsPage.picker-search;
+    saved-filter-name <=> AlbumsPage.saved-filter-name;
+    filter-text <=> AlbumsPage.filter-text;
+    changed picker-search => { AlbumsPage.picker-search-edited(self.picker-search); }
+    changed filter-text => { AlbumsPage.filter-edited(self.filter-text); }
+    album-clicked(row) => { AlbumsPage.album-clicked(row); }
+    sort-clicked => { AlbumsPage.sort-clicked(); }
+    sort-picked(choice) => { AlbumsPage.sort-picked(choice); }
+    filters-clicked => { AlbumsPage.filters-clicked(); }
+    filters-done => { AlbumsPage.filters-done(); }
+    filters-cleared => { AlbumsPage.filters-cleared(); }
+    match-clicked => { AlbumsPage.match-clicked(); }
+    favorites-toggled(chosen) => { AlbumsPage.favorites-toggled(chosen); }
+    rule-field-clicked(rule) => { AlbumsPage.rule-field-clicked(rule); }
+    rule-operator-clicked(rule) => { AlbumsPage.rule-operator-clicked(rule); }
+    rule-value-edited(rule, text) => { AlbumsPage.rule-value-edited(rule, text); }
+    rule-value-clicked(rule) => { AlbumsPage.rule-value-clicked(rule); }
+    rule-removed(rule) => { AlbumsPage.rule-removed(rule); }
+    rule-added => { AlbumsPage.rule-added(); }
+    saved-filters-clicked => { AlbumsPage.saved-filters-clicked(); }
+    saved-filter-saved => { AlbumsPage.saved-filter-saved(); }
+    saved-filter-picked(choice) => { AlbumsPage.saved-filter-picked(choice); }
+    value-picked(choice) => { AlbumsPage.value-picked(choice); }
+    preset-picked(choice) => { AlbumsPage.preset-picked(choice); }
+    field-picked(choice) => { AlbumsPage.field-picked(choice); }
+    picker-closed => { AlbumsPage.picker-closed(); }
+    scope-cleared => { AlbumsPage.scope-cleared(); }
+}

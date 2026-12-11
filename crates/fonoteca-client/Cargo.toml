@@ -8,10 +8,16 @@ publish = false
 default-run = "fonoteca-client"
 
 [features]
-# The rewritten UI, built beside this one.
-next = []
+# The rewritten UI (ui/next, src/next), which the `next` binary runs.
+next = ["dep:fonoteca-next-ui"]
+
+[[bin]]
+name = "next"
+path = "src/bin/next.rs"
+required-features = ["next"]
 
 [dependencies]
+fonoteca-next-ui = { path = "../next-ui", optional = true }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 listenbrainz = { path = "../listenbrainz" }
 opensubsonic = { path = "../opensubsonic" }

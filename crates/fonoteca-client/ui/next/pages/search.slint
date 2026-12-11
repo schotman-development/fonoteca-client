@@ -1,0 +1,53 @@
+import { SearchScreen, SearchSection, TrackResult, CompositionResult } from "../../design/screens/home-browse-search/search.slint";
+import { TileSummary } from "../../design/media.slint";
+import { Chrome } from "../chrome.slint";
+
+export { SearchSection, TrackResult, CompositionResult }
+
+export global SearchPage {
+    in property <[TileSummary]> artists;
+    in property <[TileSummary]> albums;
+    in property <[TrackResult]> tracks;
+    in property <[TileSummary]> composers;
+    in property <[CompositionResult]> compositions;
+    in property <[TileSummary]> playlist-results;
+    in property <[TileSummary]> saved-stations;
+    in property <[TileSummary]> radio-directory;
+    callback query-edited(string);
+    callback tile-clicked(SearchSection, int);
+    callback track-clicked(int);
+    callback track-menu-clicked(int);
+    callback track-loved-toggled(int);
+    callback composition-clicked(int);
+    callback composition-menu-clicked(int);
+    callback composition-loved-toggled(int);
+}
+
+export component SearchRoute inherits SearchScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+    // The design draws no step after the app's name here.
+    crumbs: [];
+
+    artists: SearchPage.artists;
+    albums: SearchPage.albums;
+    tracks: SearchPage.tracks;
+    composers: SearchPage.composers;
+    compositions: SearchPage.compositions;
+    playlist-results: SearchPage.playlist-results;
+    saved-stations: SearchPage.saved-stations;
+    radio-directory: SearchPage.radio-directory;
+
+    // A phone types in its own field, which the shell's watch over the top bar leaves out.
+    changed query => { SearchPage.query-edited(self.query); }
+    tile-clicked(section, index) => { SearchPage.tile-clicked(section, index); }
+    track-clicked(index) => { SearchPage.track-clicked(index); }
+    track-menu-clicked(index) => { SearchPage.track-menu-clicked(index); }
+    track-loved-toggled(index) => { SearchPage.track-loved-toggled(index); }
+    composition-clicked(index) => { SearchPage.composition-clicked(index); }
+    composition-menu-clicked(index) => { SearchPage.composition-menu-clicked(index); }
+    composition-loved-toggled(index) => { SearchPage.composition-loved-toggled(index); }
+}

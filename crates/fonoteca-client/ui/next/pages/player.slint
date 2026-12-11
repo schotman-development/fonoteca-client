@@ -1,0 +1,151 @@
+import { QueueScreen, QueueEntry, QueueMenuEntry, NowPlayingScreen, LyricsScreen, NowPlayingTrack, LyricsContent, LyricsLineText, OutputDevicesScreen, SignalPathScreen, OutputDevice, SignalStep } from "../../design/screens/playback.slint";
+import { SharedChrome } from "../../design/frame.slint";
+import { Chrome } from "../chrome.slint";
+
+export global PlayerPage {
+    in property <NowPlayingTrack> track;
+    in property <bool> lyrics-shown: true;
+    in property <LyricsContent> lyrics-content: LyricsContent.none;
+    in property <[LyricsLineText]> lyrics-lines;
+    in property <string> lyrics-plain-text;
+
+    in property <[QueueEntry]> entries;
+    in property <int> dragged: -1;
+    in property <int> drop-before: -1;
+    in property <int> menu-index: -1;
+    in property <[QueueMenuEntry]> menu-entries;
+    in property <length> menu-y;
+    in property <string> selection-label;
+    in property <bool> selection-menu-open;
+    in property <[QueueMenuEntry]> selection-menu-entries;
+
+    in property <[OutputDevice]> devices;
+    in property <[SignalStep]> steps;
+
+    callback closed();
+    callback eq-clicked();
+    callback lyrics-toggled();
+    callback line-clicked(int);
+    callback retried();
+    callback favourite-toggled();
+
+    callback entry-clicked(int);
+    callback menu-clicked(int, length);
+    callback menu-dismissed();
+    callback menu-picked(int);
+    callback toggle-clicked(int);
+    callback grip-pressed(int);
+    callback grip-moved(int, length);
+    callback grip-released(int);
+    callback cleared();
+    callback selection-remove-clicked();
+    callback selection-menu-clicked();
+    callback selection-menu-picked(int);
+    callback selection-cleared();
+
+    callback device-picked(int);
+}
+
+export component NowPlayingRoute inherits NowPlayingScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+
+    track: PlayerPage.track;
+    lyrics-shown: PlayerPage.lyrics-shown;
+    lyrics-content: PlayerPage.lyrics-content;
+    lyrics-lines: PlayerPage.lyrics-lines;
+    lyrics-plain-text: PlayerPage.lyrics-plain-text;
+
+    closed => { PlayerPage.closed(); }
+    eq-clicked => { PlayerPage.eq-clicked(); }
+    lyrics-toggled => { PlayerPage.lyrics-toggled(); }
+    line-clicked(index) => { PlayerPage.line-clicked(index); }
+    retried => { PlayerPage.retried(); }
+    favourite-toggled => { PlayerPage.favourite-toggled(); }
+    play-pause => { SharedChrome.play-pause(); }
+    previous => { SharedChrome.previous(); }
+    next => { SharedChrome.next(); }
+    shuffle-toggled => { SharedChrome.shuffle-toggled(); }
+    repeat-cycled => { SharedChrome.repeat-cycled(); }
+    seeked(position) => { SharedChrome.seeked(position); }
+    output-clicked => { SharedChrome.output-clicked(); }
+    queue-clicked => { SharedChrome.queue-clicked(); }
+    signal-path-clicked => { SharedChrome.signal-path-clicked(); }
+}
+
+export component LyricsRoute inherits LyricsScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+
+    content: PlayerPage.lyrics-content;
+    lines: PlayerPage.lyrics-lines;
+    plain-text: PlayerPage.lyrics-plain-text;
+
+    closed => { PlayerPage.closed(); }
+    eq-clicked => { PlayerPage.eq-clicked(); }
+    lyrics-toggled => { PlayerPage.lyrics-toggled(); }
+    line-clicked(index) => { PlayerPage.line-clicked(index); }
+    retried => { PlayerPage.retried(); }
+}
+
+export component QueueRoute inherits QueueScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    entries: PlayerPage.entries;
+    dragged: PlayerPage.dragged;
+    drop-before: PlayerPage.drop-before;
+    menu-index: PlayerPage.menu-index;
+    menu-entries: PlayerPage.menu-entries;
+    menu-y: PlayerPage.menu-y;
+    selection-label: PlayerPage.selection-label;
+    selection-menu-open: PlayerPage.selection-menu-open;
+    selection-menu-entries: PlayerPage.selection-menu-entries;
+
+    closed => { PlayerPage.closed(); }
+    entry-clicked(index) => { PlayerPage.entry-clicked(index); }
+    menu-clicked(index, y) => { PlayerPage.menu-clicked(index, y); }
+    menu-dismissed => { PlayerPage.menu-dismissed(); }
+    menu-picked(index) => { PlayerPage.menu-picked(index); }
+    toggle-clicked(index) => { PlayerPage.toggle-clicked(index); }
+    grip-pressed(index) => { PlayerPage.grip-pressed(index); }
+    grip-moved(index, distance) => { PlayerPage.grip-moved(index, distance); }
+    grip-released(index) => { PlayerPage.grip-released(index); }
+    cleared => { PlayerPage.cleared(); }
+    selection-remove-clicked => { PlayerPage.selection-remove-clicked(); }
+    selection-menu-clicked => { PlayerPage.selection-menu-clicked(); }
+    selection-menu-picked(index) => { PlayerPage.selection-menu-picked(index); }
+    selection-cleared => { PlayerPage.selection-cleared(); }
+}
+
+export component OutputDevicesRoute inherits OutputDevicesScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    track: PlayerPage.track;
+    devices: PlayerPage.devices;
+
+    closed => { PlayerPage.closed(); }
+    device-picked(index) => { PlayerPage.device-picked(index); }
+}
+
+export component SignalPathRoute inherits SignalPathScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    track: PlayerPage.track;
+    steps: PlayerPage.steps;
+
+    closed => { PlayerPage.closed(); }
+}

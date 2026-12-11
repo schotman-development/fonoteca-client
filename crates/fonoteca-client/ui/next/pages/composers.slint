@@ -1,0 +1,131 @@
+import { ComposersScreen } from "../../design/screens/composers-works/composers.slint";
+import { ComposerScreen, ComposerWork } from "../../design/screens/composers-works/composer.slint";
+import { CompositionsScreen, CompositionColumn, CompositionEntry } from "../../design/screens/composers-works/compositions.slint";
+import { CompositionScreen, PerformanceEntry } from "../../design/screens/composers-works/composition.slint";
+import { TileSummary } from "../../design/media.slint";
+import { Chrome } from "../chrome.slint";
+
+export { ComposerWork, CompositionColumn, CompositionEntry, PerformanceEntry }
+
+export global ComposersPage {
+    in property <string> composer-count;
+    in property <[TileSummary]> composers;
+    in-out property <string> filter-text;
+    in property <bool> filters-active;
+    in property <string> sort-label: "Name";
+    callback filter-edited(string);
+    callback composer-clicked(int);
+    callback filters-clicked();
+    callback sort-clicked();
+}
+
+export global ComposerPage {
+    in property <string> name;
+    in property <string> facts;
+    in property <image> picture;
+    in property <[ComposerWork]> works;
+    callback work-clicked(int);
+}
+
+export global CompositionsPage {
+    in property <string> composition-count;
+    in property <[CompositionColumn]> columns;
+    in property <[CompositionEntry]> compositions;
+    in-out property <string> filter-text;
+    in property <bool> filters-active;
+    in property <string> sort-label;
+    // How wide the screen is, which decides how wide the columns are.
+    callback resized(length);
+    callback filter-edited(string);
+    callback composition-clicked(int);
+    callback heart-clicked(int);
+    callback menu-clicked(int);
+    callback column-sorted(int);
+    callback filters-clicked();
+    callback sort-clicked();
+    callback columns-clicked();
+}
+
+export global CompositionPage {
+    in property <string> title;
+    in property <string> composer;
+    in property <string> facts;
+    in property <image> cover;
+    in property <[PerformanceEntry]> performances;
+    callback composer-clicked();
+    callback performance-clicked(int);
+}
+
+export component ComposersRoute inherits ComposersScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    composer-count: ComposersPage.composer-count;
+    composers: ComposersPage.composers;
+    filter-text <=> ComposersPage.filter-text;
+    filters-active: ComposersPage.filters-active;
+    sort-label: ComposersPage.sort-label;
+    changed filter-text => { ComposersPage.filter-edited(self.filter-text); }
+    composer-clicked(row) => { ComposersPage.composer-clicked(row); }
+    filters-clicked => { ComposersPage.filters-clicked(); }
+    sort-clicked => { ComposersPage.sort-clicked(); }
+}
+
+export component ComposerRoute inherits ComposerScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    name: ComposerPage.name;
+    facts: ComposerPage.facts;
+    picture: ComposerPage.picture;
+    works: ComposerPage.works;
+    work-clicked(row) => { ComposerPage.work-clicked(row); }
+}
+
+export component CompositionsRoute inherits CompositionsScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    composition-count: CompositionsPage.composition-count;
+    columns: CompositionsPage.columns;
+    compositions: CompositionsPage.compositions;
+    filter-text <=> CompositionsPage.filter-text;
+    filters-active: CompositionsPage.filters-active;
+    sort-label: CompositionsPage.sort-label;
+
+    init => { CompositionsPage.resized(self.width); }
+    changed width => { CompositionsPage.resized(self.width); }
+    changed filter-text => { CompositionsPage.filter-edited(self.filter-text); }
+    composition-clicked(row) => { CompositionsPage.composition-clicked(row); }
+    heart-clicked(row) => { CompositionsPage.heart-clicked(row); }
+    menu-clicked(row) => { CompositionsPage.menu-clicked(row); }
+    column-sorted(heading) => { CompositionsPage.column-sorted(heading); }
+    filters-clicked => { CompositionsPage.filters-clicked(); }
+    sort-clicked => { CompositionsPage.sort-clicked(); }
+    columns-clicked => { CompositionsPage.columns-clicked(); }
+}
+
+export component CompositionRoute inherits CompositionScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    title: CompositionPage.title;
+    composer: CompositionPage.composer;
+    facts: CompositionPage.facts;
+    cover: CompositionPage.cover;
+    performances: CompositionPage.performances;
+    composer-clicked => { CompositionPage.composer-clicked(); }
+    performance-clicked(row) => { CompositionPage.performance-clicked(row); }
+}

@@ -1622,6 +1622,7 @@ dependencies = [
  "android-native-keyring-store",
  "apple-native-keyring-store",
  "flate2",
+ "fonoteca-next-ui",
  "i-slint-backend-testing",
  "image",
  "jni 0.22.4",
@@ -1640,6 +1641,14 @@ dependencies = [
  "tokio",
  "web-sys",
  "zbus-secret-service-keyring-store",
+]
+
+[[package]]
+name = "fonoteca-next-ui"
+version = "0.0.0"
+dependencies = [
+ "slint",
+ "slint-build",
 ]
 
 [[package]]

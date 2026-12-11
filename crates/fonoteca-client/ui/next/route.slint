@@ -1,0 +1,20 @@
+// Where the person is. One value per screen the app has; the shell shows the one in Chrome.route.
+export enum Route {
+    home, browse, library, search,
+    albums, album, classical-album, booklet,
+    artists, artist,
+    composers, composer, compositions, composition,
+    genres, genre, tags, tag, folders,
+    tracks,
+    playlists, playlist, created-for-you, smart-playlist,
+    history,
+    radio, radio-genre,
+    downloads,
+    settings, setting-library, setting-listenbrainz, setting-appearance, setting-playback,
+    setting-downloads, setting-sound, setting-headphones, setting-lyrics,
+    account,
+    now-playing, queue, lyrics, output-devices, signal-path,
+}
+
+// How far the person is into signing in. Only done shows the library.
+export enum Step { opening, server, sign-in, listenbrainz, done }

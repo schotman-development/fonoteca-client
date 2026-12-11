@@ -1,0 +1,61 @@
+import { HomeScreen, HomeShelf, LibraryFigures } from "../../design/screens/home-browse-search/home.slint";
+import { BannerEntry, RankingEntry } from "../../design/screens/home-browse-search/shelves.slint";
+import { TileSummary } from "../../design/media.slint";
+import { Chrome } from "../chrome.slint";
+
+export { HomeShelf, LibraryFigures, BannerEntry, RankingEntry }
+
+export global HomePage {
+    in property <string> title;
+    in property <LibraryFigures> figures;
+    in property <[TileSummary]> recently-added;
+    in property <[TileSummary]> last-played-albums;
+    in property <[TileSummary]> top-rated-albums;
+    in property <[TileSummary]> last-listened-artists;
+    in property <[TileSummary]> saved-stations;
+    in property <[string]> periods;
+    in property <int> period-index;
+    in property <[RankingEntry]> top-albums;
+    in property <[RankingEntry]> top-artists;
+    in property <[RankingEntry]> top-genres;
+    in-out property <int> ranking-page;
+    in property <[BannerEntry]> created-for-you;
+    callback tile-clicked(HomeShelf, int);
+    callback see-all-clicked(HomeShelf);
+    callback refresh-clicked(HomeShelf);
+    callback ranking-clicked(int, int);
+    callback banner-clicked(int);
+    callback period-selected(int);
+}
+
+export component HomeRoute inherits HomeScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+    // The design draws no step after the app's name here.
+    crumbs: [];
+
+    title: HomePage.title;
+    figures: HomePage.figures;
+    recently-added: HomePage.recently-added;
+    last-played-albums: HomePage.last-played-albums;
+    top-rated-albums: HomePage.top-rated-albums;
+    last-listened-artists: HomePage.last-listened-artists;
+    saved-stations: HomePage.saved-stations;
+    periods: HomePage.periods;
+    period-index: HomePage.period-index;
+    top-albums: HomePage.top-albums;
+    top-artists: HomePage.top-artists;
+    top-genres: HomePage.top-genres;
+    ranking-page <=> HomePage.ranking-page;
+    created-for-you: HomePage.created-for-you;
+
+    tile-clicked(shelf, index) => { HomePage.tile-clicked(shelf, index); }
+    see-all-clicked(shelf) => { HomePage.see-all-clicked(shelf); }
+    refresh-clicked(shelf) => { HomePage.refresh-clicked(shelf); }
+    ranking-clicked(ranking, index) => { HomePage.ranking-clicked(ranking, index); }
+    banner-clicked(index) => { HomePage.banner-clicked(index); }
+    period-selected(index) => { HomePage.period-selected(index); }
+}

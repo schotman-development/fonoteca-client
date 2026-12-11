@@ -1,0 +1,23 @@
+// What every screen shares: which one is shown and what the player bar shows. A route binds its screen
+// to this once. What the page frame reads and calls by itself, the clicks of the sidebar, top bar and
+// bottom bar among them, is in design/frame.slint's SharedChrome instead.
+import { Form, ToastMeaning } from "../design/overlays.slint";
+import { PlayingTrack } from "../design/player.slint";
+import { Route, Step } from "route.slint";
+
+export global Chrome {
+    in property <Step> step: Step.done;
+    in property <Route> route: Route.home;
+    // What the route is about, such as the album that was opened; empty when it is about nothing.
+    in property <string> subject;
+    in-out property <Form> form: Form.desktop;
+    in property <[string]> playlists;
+    in property <PlayingTrack> playing-track;
+    in property <bool> can-go-back;
+    in property <bool> can-go-forward;
+    in property <string> toast-message;
+    in property <ToastMeaning> toast-meaning: ToastMeaning.done;
+
+    callback escape();
+    callback query-edited(string);
+}

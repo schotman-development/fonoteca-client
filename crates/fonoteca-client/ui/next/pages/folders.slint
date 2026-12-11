@@ -1,0 +1,54 @@
+import { FoldersScreen, TableColumn, TrackLine, FolderLine } from "../../design/screens/genres-tags-folders/folders.slint";
+import { Chrome } from "../chrome.slint";
+
+export { FolderLine }
+
+export global FoldersPage {
+    in property <string> title;
+    in property <[FolderLine]> folders;
+    in property <bool> showing-tracks;
+    in property <[TableColumn]> columns;
+    in property <[TrackLine]> tracks;
+    in-out property <string> filter-text;
+
+    // How wide the screen is, which decides how wide the columns are.
+    callback resized(length);
+    callback filter-edited(string);
+    callback columns-clicked();
+    callback play-clicked();
+    callback play-more-clicked();
+    callback folder-clicked(int);
+    callback folder-menu-clicked(int);
+    callback column-sorted(int);
+    callback track-clicked(int);
+    callback heart-clicked(int);
+    callback track-menu-clicked(int);
+}
+
+export component FoldersRoute inherits FoldersScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    title: FoldersPage.title;
+    folders: FoldersPage.folders;
+    showing-tracks: FoldersPage.showing-tracks;
+    columns: FoldersPage.columns;
+    tracks: FoldersPage.tracks;
+    filter-text <=> FoldersPage.filter-text;
+
+    init => { FoldersPage.resized(self.width); }
+    changed width => { FoldersPage.resized(self.width); }
+    changed filter-text => { FoldersPage.filter-edited(self.filter-text); }
+    columns-clicked => { FoldersPage.columns-clicked(); }
+    play-clicked => { FoldersPage.play-clicked(); }
+    play-more-clicked => { FoldersPage.play-more-clicked(); }
+    folder-clicked(index) => { FoldersPage.folder-clicked(index); }
+    folder-menu-clicked(index) => { FoldersPage.folder-menu-clicked(index); }
+    column-sorted(index) => { FoldersPage.column-sorted(index); }
+    track-clicked(index) => { FoldersPage.track-clicked(index); }
+    heart-clicked(index) => { FoldersPage.heart-clicked(index); }
+    track-menu-clicked(index) => { FoldersPage.track-menu-clicked(index); }
+}

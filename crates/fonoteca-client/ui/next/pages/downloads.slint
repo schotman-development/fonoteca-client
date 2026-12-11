@@ -1,0 +1,48 @@
+import { DownloadsScreen, DownloadedSong } from "../../design/screens/downloads-dialogs-toast/downloads.slint";
+import { RemoveDownloadDialog } from "../../design/screens/downloads-dialogs-toast/dialogs.slint";
+import { TileSummary } from "../../design/media.slint";
+import { Chrome } from "../chrome.slint";
+
+export { DownloadedSong }
+
+export global DownloadsPage {
+    in property <[TileSummary]> albums;
+    in property <[DownloadedSong]> songs;
+    in property <bool> asking-removal;
+    in property <string> removal-title;
+    in property <string> removal-note;
+    callback album-clicked(int);
+    callback song-clicked(int);
+    callback song-menu-clicked(int);
+    callback album-menu-clicked(int);
+    callback song-heart-clicked(int);
+    callback removal-confirmed();
+    callback removal-cancelled();
+}
+
+export component DownloadsRoute inherits DownloadsScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    albums: DownloadsPage.albums;
+    songs: DownloadsPage.songs;
+    album-clicked(index) => { DownloadsPage.album-clicked(index); }
+    song-clicked(index) => { DownloadsPage.song-clicked(index); }
+    song-menu-clicked(index) => { DownloadsPage.song-menu-clicked(index); }
+    album-menu-clicked(index) => { DownloadsPage.album-menu-clicked(index); }
+    song-heart-clicked(index) => { DownloadsPage.song-heart-clicked(index); }
+
+    if DownloadsPage.asking-removal: RemoveDownloadDialog {
+        width: root.width;
+        height: root.height;
+        form: Chrome.form;
+        title: DownloadsPage.removal-title;
+        note: DownloadsPage.removal-note;
+        confirmed => { DownloadsPage.removal-confirmed(); }
+        cancelled => { DownloadsPage.removal-cancelled(); }
+        dismissed => { DownloadsPage.removal-cancelled(); }
+    }
+}

@@ -1,0 +1,101 @@
+import { Palette } from "std-widgets.slint";
+import { Theme } from "../design/theme.slint";
+import { Margins } from "../design/margins.slint";
+import { Form } from "../design/overlays.slint";
+import { ToastLayer } from "../design/screens/downloads-dialogs-toast/toast.slint";
+import { Chrome } from "chrome.slint";
+import { SharedChrome } from "../design/frame.slint";
+import { Step } from "route.slint";
+import { Routes } from "routes.slint";
+import { OnboardingRoute } from "pages/onboarding.slint";
+
+export { Chrome } from "chrome.slint";
+export { SharedChrome } from "../design/frame.slint";
+export { Route, Step } from "route.slint";
+export { AccountPage } from "pages/account.slint";
+export { AlbumPage, AlbumEntry, AlbumCredit, AlbumMenu } from "pages/album.slint";
+export { AlbumsPage } from "pages/albums.slint";
+export { ArtistsPage } from "pages/artists.slint";
+export { BookletPage } from "pages/booklet.slint";
+export { ArtistPage, ArtistTab, ArtistFact, TopTrack, TileSection } from "pages/artist.slint";
+export { ComposersPage, ComposerPage, ComposerWork, CompositionsPage, CompositionColumn, CompositionEntry, CompositionPage, PerformanceEntry } from "pages/composers.slint";
+export { DownloadsPage, DownloadedSong } from "pages/downloads.slint";
+export { FoldersPage, FolderLine } from "pages/folders.slint";
+export { GenresPage, GenreSummary } from "pages/genres.slint";
+export { HistoryPage, HistoryEntry } from "pages/history.slint";
+export { HomePage, HomeShelf, LibraryFigures, BannerEntry, RankingEntry } from "pages/home.slint";
+export { HubsPage, BrowseCounts, LibraryCounts } from "pages/hubs.slint";
+export { OnboardingPage, FoundServer, ServerSearch, SignInMethod } from "pages/onboarding.slint";
+export { PlayerPage } from "pages/player.slint";
+export { PlaylistsPage, PlaylistPage, PlaylistsMenu, PlaylistMenu, PlaylistDialog, PlaylistColumn, PlaylistSong, SmartPlaylistPage, SmartRule } from "pages/playlists.slint";
+export { RadioPage, Station, StationShelfData, LanguageChoice } from "pages/radio.slint";
+export { SearchPage, SearchSection, TrackResult, CompositionResult } from "pages/search.slint";
+export { SettingsPage } from "pages/settings.slint";
+export { SoundPage } from "pages/sound.slint";
+export { TagsPage, TagsMenu, TableColumn, TrackLine } from "pages/tags.slint";
+export { TracksPage, TrackColumn, TrackEntry, ColumnChoice, TracksMenu, TrackDetails, TrackField } from "pages/tracks.slint";
+
+export component AppWindow inherits Window {
+    in-out property <ColorScheme> color-scheme <=> Palette.color-scheme;
+
+    title: "Fonoteca";
+    preferred-width: 1100px;
+    preferred-height: 760px;
+
+    function update-form() {
+        Chrome.form = root.width < Theme.phone-breakpoint ? Form.phone : Form.desktop;
+        Margins.narrow = root.width < Theme.compact-actions-breakpoint;
+    }
+
+    // A global cannot notice its own change, so the window does it for the search box. A phone draws
+    // no command list, so what is typed there opens none.
+    property <string> typed: Chrome.form == Form.phone ? "" : SharedChrome.query;
+    changed typed => { Chrome.query-edited(self.typed); }
+
+    // Keys reach only the focused item, and when that item is destroyed Slint says nothing and
+    // delivers no more of them. Nothing in a .slint file can see it, so the app is asked to look
+    // for as long as something other than the window's own scope may hold the focus.
+    // ponytail: polls, until Slint reports the loss of a destroyed focus item.
+    callback focus-checked();
+    public function take-keys() {
+        keys.focus();
+    }
+    Timer {
+        interval: 100ms;
+        running: !keys.has-focus;
+        triggered => { root.focus-checked(); }
+    }
+
+    init => { root.update-form(); }
+    changed width => { root.update-form(); }
+
+    keys := FocusScope {
+        // Tab walks what can be seen to take it.
+        focus-on-tab-navigation: false;
+        init => { self.focus(); }
+        key-pressed(event) => {
+            if event.text == Key.Escape {
+                Chrome.escape();
+                return accept;
+            }
+            return reject;
+        }
+
+        if Chrome.step != Step.done: OnboardingRoute {
+            width: root.width;
+            height: root.height;
+        }
+        if Chrome.step == Step.done: Routes {
+            width: root.width;
+            height: root.height;
+        }
+    }
+
+    if Chrome.toast-message != "": ToastLayer {
+        width: root.width;
+        height: root.height;
+        form: Chrome.form;
+        meaning: Chrome.toast-meaning;
+        message: Chrome.toast-message;
+    }
+}

@@ -1,0 +1,36 @@
+import { HistoryScreen, HistoryEntry } from "../../design/screens/smart-history/history.slint";
+import { Chrome } from "../chrome.slint";
+
+export { HistoryEntry }
+
+export global HistoryPage {
+    in property <[HistoryEntry]> entries;
+    in property <bool> looking;
+    in property <bool> has-previous-page;
+    in property <bool> has-next-page;
+
+    callback entry-clicked(int);
+    callback entry-heart-clicked(int);
+    callback entry-menu-clicked(int);
+    callback previous-page-clicked();
+    callback next-page-clicked();
+}
+
+export component HistoryRoute inherits HistoryScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    entries: HistoryPage.entries;
+    looking: HistoryPage.looking;
+    has-previous-page: HistoryPage.has-previous-page;
+    has-next-page: HistoryPage.has-next-page;
+
+    entry-clicked(index) => { HistoryPage.entry-clicked(index); }
+    entry-heart-clicked(index) => { HistoryPage.entry-heart-clicked(index); }
+    entry-menu-clicked(index) => { HistoryPage.entry-menu-clicked(index); }
+    previous-page-clicked => { HistoryPage.previous-page-clicked(); }
+    next-page-clicked => { HistoryPage.next-page-clicked(); }
+}

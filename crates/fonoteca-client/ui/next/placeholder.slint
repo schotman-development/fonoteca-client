@@ -1,0 +1,22 @@
+// A screen that is not built yet: the frame with its navigation working, and the route's name.
+import { Theme } from "../design/theme.slint";
+import { PageFrame } from "../design/frame.slint";
+import { Chrome } from "chrome.slint";
+
+export component Placeholder inherits PageFrame {
+    in property <string> name;
+
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    Text {
+        text: root.name + (Chrome.subject == "" ? "" : ": " + Chrome.subject) + " is not built yet.";
+        color: Theme.text-secondary;
+        font-size: Theme.font-size-15;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}

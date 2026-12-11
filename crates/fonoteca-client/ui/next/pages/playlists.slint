@@ -1,0 +1,332 @@
+import { PlaylistsScreen, PlaylistsMenu, TileSummary } from "../../design/screens/playlists/playlists.slint";
+import { PlaylistScreen, PlaylistMenu, PlaylistDialog, PlaylistColumn, PlaylistSong } from "../../design/screens/playlists/playlist.slint";
+import { CreatedForYouScreen } from "../../design/screens/playlists/created-for-you.slint";
+import { SidebarPage, BottomBarPage } from "../../design/chrome.slint";
+import { Theme } from "../../design/theme.slint";
+import { Exception } from "../../design/exceptions.slint";
+import { SmartPlaylistScreen, SmartRule } from "../../design/screens/smart-history/smart-playlist.slint";
+import { ChoiceList, ListChoice } from "../../design/screens/albums/filters.slint";
+import { Form, Panel, Sheet, SheetHeading } from "../../design/overlays.slint";
+import { Chrome } from "../chrome.slint";
+import { Margins } from "../../design/margins.slint";
+
+export { PlaylistsMenu, PlaylistMenu, PlaylistDialog, PlaylistColumn, PlaylistSong, SmartRule }
+
+export global SmartPlaylistPage {
+    in property <bool> is-new;
+    in-out property <string> name;
+    in-out property <string> limit;
+    in property <string> match-label;
+    in property <[SmartRule]> rules;
+    in property <string> order-label;
+    in property <string> preview-summary;
+    in property <[string]> preview-songs;
+    in property <string> kept-note;
+    in property <bool> can-save;
+    // The open list of fields, comparisons or orders; empty when none is.
+    in property <string> choices-title;
+    in property <[ListChoice]> choices;
+
+    callback name-edited(string);
+    callback limit-edited(string);
+    callback match-clicked();
+    callback rule-field-clicked(int);
+    callback rule-operator-clicked(int);
+    callback rule-value-edited(int, string);
+    callback rule-removed(int);
+    callback rule-added();
+    callback order-clicked();
+    callback choice-picked(int);
+    callback choices-closed();
+    callback save();
+    callback save-as-normal-playlist();
+}
+
+export global PlaylistsPage {
+    in property <string> title;
+    in property <[TileSummary]> entries;
+    in property <PlaylistsMenu> menu;
+    // Below zero for the menu of the title's button, which says nothing about where it is.
+    in property <length> menu-x;
+    in property <length> menu-y;
+    in property <TileSummary> menu-tile;
+    in property <int> submenu-line: -1;
+    in property <[string]> submenu-choices;
+    in property <PlaylistDialog> dialog;
+    in property <string> dialog-subject;
+    in-out property <string> dialog-name;
+
+    callback entry-clicked(int);
+    callback entry-menu-clicked(int, length, length);
+    callback filters-clicked();
+    callback more-clicked();
+    callback menu-dismissed();
+    callback new-playlist-clicked();
+    callback new-smart-playlist-clicked();
+    callback new-folder-clicked();
+    callback rename-clicked();
+    callback delete-clicked();
+    callback play-now-clicked();
+    callback play-next-clicked();
+    callback add-to-queue-clicked();
+    callback submenu-clicked(int);
+    callback submenu-picked(int);
+    callback submenu-closed();
+    callback dialog-confirmed();
+    callback dialog-cancelled();
+}
+
+// One playlist's page, and the page of a playlist made for the person.
+export global PlaylistPage {
+    in property <string> title;
+    in property <string> facts;
+    in property <[image]> covers;
+    in property <bool> smart;
+    in property <[PlaylistColumn]> columns;
+    in property <[PlaylistSong]> songs;
+    in property <bool> selecting;
+    in property <string> selected-count;
+    in property <PlaylistMenu> menu;
+    in property <PlaylistSong> menu-song;
+    in property <int> submenu-line: -1;
+    in property <[string]> submenu-choices;
+    in property <PlaylistDialog> dialog;
+    in-out property <string> dialog-name;
+    in property <image> banner-art;
+    in property <bool> saved;
+
+    // How wide the screen is, which decides how wide the columns are.
+    callback resized(length);
+    callback play-clicked();
+    callback play-options-clicked();
+    callback download-clicked();
+    callback edit-rules-clicked();
+    callback more-clicked();
+    callback columns-clicked();
+    callback column-sorted(int);
+    callback song-clicked(int);
+    callback song-heart-clicked(int);
+    callback song-menu-clicked(int);
+    callback menu-dismissed();
+    callback selection-menu-clicked();
+    callback selection-cleared();
+    callback play-next-clicked();
+    callback add-to-queue-clicked();
+    callback shuffle-now-clicked();
+    callback shuffle-next-clicked();
+    callback shuffle-last-clicked();
+    callback rename-clicked();
+    callback delete-clicked();
+    callback play-now-clicked();
+    callback play-from-here-clicked();
+    callback start-radio-clicked();
+    callback love-clicked();
+    callback go-to-album-clicked();
+    callback go-to-artist-clicked();
+    callback details-clicked();
+    callback remove-from-playlist-clicked();
+    callback tags-clicked();
+    callback download-song-clicked();
+    callback select-clicked();
+    callback submenu-clicked(int);
+    callback submenu-picked(int);
+    callback submenu-closed();
+    callback dialog-confirmed();
+    callback dialog-cancelled();
+    callback save-clicked();
+}
+
+export component PlaylistsRoute inherits PlaylistsScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    title: PlaylistsPage.title;
+    entries: PlaylistsPage.entries;
+    menu: PlaylistsPage.menu;
+    menu-x: PlaylistsPage.menu-x < 0 ? self.width - Exception.size-240 - Theme.spacing-80 : min(PlaylistsPage.menu-x, self.width - Exception.size-240);
+    menu-y: PlaylistsPage.menu-x < 0 ? Theme.size-52 + Theme.size-112 : PlaylistsPage.menu-y;
+    menu-tile: PlaylistsPage.menu-tile;
+    submenu-line: PlaylistsPage.submenu-line;
+    submenu-choices: PlaylistsPage.submenu-choices;
+    dialog: PlaylistsPage.dialog;
+    dialog-subject: PlaylistsPage.dialog-subject;
+    dialog-name <=> PlaylistsPage.dialog-name;
+
+    entry-clicked(index) => { PlaylistsPage.entry-clicked(index); }
+    entry-menu-clicked(index, x, y) => { PlaylistsPage.entry-menu-clicked(index, x, y); }
+    filters-clicked => { PlaylistsPage.filters-clicked(); }
+    more-clicked => { PlaylistsPage.more-clicked(); }
+    menu-dismissed => { PlaylistsPage.menu-dismissed(); }
+    new-playlist-clicked => { PlaylistsPage.new-playlist-clicked(); }
+    new-smart-playlist-clicked => { PlaylistsPage.new-smart-playlist-clicked(); }
+    new-folder-clicked => { PlaylistsPage.new-folder-clicked(); }
+    rename-clicked => { PlaylistsPage.rename-clicked(); }
+    delete-clicked => { PlaylistsPage.delete-clicked(); }
+    play-now-clicked => { PlaylistsPage.play-now-clicked(); }
+    play-next-clicked => { PlaylistsPage.play-next-clicked(); }
+    add-to-queue-clicked => { PlaylistsPage.add-to-queue-clicked(); }
+    submenu-clicked(line) => { PlaylistsPage.submenu-clicked(line); }
+    submenu-picked(index) => { PlaylistsPage.submenu-picked(index); }
+    submenu-closed => { PlaylistsPage.submenu-closed(); }
+    dialog-confirmed => { PlaylistsPage.dialog-confirmed(); }
+    dialog-cancelled => { PlaylistsPage.dialog-cancelled(); }
+}
+
+export component PlaylistRoute inherits PlaylistScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    title: PlaylistPage.title;
+    facts: PlaylistPage.facts;
+    covers: PlaylistPage.covers;
+    smart: PlaylistPage.smart;
+    columns: PlaylistPage.columns;
+    songs: PlaylistPage.songs;
+    selecting: PlaylistPage.selecting;
+    selected-count: PlaylistPage.selected-count;
+    menu: PlaylistPage.menu;
+    // Neither a song's button nor the selection bar says where it is.
+    menu-x: self.width - Exception.size-240 - Theme.spacing-80;
+    menu-y: Theme.size-52 + Theme.size-112;
+    menu-song: PlaylistPage.menu-song;
+    submenu-line: PlaylistPage.submenu-line;
+    submenu-choices: PlaylistPage.submenu-choices;
+    dialog: PlaylistPage.dialog;
+    dialog-name <=> PlaylistPage.dialog-name;
+
+    init => { PlaylistPage.resized(self.width); }
+    changed width => { PlaylistPage.resized(self.width); }
+    play-clicked => { PlaylistPage.play-clicked(); }
+    play-options-clicked => { PlaylistPage.play-options-clicked(); }
+    download-clicked => { PlaylistPage.download-clicked(); }
+    edit-rules-clicked => { PlaylistPage.edit-rules-clicked(); }
+    more-clicked => { PlaylistPage.more-clicked(); }
+    columns-clicked => { PlaylistPage.columns-clicked(); }
+    column-sorted(index) => { PlaylistPage.column-sorted(index); }
+    song-clicked(index) => { PlaylistPage.song-clicked(index); }
+    song-heart-clicked(index) => { PlaylistPage.song-heart-clicked(index); }
+    song-menu-clicked(index) => { PlaylistPage.song-menu-clicked(index); }
+    menu-dismissed => { PlaylistPage.menu-dismissed(); }
+    selection-menu-clicked => { PlaylistPage.selection-menu-clicked(); }
+    selection-cleared => { PlaylistPage.selection-cleared(); }
+    play-next-clicked => { PlaylistPage.play-next-clicked(); }
+    add-to-queue-clicked => { PlaylistPage.add-to-queue-clicked(); }
+    shuffle-now-clicked => { PlaylistPage.shuffle-now-clicked(); }
+    shuffle-next-clicked => { PlaylistPage.shuffle-next-clicked(); }
+    shuffle-last-clicked => { PlaylistPage.shuffle-last-clicked(); }
+    rename-clicked => { PlaylistPage.rename-clicked(); }
+    delete-clicked => { PlaylistPage.delete-clicked(); }
+    play-now-clicked => { PlaylistPage.play-now-clicked(); }
+    play-from-here-clicked => { PlaylistPage.play-from-here-clicked(); }
+    start-radio-clicked => { PlaylistPage.start-radio-clicked(); }
+    love-clicked => { PlaylistPage.love-clicked(); }
+    go-to-album-clicked => { PlaylistPage.go-to-album-clicked(); }
+    go-to-artist-clicked => { PlaylistPage.go-to-artist-clicked(); }
+    details-clicked => { PlaylistPage.details-clicked(); }
+    remove-from-playlist-clicked => { PlaylistPage.remove-from-playlist-clicked(); }
+    tags-clicked => { PlaylistPage.tags-clicked(); }
+    download-song-clicked => { PlaylistPage.download-song-clicked(); }
+    select-clicked => { PlaylistPage.select-clicked(); }
+    submenu-clicked(line) => { PlaylistPage.submenu-clicked(line); }
+    submenu-picked(index) => { PlaylistPage.submenu-picked(index); }
+    submenu-closed => { PlaylistPage.submenu-closed(); }
+    dialog-confirmed => { PlaylistPage.dialog-confirmed(); }
+    dialog-cancelled => { PlaylistPage.dialog-cancelled(); }
+}
+
+export component CreatedForYouRoute inherits CreatedForYouScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    banner-art: PlaylistPage.banner-art;
+    banner-name: PlaylistPage.title;
+    title: PlaylistPage.title;
+    facts: PlaylistPage.facts;
+    saved: PlaylistPage.saved;
+    columns: PlaylistPage.columns;
+    songs: PlaylistPage.songs;
+
+    init => { PlaylistPage.resized(self.width); }
+    changed width => { PlaylistPage.resized(self.width); }
+    play-clicked => { PlaylistPage.play-clicked(); }
+    save-clicked => { PlaylistPage.save-clicked(); }
+    columns-clicked => { PlaylistPage.columns-clicked(); }
+    column-sorted(index) => { PlaylistPage.column-sorted(index); }
+    song-clicked(index) => { PlaylistPage.song-clicked(index); }
+    song-heart-clicked(index) => { PlaylistPage.song-heart-clicked(index); }
+}
+
+// The design draws no list for the fields, comparisons and orders, so it floats over the screen
+// here, as the filters' lists do on Albums.
+export component SmartPlaylistRoute {
+    SmartPlaylistScreen {
+        width: root.width;
+        height: root.height;
+        form: Chrome.form;
+        playlists: Chrome.playlists;
+        playing-track: Chrome.playing-track;
+        can-go-back: Chrome.can-go-back;
+        can-go-forward: Chrome.can-go-forward;
+        current-page: SidebarPage.playlists;
+        bottom-bar-page: BottomBarPage.library;
+
+        is-new: SmartPlaylistPage.is-new;
+        name <=> SmartPlaylistPage.name;
+        limit <=> SmartPlaylistPage.limit;
+        match-label: SmartPlaylistPage.match-label;
+        rules: SmartPlaylistPage.rules;
+        order-label: SmartPlaylistPage.order-label;
+        preview-summary: SmartPlaylistPage.preview-summary;
+        preview-songs: SmartPlaylistPage.preview-songs;
+        kept-note: SmartPlaylistPage.kept-note;
+        can-save: SmartPlaylistPage.can-save;
+
+        changed name => { SmartPlaylistPage.name-edited(self.name); }
+        changed limit => { SmartPlaylistPage.limit-edited(self.limit); }
+        match-clicked => { SmartPlaylistPage.match-clicked(); }
+        rule-field-clicked(rule) => { SmartPlaylistPage.rule-field-clicked(rule); }
+        rule-operator-clicked(rule) => { SmartPlaylistPage.rule-operator-clicked(rule); }
+        rule-value-edited(rule, text) => { SmartPlaylistPage.rule-value-edited(rule, text); }
+        rule-removed(rule) => { SmartPlaylistPage.rule-removed(rule); }
+        rule-added => { SmartPlaylistPage.rule-added(); }
+        order-clicked => { SmartPlaylistPage.order-clicked(); }
+        save => { SmartPlaylistPage.save(); }
+        save-as-normal-playlist => { SmartPlaylistPage.save-as-normal-playlist(); }
+    }
+    if Chrome.form != Form.phone && SmartPlaylistPage.choices.length > 0: Panel {
+        floating: true;
+        x: root.width - self.width - Margins.page;
+        y: Theme.size-52 + Theme.size-112;
+        width: Exception.size-240;
+        // A list longer than a low window has below it scrolls.
+        height: min(choices.preferred-height + 2 * self.inset, root.height - self.y - Theme.spacing-8);
+        Flickable {
+            content-height: choices.preferred-height;
+            choices := ChoiceList {
+                form: Form.desktop;
+                choices: SmartPlaylistPage.choices;
+                picked(index) => { SmartPlaylistPage.choice-picked(index); }
+            }
+        }
+    }
+    if Chrome.form == Form.phone && SmartPlaylistPage.choices.length > 0: Sheet {
+        width: root.width;
+        height: root.height;
+        dismissed => { SmartPlaylistPage.choices-closed(); }
+        SheetHeading { title: SmartPlaylistPage.choices-title; }
+        ChoiceList {
+            form: Form.phone;
+            choices: SmartPlaylistPage.choices;
+            picked(index) => { SmartPlaylistPage.choice-picked(index); }
+        }
+    }
+}

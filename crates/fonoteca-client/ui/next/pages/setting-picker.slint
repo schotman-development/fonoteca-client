@@ -1,0 +1,28 @@
+// What a select offers, for the settings the design draws no list of their own for.
+import { Theme } from "../../design/theme.slint";
+import { DialogLayer, DialogHeading } from "../../design/overlays.slint";
+import { ChoiceLines, ListChoice } from "../../design/screens/settings-account/parts.slint";
+
+export component SettingPicker inherits DialogLayer {
+    in property <string> title;
+    in property <[ListChoice]> choices;
+    callback picked(int);
+
+    DialogHeading {
+        form: root.form;
+        title: root.title;
+    }
+    Flickable {
+        height: min(lines.preferred-height, root.height - Theme.spacing-80 * 3);
+        content-height: lines.preferred-height;
+
+        lines := ChoiceLines {
+            width: parent.width;
+            form: root.form;
+            choices: root.choices;
+            picked(index) => {
+                root.picked(index);
+            }
+        }
+    }
+}

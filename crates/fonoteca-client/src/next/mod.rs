@@ -1,0 +1,240 @@
+//! The rewritten app, built beside the one it replaces and run as the `next` binary.
+
+mod command;
+mod ctx;
+mod feature;
+mod history;
+mod keyboard;
+mod nav;
+mod pages;
+mod playback;
+mod player;
+mod player_bar;
+mod route;
+mod sample;
+mod search_box;
+mod smart;
+mod source;
+mod transport;
+mod view;
+
+use std::error::Error;
+
+use slint::ComponentHandle;
+
+use crate::next::ctx::Ctx;
+use crate::next::nav::Nav;
+use crate::next::route::Place;
+use crate::next::sample::{Sample, SamplePlayer};
+use crate::next::ui::{AppWindow, OnboardingPage, Route};
+
+pub use fonoteca_next_ui as ui;
+
+const SAMPLE_FLAG: &str = "--sample";
+
+pub fn main() -> Result<(), Box<dyn Error>> {
+    if !std::env::args().any(|argument| argument == SAMPLE_FLAG) {
+        return Err(format!("Only sample data works so far: run with {SAMPLE_FLAG}.").into());
+    }
+    let ui = AppWindow::new()?;
+    open_first_run(&ui);
+    ui.run()?;
+    Ok(())
+}
+
+/// The app as a person first meets it: signed out.
+fn open_first_run(ui: &AppWindow) {
+    wire(ui, Sample::first_run());
+    ui.global::<OnboardingPage>().invoke_begin();
+}
+
+/// The library at once, as the tests of its pages want it.
+#[cfg(test)]
+fn start(ui: &AppWindow) {
+    let ctx = wire(ui, Sample::default());
+    ctx.nav.start(&ctx);
+}
+
+fn wire(ui: &AppWindow, sample: Sample) -> Ctx {
+    let features = pages::all();
+    let ctx = Ctx::new(
+        ui,
+        Nav::new(features.clone(), Place::of(Route::Albums)),
+        sample,
+        SamplePlayer::new(),
+    );
+    nav::wire(&ctx, ui);
+    keyboard::wire(ui);
+    search_box::wire(&ctx, ui);
+    for feature in &features {
+        feature.wire(&ctx, ui);
+    }
+    ctx
+}
+
+#[cfg(test)]
+mod snapshots {
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    use slint::{ComponentHandle, Model, PhysicalSize, Timer};
+
+    use super::*;
+    use crate::next::ui::{Chrome, SharedChrome};
+    use slint::language::ColorScheme;
+
+    const DESKTOP: (u32, u32) = (1440, 1187);
+    const PHONE: (u32, u32) = (412, 1384);
+    const SETTLE: Duration = Duration::from_millis(300);
+
+    fn let_the_window_settle() {
+        Timer::single_shot(SETTLE, || {
+            slint::quit_event_loop().expect("the event loop is running");
+        });
+        slint::run_event_loop_until_quit().expect("the event loop runs");
+    }
+
+    /// Writes Albums as PNGs to $SNAPSHOT_DIR. Needs a display and SLINT_BACKEND=winit-software.
+    #[test]
+    #[ignore = "needs a display"]
+    fn albums_in_both_schemes_and_forms() {
+        let directory = PathBuf::from(std::env::var("SNAPSHOT_DIR").expect("SNAPSHOT_DIR is set"));
+        let ui = AppWindow::new().unwrap();
+        start(&ui);
+        ui.show().unwrap();
+        for (scheme_name, scheme) in [("light", ColorScheme::Light), ("dark", ColorScheme::Dark)] {
+            for (form_name, (width, height)) in [("desktop", DESKTOP), ("phone", PHONE)] {
+                ui.set_color_scheme(scheme);
+                ui.window().set_size(PhysicalSize::new(width, height));
+                let_the_window_settle();
+                let pixels = ui.window().take_snapshot().unwrap();
+                image::RgbaImage::from_raw(width, height, pixels.as_bytes().to_vec())
+                    .unwrap()
+                    .save(directory.join(format!("albums-{scheme_name}-{form_name}.png")))
+                    .unwrap();
+            }
+        }
+    }
+
+    /// Drives the page through its globals, as the screen would.
+    #[test]
+    #[ignore = "needs a display"]
+    fn albums_open_close_and_reset_on_leave() {
+        use crate::next::ui::{AlbumsPage, SidebarPage};
+
+        let ui = AppWindow::new().unwrap();
+        start(&ui);
+        ui.show().unwrap();
+        let_the_window_settle();
+        let chrome = ui.global::<Chrome>();
+        let albums = ui.global::<AlbumsPage>();
+        assert_eq!(albums.get_album_count(), "31");
+        assert_eq!(chrome.get_playlists().row_count(), 5);
+
+        albums.invoke_sort_clicked();
+        albums.invoke_sort_picked(4);
+        albums.invoke_sort_clicked();
+        assert!(albums.get_sort_open());
+        ui.global::<SharedChrome>()
+            .invoke_page_selected(SidebarPage::Genres);
+        let_the_window_settle();
+        assert_eq!(chrome.get_route(), Route::Genres);
+        assert!(!albums.get_sort_open(), "leaving closes the sort menu");
+        assert!(chrome.get_can_go_back());
+
+        ui.global::<SharedChrome>().invoke_back();
+        let_the_window_settle();
+        assert_eq!(chrome.get_route(), Route::Albums);
+        assert_eq!(
+            albums.get_sort_label(),
+            "Most played",
+            "the choice survives leaving"
+        );
+
+        albums.invoke_filters_clicked();
+        albums.invoke_rule_added();
+        chrome.invoke_escape();
+        assert!(
+            albums.get_filters_open(),
+            "escape closes the field picker first"
+        );
+        chrome.invoke_escape();
+        assert!(!albums.get_filters_open());
+        albums.invoke_album_clicked(0);
+        let_the_window_settle();
+        assert_eq!(chrome.get_route(), Route::Album);
+        assert_eq!(chrome.get_subject().as_str(), "sample-10");
+
+        ui.global::<SharedChrome>().invoke_back();
+        let_the_window_settle();
+        albums.invoke_filter_edited("zzzz".into());
+        assert_eq!(albums.get_album_count(), "0");
+    }
+
+    /// A wired screen gets the trail and the command list from the frame alone.
+    #[test]
+    #[ignore = "needs a display"]
+    fn albums_with_the_trail_and_the_command_list() {
+        let directory = PathBuf::from(std::env::var("SNAPSHOT_DIR").expect("SNAPSHOT_DIR is set"));
+        let ui = AppWindow::new().unwrap();
+        start(&ui);
+        ui.show().unwrap();
+        let (width, height) = DESKTOP;
+        ui.window().set_size(PhysicalSize::new(width, height));
+        ui.global::<SharedChrome>().set_query("pl".into());
+        let_the_window_settle();
+        assert_eq!(ui.global::<Chrome>().get_route(), Route::Albums);
+        let pixels = ui.window().take_snapshot().unwrap();
+        image::RgbaImage::from_raw(width, height, pixels.as_bytes().to_vec())
+            .unwrap()
+            .save(directory.join("albums-commands.png"))
+            .unwrap();
+    }
+
+    /// A screen with the trail, the command list and the player bar playing, as a photo.
+    #[test]
+    #[ignore = "needs a display"]
+    fn player_trail_and_commands_on_a_placeholder_screen() {
+        use crate::next::ui::PlayingTrack;
+
+        let directory = PathBuf::from(std::env::var("SNAPSHOT_DIR").expect("SNAPSHOT_DIR is set"));
+        let ui = AppWindow::new().unwrap();
+        start(&ui);
+        ui.show().unwrap();
+        let chrome = ui.global::<Chrome>();
+        let shared = ui.global::<SharedChrome>();
+        shared.invoke_queue_clicked();
+        shared.invoke_play_pause();
+        shared.invoke_seeked(0.4);
+        shared.invoke_shuffle_toggled();
+        shared.invoke_repeat_cycled();
+        shared.set_query("pl".into());
+        let_the_window_settle();
+        let track: PlayingTrack = chrome.get_playing_track();
+        assert!(track.is_playing);
+        assert_eq!(track.title.as_str(), "Salt Meridian");
+        assert!(shared.get_shuffled());
+        assert!(shared.get_commands_open());
+        assert_eq!(shared.get_crumbs().row_count(), 2);
+        shared.invoke_command_triggered(1, 1);
+        assert_eq!(shared.get_query().as_str(), "");
+        assert!(!shared.get_commands_open());
+        let_the_window_settle();
+        shared.set_query("pl".into());
+        let_the_window_settle();
+        assert!(
+            shared.get_commands_open(),
+            "typing again opens the list again"
+        );
+        assert_eq!(shared.get_commands().row_count(), 2);
+        for (form_name, (width, height)) in [("desktop", DESKTOP), ("phone", PHONE)] {
+            ui.window().set_size(PhysicalSize::new(width, height));
+            let_the_window_settle();
+            let pixels = ui.window().take_snapshot().unwrap();
+            image::RgbaImage::from_raw(width, height, pixels.as_bytes().to_vec())
+                .unwrap()
+                .save(directory.join(format!("player-{form_name}.png")))
+                .unwrap();
+        }
+    }
+}

@@ -1,0 +1,96 @@
+import { RadioScreen, RadioGenreScreen, Station, StationShelfData, LanguageChoice } from "../../design/screens/radio.slint";
+import { Theme } from "../../design/theme.slint";
+import { Exception } from "../../design/exceptions.slint";
+import { Chrome } from "../chrome.slint";
+
+export { Station, StationShelfData, LanguageChoice }
+
+export global RadioPage {
+    in property <[StationShelfData]> shelves;
+    in property <bool> languages-open;
+    in property <[LanguageChoice]> languages;
+    // The menu of either radio screen; only one of them is alive at a time.
+    in property <bool> station-menu-open;
+    in property <bool> station-menu-saves;
+    in property <length> station-menu-x;
+    in property <length> station-menu-y;
+    in property <bool> adding-station;
+    in property <bool> editing-station;
+    in-out property <string> new-station-name;
+    in-out property <string> new-station-address;
+    in-out property <string> new-station-home-page;
+
+    in property <string> genre-name;
+    in property <[Station]> genre-stations;
+
+    callback languages-clicked();
+    callback language-toggled(int, bool);
+    callback languages-dismissed();
+    callback add-station-clicked();
+    callback station-created();
+    callback station-cancelled();
+    callback station-clicked(int, int);
+    callback station-menu-clicked(int, int, length, length);
+    callback station-edited();
+    callback station-deleted();
+    callback see-all-clicked(int);
+
+    callback genre-station-clicked(int);
+    callback genre-station-menu-clicked(int, length, length);
+    callback station-saved();
+}
+
+export component RadioRoute inherits RadioScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    shelves: RadioPage.shelves;
+    languages-open: RadioPage.languages-open;
+    languages: RadioPage.languages;
+    // Under the Languages button, which says nothing about where it is.
+    languages-x: self.width - Exception.size-260 - Theme.spacing-80;
+    languages-y: Theme.size-52 + Theme.size-112;
+    station-menu-open: RadioPage.station-menu-open;
+    station-menu-saves: RadioPage.station-menu-saves;
+    station-menu-x: min(RadioPage.station-menu-x, self.width - Exception.size-240);
+    station-menu-y: RadioPage.station-menu-y;
+    adding-station: RadioPage.adding-station;
+    editing-station: RadioPage.editing-station;
+    new-station-name <=> RadioPage.new-station-name;
+    new-station-address <=> RadioPage.new-station-address;
+    new-station-home-page <=> RadioPage.new-station-home-page;
+
+    languages-clicked => { RadioPage.languages-clicked(); }
+    language-toggled(index, chosen) => { RadioPage.language-toggled(index, chosen); }
+    languages-dismissed => { RadioPage.languages-dismissed(); }
+    add-station-clicked => { RadioPage.add-station-clicked(); }
+    station-created => { RadioPage.station-created(); }
+    station-cancelled => { RadioPage.station-cancelled(); }
+    station-clicked(shelf, index) => { RadioPage.station-clicked(shelf, index); }
+    station-menu-clicked(shelf, index, x, y) => { RadioPage.station-menu-clicked(shelf, index, x, y); }
+    station-edited => { RadioPage.station-edited(); }
+    station-deleted => { RadioPage.station-deleted(); }
+    station-saved => { RadioPage.station-saved(); }
+    see-all-clicked(shelf) => { RadioPage.see-all-clicked(shelf); }
+}
+
+export component RadioGenreRoute inherits RadioGenreScreen {
+    form: Chrome.form;
+    playlists: Chrome.playlists;
+    playing-track: Chrome.playing-track;
+    can-go-back: Chrome.can-go-back;
+    can-go-forward: Chrome.can-go-forward;
+
+    genre-name: RadioPage.genre-name;
+    stations: RadioPage.genre-stations;
+    station-menu-open: RadioPage.station-menu-open;
+    station-menu-x: min(RadioPage.station-menu-x, self.width - Exception.size-240);
+    station-menu-y: RadioPage.station-menu-y;
+
+    station-clicked(index) => { RadioPage.genre-station-clicked(index); }
+    station-menu-clicked(index, x, y) => { RadioPage.genre-station-menu-clicked(index, x, y); }
+    station-saved => { RadioPage.station-saved(); }
+}

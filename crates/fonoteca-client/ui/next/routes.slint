@@ -1,0 +1,199 @@
+// The screen that is shown for Chrome.route: one branch per route, so only that screen's elements exist.
+import { Chrome } from "chrome.slint";
+import { Route } from "route.slint";
+import { AccountRoute } from "pages/account.slint";
+import { AlbumRoute, ClassicalAlbumRoute } from "pages/album.slint";
+import { AlbumsRoute } from "pages/albums.slint";
+import { ArtistsRoute } from "pages/artists.slint";
+import { ArtistRoute } from "pages/artist.slint";
+import { BookletRoute } from "pages/booklet.slint";
+import { ComposersRoute, ComposerRoute, CompositionsRoute, CompositionRoute } from "pages/composers.slint";
+import { DownloadsRoute } from "pages/downloads.slint";
+import { FoldersRoute } from "pages/folders.slint";
+import { GenresRoute, GenreRoute } from "pages/genres.slint";
+import { HistoryRoute } from "pages/history.slint";
+import { HomeRoute } from "pages/home.slint";
+import { BrowseRoute, LibraryRoute } from "pages/hubs.slint";
+import { SearchRoute } from "pages/search.slint";
+import { NowPlayingRoute, QueueRoute, LyricsRoute, OutputDevicesRoute, SignalPathRoute } from "pages/player.slint";
+import { PlaylistsRoute, PlaylistRoute, CreatedForYouRoute, SmartPlaylistRoute } from "pages/playlists.slint";
+import { RadioRoute, RadioGenreRoute } from "pages/radio.slint";
+import { TagsRoute, TagRoute } from "pages/tags.slint";
+import { SettingsRoute, SettingLibraryRoute, SettingListenbrainzRoute, SettingAppearanceRoute, SettingPlaybackRoute, SettingDownloadsRoute, SettingLyricsRoute } from "pages/settings.slint";
+import { SettingSoundRoute, SettingHeadphonesRoute } from "pages/sound.slint";
+import { TracksRoute } from "pages/tracks.slint";
+
+export component Routes {
+    if Chrome.route == Route.account: AccountRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.album: AlbumRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.classical-album: ClassicalAlbumRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.booklet: BookletRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.albums: AlbumsRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.artists: ArtistsRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.artist: ArtistRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.composers: ComposersRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.composer: ComposerRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.compositions: CompositionsRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.composition: CompositionRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.downloads: DownloadsRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.genres: GenresRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.genre: GenreRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.tags: TagsRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.tag: TagRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.folders: FoldersRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.history: HistoryRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.home: HomeRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.browse: BrowseRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.library: LibraryRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.search: SearchRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.now-playing: NowPlayingRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.queue: QueueRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.lyrics: LyricsRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.output-devices: OutputDevicesRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.signal-path: SignalPathRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.playlists: PlaylistsRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.playlist: PlaylistRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.created-for-you: CreatedForYouRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.smart-playlist: SmartPlaylistRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.radio: RadioRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.radio-genre: RadioGenreRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.settings: SettingsRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.setting-library: SettingLibraryRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.setting-listenbrainz: SettingListenbrainzRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.setting-appearance: SettingAppearanceRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.setting-playback: SettingPlaybackRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.setting-downloads: SettingDownloadsRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.setting-sound: SettingSoundRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.setting-headphones: SettingHeadphonesRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.setting-lyrics: SettingLyricsRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.tracks: TracksRoute {
+        width: root.width;
+        height: root.height;
+    }
+}
