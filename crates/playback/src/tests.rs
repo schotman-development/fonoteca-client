@@ -998,7 +998,7 @@ fn the_signal_path_says_who_carries_the_audio() {
         channels: 2,
         sample: I16,
     };
-    let steps = |route| device_steps(&dac, route, open);
+    let steps = |route| device_steps(&dac, route, open, Volume::default());
     let [bit_perfect] = &steps(Route::BitPerfect)[..] else {
         panic!("one step");
     };
@@ -1014,6 +1014,139 @@ fn the_signal_path_says_who_carries_the_audio() {
         (Quality::High, Quality::High)
     );
     assert_eq!(steps(Route::Direct).len(), 1);
+}
+
+#[test]
+fn the_signal_path_says_exclusive_only_for_a_device_the_stream_holds() {
+    let open = Format {
+        rate: 96_000,
+        channels: 2,
+        sample: F32,
+    };
+    let held = output::Device {
+        name: "DAC".into(),
+        exclusive: true,
+        ..Default::default()
+    };
+    let [exclusive] = &device_steps(&held, Route::Direct, open, Volume::default())[..] else {
+        panic!("one step");
+    };
+    assert_eq!(
+        exclusive.text,
+        "Exclusive: DAC (96000 Hz 32-bit float, 2 channels)"
+    );
+    assert_eq!(exclusive.quality, Quality::Lossless);
+
+    let declined = output::Device {
+        name: "DAC".into(),
+        exclusive_note: Some("Exclusive mode wasn't available: in use by another app".into()),
+        ..Default::default()
+    };
+    let [shared, note] = &device_steps(&declined, Route::Direct, open, Volume::default())[..]
+    else {
+        panic!("two steps");
+    };
+    assert_eq!(
+        shared.text,
+        "Shared: DAC (96000 Hz 32-bit float, 2 channels)"
+    );
+    assert_eq!(
+        note.text,
+        "Exclusive mode wasn't available: in use by another app"
+    );
+    assert_eq!(shared.quality, Quality::High);
+}
+
+#[test]
+fn a_volume_below_full_is_in_the_signal_path_and_the_audio_is_no_longer_lossless() {
+    let open = Format {
+        rate: 96_000,
+        channels: 2,
+        sample: F32,
+    };
+    let quieter = Volume {
+        level: 0.6,
+        muted: false,
+    };
+    let muted = Volume {
+        level: 1.0,
+        muted: true,
+    };
+    let held = output::Device {
+        name: "DAC".into(),
+        exclusive: true,
+        ..Default::default()
+    };
+    for (route, volume, text) in [
+        (
+            Route::Direct,
+            quieter,
+            "Exclusive: DAC (96000 Hz 32-bit float, 2 channels) (volume 60 %)",
+        ),
+        (
+            Route::Direct,
+            muted,
+            "Exclusive: DAC (96000 Hz 32-bit float, 2 channels) (muted)",
+        ),
+        (
+            Route::BitPerfect,
+            quieter,
+            "Bit-perfect: DAC (96000 Hz 32-bit float, 2 channels) (volume 60 %)",
+        ),
+    ] {
+        let [step] = &device_steps(&held, route, open, volume)[..] else {
+            panic!("one step");
+        };
+        assert_eq!(step.text, text);
+        assert_eq!(step.quality, Quality::High);
+    }
+    let full = &device_steps(&held, Route::Direct, open, Volume::default())[0];
+    assert_eq!(full.quality, Quality::Lossless);
+    assert!(!full.text.contains("volume"));
+}
+
+#[test]
+fn a_volume_is_applied_at_once_before_the_first_sound_and_ramped_while_one_sounds() {
+    let player = Player::new(Some("alsa:default".into()), Box::new(|_, _| unreachable!()));
+    let at = |level: f32| Volume {
+        level,
+        muted: false,
+    };
+    let gain_now = || player.shared.ring.lock().unwrap().fader.current();
+    player.set_volume(at(0.5));
+    assert_eq!(
+        gain_now(),
+        at(0.5).gain(),
+        "nothing sounds yet: no ramp to wait for"
+    );
+    player.shared.ring.lock().unwrap().sounding_until =
+        Some(Instant::now() + Duration::from_secs(60));
+    player.set_volume(at(1.0));
+    assert_eq!(
+        gain_now(),
+        at(0.5).gain(),
+        "while it sounds the gain ramps instead of jumping"
+    );
+}
+
+#[test]
+fn exclusive_mode_reopens_only_the_device_it_changes_for() {
+    let player = Player::new(Some("alsa:default".into()), Box::new(|_, _| unreachable!()));
+    let on = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect();
+    let generation = || player.shared.ring.lock().unwrap().generation;
+    let before = generation();
+    player.set_exclusive_devices(on(&["alsa:other"]));
+    assert_eq!(
+        generation(),
+        before,
+        "another device's setting is not this one's"
+    );
+    player.set_exclusive_devices(on(&["alsa:other", "alsa:default"]));
+    assert_eq!(generation(), before + 1);
+    player.set_exclusive_devices(on(&["alsa:default", "alsa:other"]));
+    assert_eq!(generation(), before + 1, "nothing changed for this device");
+    player.set_exclusive_devices(on(&[]));
+    assert_eq!(generation(), before + 2);
 }
 
 /// A decoder of tracks named `ids`, each a tenth of a second, for a 44.1
@@ -1066,6 +1199,70 @@ fn decode_until(decoder: &mut Decoder, shared: &Shared, count: usize) -> Vec<Str
         .iter()
         .map(|segment| decoder.queue[segment.track].id.clone())
         .collect()
+}
+
+#[test]
+fn a_rate_the_device_refused_plays_resampled_and_says_the_device_would_not_take_it() {
+    let (mut decoder, shared, _) = decoder_of(&["a"]);
+    {
+        let mut ring = shared.ring.lock().unwrap();
+        ring.device.as_mut().unwrap().supported = device(&[44_100, 48_000], &[I16]);
+        assert!(ring.refuse(Format {
+            rate: 44_100,
+            channels: 2,
+            sample: I16,
+        }));
+    }
+    decoder.start(0, 0.0);
+    let ring = shared.ring.lock().unwrap();
+    let segment = &ring.segments[0];
+    assert_eq!(segment.format.rate, 48_000);
+    let said: Vec<_> = segment.path.iter().map(|step| step.text.as_str()).collect();
+    assert!(said.contains(&"Resampled 44.1 kHz to 48 kHz"), "{said:?}");
+    assert!(
+        said.contains(&"The sound device would not take 44.1 kHz"),
+        "{said:?}"
+    );
+}
+
+#[test]
+fn a_refusal_after_the_last_track_was_decoded_plays_it_again_in_another_rate() {
+    let (mut decoder, shared, _) = decoder_of(&["a"]);
+    shared
+        .ring
+        .lock()
+        .unwrap()
+        .device
+        .as_mut()
+        .unwrap()
+        .supported = device(&[44_100, 48_000], &[I16]);
+    decoder.open(0, 0.0, None);
+    decode_until(&mut decoder, &shared, 2);
+    assert!(decoder.current.is_none(), "nothing left to decode");
+    {
+        let mut ring = shared.ring.lock().unwrap();
+        assert!(ring.refuse(Format {
+            rate: 44_100,
+            channels: 2,
+            sample: I16,
+        }));
+    }
+    decoder.handle(Command::Retry);
+    let ring = shared.ring.lock().unwrap();
+    assert_eq!(ring.segments[0].format.rate, 48_000);
+    assert_eq!(ring.retry, None);
+}
+
+#[test]
+fn a_retry_left_over_does_not_take_over_a_later_play() {
+    let (mut decoder, shared, _) = decoder_of(&["a", "b"]);
+    shared.ring.lock().unwrap().retry = Some((0, 0.0));
+    let queue = decoder.queue.clone();
+    decoder.handle(Command::Play(queue, 1, 0.0));
+    decoder.handle(Command::Retry);
+    let ring = shared.ring.lock().unwrap();
+    assert_eq!(ring.segments.len(), 1);
+    assert_eq!(ring.segments[0].track, 1);
 }
 
 #[test]

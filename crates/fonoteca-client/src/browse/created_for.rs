@@ -5,8 +5,10 @@
 //! songs are the library's.
 //!
 //! The list and each playlist on it are kept on this device, so the shelf
-//! and its banners show at once. The list is asked for again once it is an
-//! hour old; a playlist only when the list says ListenBrainz changed it.
+//! and its banners show at once. The list is asked for again on every visit
+//! to Home, and while it stays open once an hour has passed; a playlist only
+//! when the list says ListenBrainz changed it. The shelf says how old its
+//! list is, and why it couldn't be renewed.
 //! The library's songs of each are looked up as soon as Home has it, and
 //! kept with it, so its page plays them at once. Opened, its tracks are
 //! looked up again, and the page changes once they all are.
@@ -14,6 +16,7 @@
 use listenbrainz as lb;
 use serde::{Deserialize, Serialize};
 
+use super::freshness::{Freshness, why};
 use super::matching::{fold, lookup, search_anew};
 use super::*;
 use crate::KindTint;
@@ -53,6 +56,8 @@ pub(super) struct State {
     tiles: Rc<VecModel<AlbumTile>>,
     /// The banner each tile was given, by row.
     banners: Vec<Option<String>>,
+    /// How old the list on the shelf is, and why it couldn't be renewed.
+    freshness: Freshness,
 }
 
 /// The playlists made for a user as kept on this device: the list as
@@ -178,6 +183,8 @@ pub(crate) fn missing_song(track: &lb::PlaylistTrack) -> Child {
     Child {
         title: track.title.clone(),
         artist: Some(track.artist.clone()),
+        album: track.album.clone(),
+        duration: track.duration_ms.map(|ms| (ms / 1000) as i64),
         ..Child::default()
     }
 }
@@ -227,10 +234,10 @@ pub(crate) async fn account() -> Option<(lb::Client, String)> {
 
 /// Shows the shelf on the home page: the playlists made for the user as
 /// kept, at once, with the banners of those kept whole, or none without a
-/// token. A list an hour old, or none, is asked for again and shown where it
-/// differs; then the playlists on it not kept whole are fetched, and their
-/// tracks looked up in the library. Says so when ListenBrainz can't be asked
-/// and nothing is kept.
+/// token. The list is asked for again and shown where it differs; then the
+/// playlists on it not kept whole are fetched, and their tracks looked up in
+/// the library. Says so when ListenBrainz can't be asked, with the age of the
+/// list kept, or alone when nothing is kept.
 pub(super) fn shelf(ui: &AppWindow, browser: &Shared) {
     let (weak, browser) = (ui.as_weak(), browser.clone());
     slint::spawn_local(async move {
@@ -241,30 +248,33 @@ pub(super) fn shelf(ui: &AppWindow, browser: &Shared) {
             return show_shelf(&ui, &browser, Shelf::default());
         };
         let kept = kept_shelf(&answers, &user);
-        if let Some((shelf, _)) = &kept {
-            show_shelf(&ui, &browser, shelf.clone());
+        if let Some(kept) = &kept {
+            show_shelf(&ui, &browser, kept.value.clone());
+            set_freshness(&ui, &browser, Freshness::kept(kept.at));
         }
-        if kept.as_ref().is_none_or(|(_, aged)| *aged) {
-            let listed = list(&answers, &client, &user).await;
-            let Some(ui) = weak.upgrade() else { return };
-            match listed {
-                Ok(shelf) if browser.borrow().created_for.shelf != shelf || kept.is_none() => {
-                    show_shelf(&ui, &browser, shelf)
+        // The list is one call, and the playlists on it are fetched only
+        // where it says they changed.
+        let listed = list(&answers, &client, &user).await;
+        let Some(ui) = weak.upgrade() else { return };
+        match listed {
+            Ok(shelf) => {
+                if browser.borrow().created_for.shelf != shelf || kept.is_none() {
+                    show_shelf(&ui, &browser, shelf);
                 }
-                Ok(_) => {}
-                Err(e) if kept.is_some() => {
-                    eprintln!("ListenBrainz: the playlists made for you stay as kept: {e}");
-                    return;
+                set_freshness(&ui, &browser, Freshness::updated(answers::now()));
+            }
+            Err(e) if kept.is_some() => {
+                let at = kept.map(|kept| kept.at);
+                let failed = Freshness::failed(why(&e), at, answers::now());
+                return set_freshness(&ui, &browser, failed);
+            }
+            Err(e) => {
+                ui.set_created_for_you(ModelRc::default());
+                set_freshness(&ui, &browser, Freshness::default());
+                if ui.get_page() == Page::Home {
+                    ui.set_page_problem(format!("Created for you couldn't be fetched: {e}").into());
                 }
-                Err(e) => {
-                    ui.set_created_for_you(ModelRc::default());
-                    if ui.get_page() == Page::Home {
-                        ui.set_page_problem(
-                            format!("Created for you couldn't be fetched: {e}").into(),
-                        );
-                    }
-                    return;
-                }
+                return;
             }
         }
         fetch_shelf_tracks(&ui, &browser, &answers, &client, &user).await;
@@ -288,17 +298,40 @@ fn show_shelf(ui: &AppWindow, browser: &Shared, shelf: Shelf) {
     banners(ui, browser);
 }
 
-/// The shelf kept for `user`, and whether it is an hour old or more.
-fn kept_shelf(answers: &Answers, user: &str) -> Option<(Shelf, bool)> {
-    answers::find(answers, &kept_under(user))
+/// The shelf kept for `user`, whether it is an hour old or more, and when it
+/// came.
+fn kept_shelf(answers: &Answers, user: &str) -> Option<answers::Dated<Shelf>> {
+    answers::find_dated(answers, &kept_under(user))
+}
+
+/// Notes how old the list on the shelf is, and says so on the page.
+fn set_freshness(ui: &AppWindow, browser: &Shared, freshness: Freshness) {
+    browser.borrow_mut().created_for.freshness = freshness;
+    show_note(ui, browser);
+}
+
+/// Words how old the list on the shelf is.
+pub(super) fn show_note(ui: &AppWindow, browser: &Shared) {
+    let note = browser.borrow().created_for.freshness.note(answers::now());
+    ui.set_created_for_note(note.into());
+}
+
+/// Whether the list on the shelf is due to be asked for again.
+pub(super) fn is_due(browser: &Shared) -> bool {
+    browser
+        .borrow()
+        .created_for
+        .freshness
+        .is_due(answers::now())
 }
 
 /// Changes the shelf kept for `user` as `change` says. The list on it keeps
 /// its age, as it isn't asked for anew.
 fn change_shelf(answers: &Answers, user: &str, change: impl FnOnce(&mut Shelf)) {
-    let Some((mut shelf, _)) = kept_shelf(answers, user) else {
+    let Some(kept) = kept_shelf(answers, user) else {
         return;
     };
+    let mut shelf = kept.value;
     change(&mut shelf);
     answers::amend(answers, &kept_under(user), &shelf);
 }
@@ -313,7 +346,7 @@ pub(crate) async fn list(
     let writes = answers.writes();
     let list = without_exploration(client.playlists_created_for(user).await?);
     // Read after the call: a playlist may have been kept meanwhile.
-    let kept = kept_shelf(answers, user).map(|(shelf, _)| shelf);
+    let kept = kept_shelf(answers, user).map(|kept| kept.value);
     let shelf = kept.unwrap_or_default().listing(list);
     answers::keep(answers, kept_under(user), &shelf, writes);
     Ok(shelf)
@@ -711,10 +744,10 @@ async fn playlist(browser: &Shared, mbid: &str) -> Result<Opened, String> {
     };
     let answers = listenbrainz_answers(browser).await;
     let kept = (answers.as_deref()).and_then(|answers| kept_shelf(answers, &user));
-    if let Some((shelf, _)) = &kept
-        && let Some(playlist) = shelf.current(mbid)
+    if let Some(kept) = &kept
+        && let Some(playlist) = kept.value.current(mbid)
     {
-        let songs = shelf.kept_songs(mbid).cloned();
+        let songs = kept.value.kept_songs(mbid).cloned();
         let playlist = playlist.clone();
         return Ok(Opened {
             user,
@@ -750,10 +783,10 @@ fn show(ui: &AppWindow, browser: &Shared, opened: Opened) {
     ui.set_created_for(true);
     ui.set_created_for_matching(!is_matched);
     let songs = songs.unwrap_or_else(|| vec![None; total]);
-    let (songs, rows) = songs_and_rows(&playlist.tracks, songs);
+    browser.borrow_mut().songs = songs_of(&playlist.tracks, songs);
+    show_playlist_rows(ui, browser);
     {
         let mut b = browser.borrow_mut();
-        show_songs(&mut b, songs, rows.into_iter().map(Track::from).collect());
         let facts = match is_matched {
             true => facts(&b, total),
             false => count(total, "track", "tracks"),
@@ -765,21 +798,12 @@ fn show(ui: &AppWindow, browser: &Shared, opened: Opened) {
     show_downloads(ui, browser);
 }
 
-/// The page's songs and rows of `tracks` with `songs`, the library's of
-/// each: a missing song and a greyed row for a track it lacks.
-pub(crate) fn songs_and_rows(
-    tracks: &[lb::PlaylistTrack],
-    songs: Vec<Option<Child>>,
-) -> (Vec<Child>, Vec<TrackRow>) {
+/// The page's songs of `tracks` with `songs`, the library's of each: a
+/// missing song, which the table greys, for a track it lacks.
+fn songs_of(tracks: &[lb::PlaylistTrack], songs: Vec<Option<Child>>) -> Vec<Child> {
     (tracks.iter().zip(songs))
-        .map(|(track, song)| match song {
-            Some(song) => {
-                let row = song_track(&song);
-                (song, row)
-            }
-            None => (missing_song(track), missing_row(track)),
-        })
-        .unzip()
+        .map(|(track, song)| song.unwrap_or_else(|| missing_song(track)))
+        .collect()
 }
 
 /// Looks up the library's songs of the playlist on screen anew, each track
@@ -847,17 +871,13 @@ fn show_found(
     tracks: &[lb::PlaylistTrack],
     songs: Vec<Option<Child>>,
 ) {
-    let (songs, rows) = songs_and_rows(tracks, songs);
-    {
-        let mut b = browser.borrow_mut();
-        for (row, (song, track_row)) in songs.into_iter().zip(rows).enumerate() {
-            if b.songs[row] != song {
-                b.tracks.set_row_data(row, track_row.into());
-                b.songs[row] = song;
-            }
-        }
-        ui.set_header_facts(facts(&b, tracks.len()).into());
+    let songs = songs_of(tracks, songs);
+    let changed = browser.borrow().songs != songs;
+    browser.borrow_mut().songs = songs;
+    if changed {
+        show_playlist_rows(ui, browser);
     }
+    ui.set_header_facts(facts(&browser.borrow(), tracks.len()).into());
     ui.set_created_for_matching(false);
     show_downloads(ui, browser);
 }
@@ -1215,13 +1235,13 @@ mod tests {
     }
 
     #[test]
-    fn a_track_has_the_row_of_its_song_and_else_a_greyed_one() {
+    fn a_track_has_its_song_and_else_a_missing_one() {
         let tracks = [wanted("Halo", "Ann", None), wanted("Gone", "Bo", None)];
         let found = vec![Some(song("s1", "Halo", "Ann", None)), None];
-        let (songs, rows) = songs_and_rows(&tracks, found);
+        let songs = songs_of(&tracks, found);
         assert_eq!(songs[0].id, "s1");
         assert!(is_missing(&songs[1]));
-        assert_eq!((rows[0].unavailable, rows[1].unavailable), (false, true));
+        assert_eq!(songs[1].title, "Gone");
     }
 
     #[test]
@@ -1473,12 +1493,16 @@ mod tests {
     fn playing_from_a_row_leaves_out_the_tracks_the_library_lacks() {
         let browser = Shared::default();
         let missing = missing_song(&wanted("Gone", "Nobody", None));
-        browser.borrow_mut().songs = vec![
-            missing.clone(),
-            song("a", "A", "X", None),
-            missing,
-            song("b", "B", "X", None),
-        ];
+        {
+            let mut b = browser.borrow_mut();
+            b.songs = vec![
+                missing.clone(),
+                song("a", "A", "X", None),
+                missing,
+                song("b", "B", "X", None),
+            ];
+            b.view = (0..b.songs.len()).collect();
+        }
         let ids = |songs: Vec<Child>| -> Vec<String> { songs.into_iter().map(|s| s.id).collect() };
         let (songs, start) = super::songs(&browser, Page::Playlist, 3);
         assert_eq!(
@@ -1592,12 +1616,5 @@ mod split_tests {
             (row.split, row.duration.as_str(), row.unavailable),
             (1, "1:05", true)
         );
-    }
-
-    #[test]
-    fn songs_and_plain_rows_stay_in_step() {
-        let (songs, rows) = songs_and_rows(&[wanted()], vec![None]);
-        assert_eq!(songs, [missing_song(&wanted())]);
-        assert_eq!(rows, [missing_row(&wanted())]);
     }
 }

@@ -55,6 +55,16 @@ fn shares_artist(song: &Child, track: &lb::PlaylistTrack) -> bool {
 /// "Beyoncé's Halo" and "beyonces halo" are the same. Spaces and
 /// punctuation go too, so a title differing only in them is the same.
 pub(crate) fn fold(text: &str) -> String {
+    fold_with(text, false)
+}
+
+/// Case and accents taken off, spaces and punctuation kept: how a smart
+/// playlist's rules compare text.
+pub(crate) fn fold_words(text: &str) -> String {
+    fold_with(text, true)
+}
+
+fn fold_with(text: &str, keep_punctuation: bool) -> String {
     const ACCENTED: [(&str, &str); 19] = [
         ("àáâãäåāăą", "a"),
         ("çćĉċč", "c"),
@@ -87,7 +97,7 @@ pub(crate) fn fold(text: &str) -> String {
                 .find(|(accented, _)| accented.contains(letter))
             {
                 Some((_, plain)) => folded.push_str(plain),
-                None if letter.is_alphanumeric() => folded.push(letter),
+                None if keep_punctuation || letter.is_alphanumeric() => folded.push(letter),
                 None => {}
             },
         }

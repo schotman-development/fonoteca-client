@@ -2,7 +2,17 @@
 // `link` names where it leads (such as "artist:<id>"), and the component hands
 // it to `open`.
 
-import { Button as StdButton, CheckBox as StdCheckBox, ComboBox, LineEdit, Palette, ScrollView, Switch as StdSwitch } from "std-widgets.slint";
+import { ListView, Palette, ScrollView } from "std-widgets.slint";
+
+// An accent color the settings offer, in the shade for a light scheme and the
+// one for a dark one, with the color of what is drawn on each.
+export struct AccentChoice {
+    name: string,
+    light: color,
+    dark: color,
+    on-light: color,
+    on-dark: color,
+}
 
 export global Theme {
     // How much bigger the phone's or the desktop's text size setting makes
@@ -14,7 +24,20 @@ export global Theme {
     out property <brush> muted: Palette.foreground.transparentize(35%);
     out property <brush> hover: Palette.foreground.transparentize(92%);
     out property <brush> surface: Palette.alternate-background;
-    out property <brush> accent: Palette.accent-background;
+    // The accent colors on offer, and the settings' entry for the one in
+    // use: 0 is the system's, then the colors in order.
+    in property <[AccentChoice]> accents;
+    in property <int> accent-choice;
+    // Whether the scheme is dark. A scheme left to the system reads as
+    // unknown, but the style's own colors still follow the system's.
+    out property <bool> dark: Palette.color-scheme == ColorScheme.dark
+        || (Palette.color-scheme == ColorScheme.unknown && root.page.to-hsv().value < 0.5);
+    property <color> page: Palette.background;
+    out property <brush> accent: root.accent-choice == 0 ? Palette.accent-background
+        : root.dark ? root.accents[root.accent-choice - 1].dark : root.accents[root.accent-choice - 1].light;
+    // What is drawn on the accent: icons, text and the bars of its colour.
+    out property <brush> on-accent: root.accent-choice == 0 ? Palette.accent-foreground
+        : root.dark ? root.accents[root.accent-choice - 1].on-dark : root.accents[root.accent-choice - 1].on-light;
 
     // The least a finger's target is on a phone, and an icon's size there,
     // as Material 3 sets them.
@@ -41,10 +64,10 @@ export global Theme {
     // the phone's bottom bar.
     out property <length> bar-height: 64px;
 
-    out property <brush> danger: Palette.color-scheme == ColorScheme.dark ? #ff6b6b : #c42b1c;
+    out property <brush> danger: root.dark ? #ff6b6b : #c42b1c;
     // The signal path's lights, as Roon colours them, worst first: a lossy
     // file, changed for the device, changed as asked, untouched.
-    out property <[color]> quality-colors: Palette.color-scheme == ColorScheme.dark
+    out property <[color]> quality-colors: root.dark
         ? [#f2c94c, #4cd07d, #5aa9ff, #b38cff]
         : [#a87b00, #1b8a45, #1f6fd1, #7c3aed];
 }
@@ -112,15 +135,24 @@ export struct AlbumTile {
     saved: bool,
     // A playlist ListenBrainz made, wide: the colour its kind has.
     tint: KindTint,
+    // A playlist whose songs the server picks by rules.
+    smart: bool,
 }
 
 export global Icons {
+    out property <string> smart: "M13 3L5 14h6l-1 7 8-11h-6z";
+    out property <string> star: "M12 3l2.7 5.6 6.1.9-4.4 4.3 1 6.1L12 17l-5.4 2.9 1-6.1L3.2 9.5l6.1-.9z";
     out property <string> heart: "M12 20s-7.5-4.6-9.2-9.4C1.6 7.2 3.8 4 7 4c2 0 3.4 1.1 5 3 1.6-1.9 3-3 5-3 3.2 0 5.4 3.2 4.2 6.6C19.5 15.4 12 20 12 20z";
     out property <string> back: "M15 5l-7 7 7 7";
+    out property <string> link: "M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1 M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1";
     out property <string> chevron-down: "M6 9l6 6 6-6";
     out property <string> chevron-up: "M6 15l6-6 6 6";
     out property <string> forward: "M9 5l7 7-7 7";
     out property <string> speaker: "M4 9.5v5h4l5 4v-13l-5 4z M16.5 9.5a3.5 3.5 0 0 1 0 5 M19 7a7 7 0 0 1 0 10";
+    // The speaker that mutes, with more waves the louder it is.
+    out property <string> volume-off: "M4 9.5v5h4l5 4v-13l-5 4z M16.5 9.5l5 5 M21.5 9.5l-5 5";
+    out property <string> volume-low: "M4 9.5v5h4l5 4v-13l-5 4z M16.5 9.5a3.5 3.5 0 0 1 0 5";
+    out property <string> volume-high: "M4 9.5v5h4l5 4v-13l-5 4z M16.5 9.5a3.5 3.5 0 0 1 0 5 M19 7a7 7 0 0 1 0 10";
     out property <string> sound: "M6 4v16 M12 4v16 M18 4v16 M3.5 14h5 M9.5 8h5 M15.5 16h5";
     // Sound devices by what they are; `speaker` stands for one the system
     // says nothing of.
@@ -130,6 +162,8 @@ export global Icons {
     out property <string> bluetooth: "M7 7l10 10-5 5V2l5 5L7 17";
     out property <string> usb: "M12 2.5V18 M9.5 5L12 2.5 14.5 5 M12 22a2 2 0 1 1 0-4a2 2 0 1 1 0 4z M12 16l-5.5-3v-2 M6.5 11a1.5 1.5 0 1 1 0-3a1.5 1.5 0 1 1 0 3z M12 13.5l5.5-3V9 M16 6h3v3h-3z";
     out property <string> display: "M3 5h18v11H3z M8 20h8 M12 16v4";
+    out property <string> airplay: "M5 17H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-1 M12 15l5 6H7z";
+    out property <string> cast: "M3 8V5h18v14h-7 M3 12a8 8 0 0 1 8 8 M3 16a4 4 0 0 1 4 4 M3 20h.01";
     out property <string> refresh: "M20 12a8 8 0 1 1-8-8c2.2 0 4.3.9 5.9 2.4L20 8.5 M20 3.5v5h-5";
     out property <string> up: "M12 19V5 M6 11l6-6 6 6";
     out property <string> down: "M12 5v14 M6 13l6 6 6-6";
@@ -371,9 +405,11 @@ export component Pressable {
     out property <bool> hovered: root.enabled && touch.has-hover;
     out property <bool> focused: focus.has-focus;
     out property <bool> pressed: touch.pressed;
-    // Whether Shift was held on the press or key that clicked it, and
-    // whether a finger made the last press.
+    // Whether Shift was held on the press or key that clicked it, whether
+    // Ctrl (Cmd on a Mac) was held on the press, and whether a finger made
+    // the last press.
     out property <bool> shift;
+    out property <bool> command;
     out property <bool> finger;
     callback clicked();
     callback context-clicked();
@@ -426,6 +462,7 @@ export component Pressable {
         pointer-event(event) => {
             if event.kind == PointerEventKind.down {
                 root.shift = event.modifiers.shift;
+                root.command = event.modifiers.control;
                 root.finger = Input.touch || event.touch-finger-id != 0;
                 Input.finger = root.finger;
             }
@@ -528,10 +565,15 @@ export component Artwork inherits Rectangle {
     in property <image> source;
     in property <bool> round;
     in property <bool> folder;
+    // A smart playlist: a bolt in its corner tells it from a plain one.
+    in property <bool> smart;
     in property <length> size: 160px;
     in property <bool> highlighted;
     // Shows all of the picture, as a logo needs, rather than filling the square.
     in property <bool> logo;
+    // Shows all of it too, without a logo's plate and room: a booklet's page,
+    // wide as a spread or a scanned strip.
+    in property <bool> whole;
     // Whether a logo sits on a dark plate rather than a light one: white ink
     // on dark, dark ink on light, and a logo with a background of its own on
     // the plate of that background, so either reads in light and dark mode.
@@ -563,10 +605,30 @@ export component Artwork inherits Rectangle {
         width: parent.width - 2 * root.inset;
         height: parent.height - 2 * root.inset;
         source: root.source;
-        image-fit: root.logo ? contain : cover;
+        image-fit: root.logo || root.whole ? contain : cover;
     }
     Rectangle {
         background: root.highlighted ? #00000026 : transparent;
+    }
+    if root.smart: Rectangle {
+        x: 10px;
+        y: parent.height - self.height - 10px;
+        width: 24px;
+        height: 24px;
+        border-radius: 12px;
+        background: Theme.accent;
+        Path {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 14px;
+            height: 14px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: Icons.smart;
+            stroke: Theme.on-accent;
+            stroke-width: 2px;
+            fill: Theme.on-accent;
+        }
     }
 }
 
@@ -600,6 +662,40 @@ export component IconButton inherits Pressable {
         stroke: root.enabled ? root.color : Theme.muted.transparentize(60%);
         stroke-width: root.stroke;
         fill: root.filled ? root.color : transparent;
+    }
+}
+
+// The choices of a "Rate" menu entry, one to five stars, each linking to its
+// number, with the one the item has marked.
+export global StarChoices {
+    public pure function of(rating: int) -> [Name] {
+        return [
+            { label: "1 star" + (rating == 1 ? ", yours" : ""), link: "1" },
+            { label: "2 stars" + (rating == 2 ? ", yours" : ""), link: "2" },
+            { label: "3 stars" + (rating == 3 ? ", yours" : ""), link: "3" },
+            { label: "4 stars" + (rating == 4 ? ", yours" : ""), link: "4" },
+            { label: "5 stars" + (rating == 5 ? ", yours" : ""), link: "5" },
+        ];
+    }
+}
+
+// Five stars, the first `rating` of them lit. A press says which star; the
+// owner decides what that does to the rating, as a press on the one that is
+// the rating clears it.
+export component StarRating inherits HorizontalLayout {
+    in property <int> rating;
+    in property <string> subject;
+    callback rate(stars: int);
+
+    for star in [1, 2, 3, 4, 5]: IconButton {
+        width: Screen.phone ? Theme.phone-target : 26px;
+        icon: Icons.star;
+        filled: star <= root.rating;
+        color: star <= root.rating ? Theme.accent : Theme.muted;
+        label: "Rate " + root.subject + " " + star + (star == 1 ? " star" : " stars");
+        accessible-checkable: true;
+        accessible-checked: star == root.rating;
+        clicked => { root.rate(star); }
     }
 }
 
@@ -1059,6 +1155,8 @@ export component CoverTile inherits Pressable {
     in property <length> size: 160px;
     in property <bool> round;
     in property <bool> folder;
+    in property <bool> smart;
+    in property <bool> whole;
     in property <bool> logo;
     in property <bool> dark-plate;
     // A catalogue station already saved: it shows a check and its menu is
@@ -1100,6 +1198,8 @@ export component CoverTile inherits Pressable {
             size: root.size;
             round: root.round;
             folder: root.folder;
+            smart: root.smart;
+            whole: root.whole;
             logo: root.logo;
             dark-plate: root.dark-plate;
             source: root.cover;
@@ -1164,7 +1264,7 @@ export component CoverTile inherits Pressable {
                     viewbox-width: 24;
                     viewbox-height: 24;
                     commands: Icons.check;
-                    stroke: Palette.accent-foreground;
+                    stroke: Theme.on-accent;
                     stroke-width: 3px;
                 }
             }
@@ -1307,6 +1407,9 @@ export component TrackRow inherits Pressable {
     in property <string> performed;
     in property <bool> loved;
     in property <bool> lovable: true;
+    // The stars its song is rated, 0 for none, and whether its menu rates.
+    in property <int> rating;
+    in property <bool> may-rate;
     // Whether it shows its album's cover before its title, at the size of
     // the tracks table's cover column.
     in property <bool> covered;
@@ -1323,6 +1426,8 @@ export component TrackRow inherits Pressable {
     in property <bool> taggable;
     // Whether its menu can play from it.
     in property <bool> playable;
+    // Whether its menu can start a radio from its song.
+    in property <bool> radio-offered;
     // Whether its menu can download its song, or take back a download of it
     // alone.
     in property <bool> downloadable;
@@ -1339,6 +1444,7 @@ export component TrackRow inherits Pressable {
     in property <bool> unavailable;
     callback open(link: string);
     callback toggle-love();
+    callback rate(stars: int);
     // With Shift held, everything from the row last picked to this one.
     callback select(range: bool);
     callback add-to-playlist(id: string);
@@ -1349,6 +1455,8 @@ export component TrackRow inherits Pressable {
     callback remove-download();
     // Puts its song in the queue, to play next or at the end.
     callback queue(next: bool);
+    // Starts a radio from its song.
+    callback start-radio();
     label: self.title;
     enabled: !root.unavailable;
     opacity: root.unavailable ? 0.45 : 1;
@@ -1453,7 +1561,7 @@ export component TrackRow inherits Pressable {
             horizontal-alignment: right;
             vertical-alignment: center;
         }
-        if !root.unavailable && (root.playlists.length > 0 || root.removable || root.taggable || root.playable || root.downloadable): MoreMenu {
+        if !root.unavailable && (root.may-rate || root.playlists.length > 0 || root.removable || root.taggable || root.playable || root.downloadable): MoreMenu {
             cross-axis-self-alignment: center;
             label: "More for " + root.title;
             opening => {
@@ -1462,6 +1570,12 @@ export component TrackRow inherits Pressable {
                     self.entries.push({ id: "play", label: "Play from here", icon: Icons.play });
                     self.entries.push({ id: "next", label: "Play next", icon: Icons.next });
                     self.entries.push({ id: "queue", label: "Add to queue", icon: Icons.queue });
+                }
+                if root.playable && root.radio-offered {
+                    self.entries.push({ id: "radio", label: "Start radio", icon: Icons.radio });
+                }
+                if root.may-rate {
+                    self.entries.push({ id: "rate", label: "Rate", icon: Icons.star, choices: StarChoices.of(root.rating) });
                 }
                 if root.playlists.length > 0 {
                     self.entries.push({ id: "playlist", label: "Add to playlist", icon: Icons.playlist, choices: root.playlists });
@@ -1484,6 +1598,10 @@ export component TrackRow inherits Pressable {
                     root.play();
                 } else if id == "next" || id == "queue" {
                     root.queue(id == "next");
+                } else if id == "rate" {
+                    root.rate(choice.to-float());
+                } else if id == "radio" {
+                    root.start-radio();
                 } else if id == "playlist" {
                     root.add-to-playlist(choice);
                 } else if id == "tags" {
@@ -1524,6 +1642,8 @@ export struct TrackLine {
     title: string,
     cells: [[Name]],
     loved: bool,
+    // The stars its song is rated, 0 for none.
+    rating: int,
     cover: image,
     folder: bool,
     selected: bool,
@@ -1531,6 +1651,16 @@ export struct TrackLine {
     artists: [Name],
     link: string,
     downloaded: bool,
+    // Whether its song was kept on its own, not only with an album or a
+    // playlist.
+    downloaded-alone: bool,
+    // Whether the library lacks its song: greyed, and it can't be played,
+    // selected or opened.
+    unavailable: bool,
+    // The song's place among the songs the table lists, before sorting.
+    position: int,
+    // A movement of a work on a playlist, indented under the work's row.
+    part: bool,
 }
 
 // One item of a list, such as a user: its name, a link to its page when it
@@ -1555,17 +1685,69 @@ export component ListRow inherits Rectangle {
     in-out property <[MenuEntry]> entries;
     // Room kept free at the right, for what is laid over the row.
     in property <length> reserve;
+    // A row that can be selected, whether it is, and whether the list is
+    // selecting, when a click selects rather than opens: as a track row's.
+    in property <bool> selectable;
+    in property <bool> selected;
+    in property <bool> selecting;
+    in property <bool> joined-above;
+    in property <bool> joined-below;
     callback open(link: string);
     callback toggled();
     callback opening();
     callback activated(id: string, choice: string);
+    // With Shift held, everything from the row last picked to this one.
+    callback select(range: bool);
+    // A press on the row, which the list may give the keys for.
+    callback pressed();
     accessible-role: list-item;
     accessible-expandable: root.expandable;
     accessible-expanded: root.expanded;
-    accessible-label: self.title;
+    accessible-item-selectable: root.selectable;
+    accessible-item-selected: root.selected;
+    accessible-label: root.selected ? self.title + ", selected" : self.title;
+    accessible-action-default => {
+        if root.selectable {
+            root.select(false);
+        }
+    }
     accessible-description: root.current ? (root.paused ? "Paused. " : "Playing. ") + self.details : self.details;
     border-radius: Theme.radius;
     background: root.current ? Theme.accent.transparentize(88%) : transparent;
+
+    property <bool> shift;
+    property <bool> command;
+
+    if root.selected: SelectedRowOutline {
+        joined-above: root.joined-above;
+        joined-below: root.joined-below;
+    }
+    // Under the row's content, so what is in it takes its own clicks. Ctrl
+    // or Cmd, a right-click and a long press select, and so does a click
+    // while the list is selecting.
+    if root.selectable: touch := TouchArea {
+        mouse-cursor: root.selecting ? MouseCursor.pointer : MouseCursor.default;
+        clicked => {
+            if (root.selecting || root.command) && !hold.done {
+                root.select(root.shift);
+            }
+        }
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down {
+                root.shift = event.modifiers.shift;
+                root.command = event.modifiers.control;
+                root.pressed();
+            }
+            if event.button == PointerEventButton.right && event.kind == PointerEventKind.down {
+                root.select(root.shift);
+            }
+            hold.pointer(event);
+        }
+        moved => { hold.moved(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y); }
+    }
+    hold := Hold {
+        held => { root.select(false); }
+    }
 
     // The row playing: a bar at its edge, and on its cover the state.
     if root.current: Rectangle {
@@ -1581,6 +1763,27 @@ export component ListRow inherits Rectangle {
         padding-left: 8px + root.depth * 20px;
         padding-right: 8px + root.reserve;
         spacing: 12px;
+        // The check circle a finger taps, once something is selected.
+        if root.selecting && root.selectable: Rectangle {
+            cross-axis-self-alignment: center;
+            width: 22px;
+            height: 22px;
+            border-radius: 11px;
+            border-width: 2px;
+            border-color: root.selected ? Theme.accent : Theme.muted;
+            background: root.selected ? Theme.accent : transparent;
+            if root.selected: Path {
+                x: (parent.width - self.width) / 2 - 2px;
+                y: (parent.height - self.height) / 2 - 2px;
+                width: 14px;
+                height: 14px;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: Icons.check;
+                stroke: Theme.on-accent;
+                stroke-width: 3px;
+            }
+        }
         if root.covered: Artwork {
             cross-axis-self-alignment: center;
             size: 40px;
@@ -1617,7 +1820,18 @@ export component ListRow inherits Rectangle {
                 text: root.title;
                 font-weight: 600;
                 color: root.current ? Theme.accent : Theme.text;
-                clicked => { root.open(root.link); }
+                clicked => {
+                    if root.selectable && (root.selecting || self.command) {
+                        root.select(self.shift);
+                    } else {
+                        root.open(root.link);
+                    }
+                }
+                context-clicked => {
+                    if root.selectable {
+                        root.select(self.shift);
+                    }
+                }
             }
             if root.details != "": Text {
                 text: root.details;
@@ -1778,14 +1992,26 @@ export component TrackMenu inherits MoreMenu {
     in property <bool> playable;
     in property <bool> selectable: true;
     in property <bool> downloadable;
+    // Whether it downloads and takes back the download of a song, which a
+    // playlist's table offers, and whether it takes the song off the
+    // playlist.
+    in property <bool> downloadable-songs;
+    in property <bool> removable;
+    // Whether it rates the song: not when the account may not.
+    in property <bool> may-rate;
+    // Whether the menu can start a radio from the song.
+    in property <bool> radio-offered;
     callback open(link: string);
     callback toggle-love();
+    callback rate(stars: int);
     callback select(range: bool);
     callback add-to-playlist(id: string);
+    callback remove();
     callback tag();
     callback play();
     // Puts the song in the queue, to play next or at the end.
     callback queue(next: bool);
+    callback start-radio();
     callback download();
     callback remove-download();
 
@@ -1797,7 +2023,13 @@ export component TrackMenu inherits MoreMenu {
             self.entries.push({ id: "next", label: "Play next", icon: Icons.next });
             self.entries.push({ id: "queue", label: "Add to queue", icon: Icons.queue });
         }
+        if root.radio-offered && !root.line.folder {
+            self.entries.push({ id: "radio", label: "Start radio", icon: Icons.radio });
+        }
         self.entries.push({ id: "love", label: root.line.loved ? "Unlove" : "Love", icon: Icons.heart });
+        if root.may-rate && !root.line.folder {
+            self.entries.push({ id: "rate", label: "Rate", icon: Icons.star, choices: StarChoices.of(root.line.rating) });
+        }
         if root.line.album.link != "" {
             self.entries.push({ id: "album", label: "Go to album", icon: Icons.album });
         }
@@ -1809,8 +2041,17 @@ export component TrackMenu inherits MoreMenu {
         if root.playlists.length > 0 {
             self.entries.push({ id: "playlist", label: "Add to playlist", icon: Icons.playlist, choices: root.playlists });
         }
+        if root.removable {
+            self.entries.push({ id: "remove", label: "Remove from playlist", icon: Icons.unlist });
+        }
         if root.taggable {
             self.entries.push({ id: "tags", label: "Tags", icon: Icons.tag });
+        }
+        if root.downloadable-songs && !root.line.folder && !root.line.downloaded {
+            self.entries.push({ id: "download", label: "Download", icon: Icons.download });
+        }
+        if root.downloadable-songs && root.line.downloaded-alone {
+            self.entries.push({ id: "remove-download", label: "Remove download", icon: Icons.trash });
         }
         if root.line.folder && root.downloadable && root.line.downloaded {
             self.entries.push({ id: "remove-download", label: "Remove download", icon: Icons.trash });
@@ -1826,14 +2067,20 @@ export component TrackMenu inherits MoreMenu {
             root.play();
         } else if id == "next" || id == "queue" {
             root.queue(id == "next");
+        } else if id == "radio" {
+            root.start-radio();
         } else if id == "love" {
             root.toggle-love();
+        } else if id == "rate" {
+            root.rate(choice.to-float());
         } else if id == "album" {
             root.open(root.line.album.link);
         } else if id == "artist" {
             root.open(choice != "" ? choice : root.line.artists[0].link);
         } else if id == "playlist" {
             root.add-to-playlist(choice);
+        } else if id == "remove" {
+            root.remove();
         } else if id == "tags" {
             root.tag();
         } else if id == "download" {
@@ -1866,15 +2113,24 @@ export component TrackLineRow inherits Rectangle {
     // Whether its menu plays the songs from it on, and downloads a folder.
     in property <bool> playable;
     in property <bool> downloadable;
+    // The same for a song of a playlist's table, which its menu can also
+    // take off the playlist.
+    in property <bool> downloadable-songs;
+    in property <bool> removable;
+    in property <bool> may-rate;
+    in property <bool> radio-offered;
     callback open(link: string);
     callback toggle-love();
+    callback rate(stars: int);
     // With Shift held, everything from the row last picked to this one.
     callback select(range: bool);
     callback add-to-playlist(id: string);
+    callback remove();
     callback tag();
     callback play();
     // Puts its song in the queue, to play next or at the end.
     callback queue(next: bool);
+    callback start-radio();
     callback download();
     callback remove-download();
     property <bool> shift;
@@ -1886,6 +2142,7 @@ export component TrackLineRow inherits Rectangle {
     accessible-label: root.line.title;
     accessible-item-selectable: root.selecting;
     accessible-item-selected: root.line.selected;
+    opacity: root.line.unavailable ? 0.45 : 1;
 
     if root.line.selected: SelectedRowOutline {
         joined-above: root.joined-above;
@@ -1894,6 +2151,7 @@ export component TrackLineRow inherits Rectangle {
 
     // The row's content sits in it, so the row stays hovered over its links.
     touch := TouchArea {
+        enabled: !root.line.unavailable;
         mouse-cursor: root.selecting ? MouseCursor.pointer : MouseCursor.default;
         clicked => {
             if root.selecting && !hold.done {
@@ -1928,6 +2186,8 @@ export component TrackLineRow inherits Rectangle {
                 if column.heart: IconButton {
                     y: (parent.height - self.height) / 2;
                     width: Screen.phone ? 40px : 32px;
+                    visible: !root.line.unavailable;
+                    enabled: !root.line.unavailable;
                     icon: Icons.heart;
                     filled: root.line.loved;
                     color: root.line.loved ? Theme.accent : Theme.muted;
@@ -1944,7 +2204,8 @@ export component TrackLineRow inherits Rectangle {
                     folder: root.line.folder;
                 }
                 if !column.heart && !column.cover && slot.plain: Text {
-                    width: parent.width;
+                    x: root.line.part && column.stretch ? 20px : 0px;
+                    width: parent.width - self.x;
                     height: parent.height;
                     text: slot.names[0].label;
                     font-size: Theme.body;
@@ -1953,8 +2214,9 @@ export component TrackLineRow inherits Rectangle {
                     vertical-alignment: center;
                 }
                 if !column.heart && !column.cover && !slot.plain: LinksLine {
+                    x: root.line.part && column.stretch ? 20px : 0px;
                     y: (parent.height - self.height) / 2;
-                    width: parent.width;
+                    width: parent.width - self.x;
                     alignment: start;
                     names: slot.names;
                     // Two names, such as a piece's composers, fit the row.
@@ -1966,18 +2228,27 @@ export component TrackLineRow inherits Rectangle {
             }
             TrackMenu {
                 cross-axis-self-alignment: center;
+                // Hidden, not left out, so the columns keep their places.
+                visible: !root.line.unavailable;
                 line: root.line;
                 playlists: root.playlists;
                 taggable: root.taggable;
                 playable: root.playable;
                 downloadable: root.downloadable;
+                downloadable-songs: root.downloadable-songs;
+                removable: root.removable;
+                may-rate: root.may-rate;
+                radio-offered: root.radio-offered && root.playable;
                 open(link) => { root.open(link); }
                 toggle-love => { root.toggle-love(); }
+                rate(stars) => { root.rate(stars); }
                 select(range) => { root.select(range); }
                 add-to-playlist(id) => { root.add-to-playlist(id); }
+                remove => { root.remove(); }
                 tag => { root.tag(); }
                 play => { root.play(); }
                 queue(next) => { root.queue(next); }
+                start-radio => { root.start-radio(); }
                 download => { root.download(); }
                 remove-download => { root.remove-download(); }
             }
@@ -2036,8 +2307,10 @@ export component GenreBanner inherits Rectangle {
     in property <brush> backdrop: #1c1c2c;
     // Over the picture, fading in with it.
     in property <brush> wash: transparent;
+    // Not rounded on a page's banner, which runs the page's whole width.
+    in property <length> radius: Theme.radius;
 
-    border-radius: Theme.radius;
+    border-radius: root.radius;
     clip: true;
     background: root.backdrop;
     art := Image {
@@ -2235,6 +2508,7 @@ export component CoverGrid {
             size: root.size;
             round: root.round;
             folder: tile.folder;
+            smart: tile.smart;
             logo: tile.logo;
             dark-plate: tile.dark-plate;
             cover: tile.cover;
@@ -2278,6 +2552,8 @@ export component CoverShelf {
     in property <[AlbumTile]> tiles;
     in property <length> min-size: 200px;
     in property <bool> round;
+    // Each tile shows all of its picture rather than filling the square.
+    in property <bool> whole;
     // Wide tiles, two to one, each a banner with its title over it.
     in property <bool> wide;
     in property <bool> selecting;
@@ -2285,6 +2561,11 @@ export component CoverShelf {
     in property <[MenuEntry]> entries;
     // Whether "See all" beside the title opens a page with all of them.
     in property <bool> more;
+    // How old the tiles are, under the title, and whether a button beside it
+    // asks for them anew.
+    in property <string> note;
+    in property <bool> refreshable;
+    callback refresh();
     callback open(link: string);
     callback select(index: int, range: bool);
     callback in-view(first: int, last: int);
@@ -2409,6 +2690,11 @@ export component CoverShelf {
                 label: "See all " + root.title;
                 clicked => { root.see-all(); }
             }
+            if root.refreshable: IconButton {
+                icon: Icons.refresh;
+                label: "Refresh " + root.title;
+                clicked => { root.refresh(); }
+            }
             // A finger slides the shelf on a phone, where the title takes
             // the arrows' room.
             if root.last-first > 0 && !Screen.phone: IconButton {
@@ -2423,6 +2709,12 @@ export component CoverShelf {
                 enabled: root.first < root.last-first;
                 clicked => { root.rest-on(root.first + root.columns, root.step); }
             }
+        }
+        if root.note != "": Text {
+            text: root.note;
+            font-size: Theme.detail;
+            color: Theme.muted;
+            wrap: word-wrap;
         }
         swipe := SwipeGestureHandler {
             height: root.tile-height;
@@ -2524,6 +2816,8 @@ export component CoverShelf {
                             height: root.tile-height;
                             size: root.size;
                             round: root.round;
+                            whole: root.whole;
+                            enabled: tile.link != "";
                             logo: tile.logo;
                             dark-plate: tile.dark-plate;
                             saved: tile.saved;
@@ -2589,7 +2883,7 @@ export component SelectionBar inherits Rectangle {
             text: root.count + " selected";
             font-size: Theme.body;
             font-weight: 600;
-            color: Palette.accent-foreground;
+            color: Theme.on-accent;
             vertical-alignment: center;
             accessible-live-region: polite;
         }
@@ -2600,8 +2894,8 @@ export component SelectionBar inherits Rectangle {
             cross-axis-self-alignment: center;
             icon: Icons.close;
             label: "Clear selection";
-            color: Palette.accent-foreground;
-            ring-color: Palette.accent-foreground;
+            color: Theme.on-accent;
+            ring-color: Theme.on-accent;
             clicked => { root.clear(); }
         }
     }
@@ -2612,7 +2906,10 @@ export component SelectionBar inherits Rectangle {
 // or add them to the queue.
 export component PlayButton inherits HorizontalLayout {
     in property <bool> enabled: true;
+    // Whether its menu can start a radio from what it plays.
+    in property <bool> radio-offered;
     callback play();
+    callback start-radio();
     // How to queue the songs: "next", "queue", "shuffle-now", "shuffle-next"
     // or "shuffle-last".
     callback queue(how: string);
@@ -2623,7 +2920,7 @@ export component PlayButton inherits HorizontalLayout {
     property <brush> segment: root.enabled ? Theme.accent : Theme.accent.transparentize(50%);
     // Lightens a segment under the pointer, more while pressed.
     function shade(hovered: bool, pressed: bool) -> brush {
-        Palette.accent-foreground.transparentize(pressed ? 70% : hovered ? 85% : 100%)
+        Theme.on-accent.transparentize(pressed ? 70% : hovered ? 85% : 100%)
     }
 
     spacing: 0;
@@ -2662,13 +2959,13 @@ export component PlayButton inherits HorizontalLayout {
                 viewbox-width: 24;
                 viewbox-height: 24;
                 commands: Icons.play;
-                fill: Palette.accent-foreground;
+                fill: Theme.on-accent;
             }
             Text {
                 text: "Play";
                 font-size: Theme.detail;
                 font-weight: 600;
-                color: Palette.accent-foreground;
+                color: Theme.on-accent;
                 vertical-alignment: center;
             }
         }
@@ -2680,7 +2977,7 @@ export component PlayButton inherits HorizontalLayout {
         Rectangle {
             y: 6px;
             height: parent.height - 12px;
-            background: Palette.accent-foreground.transparentize(60%);
+            background: Theme.on-accent.transparentize(60%);
         }
     }
     Rectangle {
@@ -2706,16 +3003,27 @@ export component PlayButton inherits HorizontalLayout {
             label: "More ways to play";
             icon: Icons.chevron;
             filled: false;
-            color: Palette.accent-foreground;
+            color: Theme.on-accent;
             hover-color: transparent;
-            entries: [
-                { id: "next", label: "Play next", icon: Icons.next },
-                { id: "queue", label: "Add to queue", icon: Icons.queue },
-                { id: "shuffle-now", label: "Shuffle now", icon: Icons.shuffle },
-                { id: "shuffle-next", label: "Shuffle next", icon: Icons.shuffle },
-                { id: "shuffle-last", label: "Shuffle last", icon: Icons.shuffle },
-            ];
-            activated(id, choice) => { root.queue(id); }
+            opening => {
+                self.entries = [
+                    { id: "next", label: "Play next", icon: Icons.next },
+                    { id: "queue", label: "Add to queue", icon: Icons.queue },
+                    { id: "shuffle-now", label: "Shuffle now", icon: Icons.shuffle },
+                    { id: "shuffle-next", label: "Shuffle next", icon: Icons.shuffle },
+                    { id: "shuffle-last", label: "Shuffle last", icon: Icons.shuffle },
+                ];
+                if root.radio-offered {
+                    self.entries.push({ id: "radio", label: "Start radio", icon: Icons.radio });
+                }
+            }
+            activated(id, choice) => {
+                if id == "radio" {
+                    root.start-radio();
+                } else {
+                    root.queue(id);
+                }
+            }
         }
     }
 }
@@ -2731,6 +3039,11 @@ export component PageHeader inherits FlexboxLayout {
     in property <string> title;
     in property <[Name]> names;
     in property <string> facts;
+    in property <length> artwork-size: 220px;
+    // A page whose banner the header overlaps sets the picture smaller on a
+    // phone, and the text lower, below the banner's edge.
+    in property <length> text-width: 280px;
+    in property <length> text-offset: 0px;
     callback open(link: string);
 
     alignment: stretch;
@@ -2738,14 +3051,15 @@ export component PageHeader inherits FlexboxLayout {
     spacing: 24px;
 
     if root.show-artwork: Artwork {
-        size: 220px;
+        size: root.artwork-size;
         round: root.round;
         source: root.artwork;
     }
     VerticalLayout {
-        preferred-width: 280px;
+        preferred-width: root.text-width;
         horizontal-stretch: 1;
         alignment: start;
+        padding-top: root.text-offset;
         spacing: 6px;
         if root.kind != "": Text {
             text: root.kind;
@@ -2852,7 +3166,9 @@ component NavButton inherits Pressable {
 component NavHeading inherits Pressable {
     in property <string> text;
     in property <bool> current;
+    in property <bool> smart-offered;
     callback new-playlist();
+    callback new-smart-playlist();
     callback dropped();
     label: self.text;
     accessible-item-selectable: true;
@@ -2880,8 +3196,19 @@ component NavHeading inherits Pressable {
         MoreMenu {
             cross-axis-self-alignment: center;
             label: "More for " + root.text;
-            entries: [{ id: "new", label: "New playlist", icon: Icons.plus }];
-            activated => { root.new-playlist(); }
+            opening => {
+                self.entries = [{ id: "new", label: "New playlist", icon: Icons.plus }];
+                if root.smart-offered {
+                    self.entries.push({ id: "smart", label: "New smart playlist", icon: Icons.smart });
+                }
+            }
+            activated(id) => {
+                if id == "smart" {
+                    root.new-smart-playlist();
+                } else {
+                    root.new-playlist();
+                }
+            }
         }
     }
 }
@@ -2897,8 +3224,10 @@ export component Sidebar inherits Rectangle {
     in property <[string]> groups;
     in property <[string]> icons;
     in-out property <int> current;
+    in property <bool> smart-offered;
     callback selected(index: int);
     callback new-playlist();
+    callback new-smart-playlist();
     callback dropped(index: int);
 
     background: Theme.surface;
@@ -2961,7 +3290,9 @@ export component Sidebar inherits Rectangle {
                     NavHeading {
                         text: item;
                         current: i == root.current;
+                        smart-offered: root.smart-offered;
                         new-playlist => { root.new-playlist(); }
+                        new-smart-playlist => { root.new-smart-playlist(); }
                         dropped => { root.dropped(i); }
                         clicked => {
                             root.current = i;
@@ -3157,6 +3488,28 @@ export struct QueueLine {
     work: bool,
     expanded: bool,
     part: bool,
+    // Whether its songs are selected, and whether the rows above and below
+    // are too.
+    selected: bool,
+    joined-above: bool,
+    joined-below: bool,
+}
+
+// What the queue's rows and the bar over them say of the songs selected in
+// it, which the app keeps (src/play.rs). `count` is how many songs; `select`
+// picks the row, or with `range` every row from the one picked last.
+// `move` drops them all, as one block, in a slot of the list.
+export global QueueSelection {
+    in-out property <int> count;
+    callback select(row: int, range: bool);
+    callback select-all();
+    callback clear();
+    callback remove();
+    callback play-next();
+    callback move-to-end();
+    callback move(slot: int);
+    callback add-to-playlist(id: string);
+    callback tag();
 }
 
 // A TouchArea with a drag of its own, as a seek bar has: a finger that
@@ -3190,6 +3543,9 @@ export component QueueReorder {
     in property <length> gap;
     in property <length> view-top;
     in property <length> view-bottom;
+    // How many songs the row dragged carries, when it takes the selected
+    // along with it.
+    in property <int> block;
     // The row being dragged, or -1.
     out property <int> dragged: -1;
     pure callback slot-at(lines: [QueueLine], from: int, at: float) -> int;
@@ -3204,9 +3560,12 @@ export component QueueReorder {
     // hold.
     property <length> pointer-y;
     property <length> grab;
-    property <length> ghost-y: clamp(root.pointer-y - root.absolute-position.y - root.grab, 0, max(0px, root.height - root.row-height));
+    property <length> row-top: root.pointer-y - root.absolute-position.y - root.grab;
+    // The copy stays inside the list; the slot follows the pointer past its
+    // ends, as the copy's clamped middle would tie the last two slots.
+    property <length> ghost-y: clamp(root.row-top, 0, max(0px, root.height - root.row-height));
     // The slot the row would land in, or -1 where that moves nothing.
-    property <int> slot: root.dragged < 0 ? -1 : root.slot-at(root.lines, root.dragged, root.rows-at(root.ghost-y + root.row-height / 2));
+    property <int> slot: root.dragged < 0 ? -1 : root.slot-at(root.lines, root.dragged, root.rows-at(root.row-top + root.row-height / 2));
 
     pure function row-y(row: int) -> length {
         row * root.row-height + (row >= root.split ? root.gap : 0)
@@ -3285,7 +3644,7 @@ export component QueueReorder {
             height: parent.height;
             reserve: Screen.phone ? Theme.phone-target : 32px;
             title: root.lines[root.dragged].title;
-            details: root.lines[root.dragged].details;
+            details: root.block > 1 ? root.block + " songs" : root.lines[root.dragged].details;
             cover: root.lines[root.dragged].cover;
             covered: true;
             current: root.lines[root.dragged].current;
@@ -3451,7 +3810,7 @@ component EqBadge inherits Rectangle {
         vertical-alignment: center;
         font-size: Theme.small;
         font-weight: 700;
-        color: root.selected ? Palette.accent-foreground : Theme.text;
+        color: root.selected ? Theme.on-accent : Theme.text;
     }
 }
 
@@ -3636,14 +3995,38 @@ component EqFieldLabel inherits Text {
     color: Theme.muted;
 }
 
-// Slint's controls, a finger's target high on a phone. Material 3 draws a
-// Button 40px high, a Switch 32px and a CheckBox 18px, and takes taps in
-// 48px around each, which Slint's Material style leaves out. A state leaves
-// the desktop's own heights alone.
-export component Button inherits StdButton {
-    states [
-        phone when Screen.phone: { min-height: Theme.phone-target; }
-    ]
+// The controls are drawn here rather than taken from Slint's styles, whose
+// accent the app can't change. A finger's target is high on a phone, as
+// Material 3 sets it: a Button 40px drawn in 48px, a Switch 32px and a
+// CheckBox 18px, which Slint's Material style takes taps for in less.
+export component Button inherits Pressable {
+    in property <string> text;
+    in property <bool> primary;
+    label: root.text;
+    ring-color: root.primary ? Theme.text : Theme.accent;
+    height: Screen.phone ? Theme.phone-target : 32px;
+    opacity: root.enabled ? 1 : 0.4;
+
+    Rectangle {
+        border-radius: Theme.radius;
+        border-width: root.primary ? 0 : 1px;
+        border-color: Theme.text.transparentize(75%);
+        background: root.primary
+            ? (root.pressed ? Theme.accent.darker(20%) : root.hovered ? Theme.accent.darker(10%) : Theme.accent)
+            : (root.pressed ? Theme.text.transparentize(80%) : root.hovered ? Theme.hover : transparent);
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        Text {
+            accessible-role: none;
+            text: root.text;
+            font-size: Theme.detail;
+            color: root.primary ? Theme.on-accent : Theme.text;
+            vertical-alignment: center;
+            horizontal-alignment: center;
+        }
+    }
 }
 
 // A button drawn as its icon and its words alone, with neither border nor
@@ -3683,22 +4066,473 @@ export component GhostButton inherits Pressable {
     }
 }
 
-export component Switch inherits StdSwitch {
-    states [
-        phone when Screen.phone: { min-height: Theme.phone-target; }
-    ]
+// A row of a Switch or a CheckBox: its mark, then its words. A press turns it
+// over and says `toggled`.
+component Toggle inherits Pressable {
+    in-out property <bool> checked;
+    in property <string> text;
+    callback toggled();
+    label: root.text;
+    accessible-checkable: true;
+    accessible-checked: root.checked;
+    min-height: Screen.phone ? Theme.phone-target : 32px;
+    opacity: root.enabled ? 1 : 0.4;
+    clicked => {
+        root.checked = !root.checked;
+        root.toggled();
+    }
 }
 
-export component CheckBox inherits StdCheckBox {
-    states [
-        phone when Screen.phone: { min-height: Theme.phone-target; }
-    ]
+// Three dots lighting in turn, for what takes a while and leaves the window
+// usable.
+export component Spinner inherits HorizontalLayout {
+    in property <brush> color: Theme.text;
+
+    spacing: 4px;
+    accessible-role: image;
+    accessible-label: "Working";
+
+    for step in [0, 1, 2]: Rectangle {
+        width: 6px;
+        height: 6px;
+        border-radius: 3px;
+        background: root.color;
+        opacity: 0.25 + 0.75 * abs(1 - 2 * mod(animation-tick() / 1s + step / 3, 1));
+    }
 }
 
-// A ComboBox as high on a phone as a text field, as Material's dropdown is
-// one, where Slint's Material style draws it 22px high.
-export component Choice inherits ComboBox {
-    min-height: Screen.phone ? 56px : 0px;
+export component Switch inherits Toggle {
+    accessible-role: switch;
+    property <length> track-height: Screen.phone ? 32px : 20px;
+    property <length> knob: root.track-height - 8px;
+
+    HorizontalLayout {
+        spacing: 12px;
+        Rectangle {
+            cross-axis-self-alignment: center;
+            width: root.track-height * 2;
+            height: root.track-height;
+            border-radius: self.height / 2;
+            border-width: 2px;
+            border-color: root.checked ? Theme.accent : Theme.muted;
+            background: root.checked ? Theme.accent : transparent;
+            Rectangle {
+                x: root.checked ? parent.width - self.width - 4px - 2px : 4px - 2px;
+                width: root.knob;
+                height: root.knob;
+                border-radius: self.height / 2;
+                background: root.checked ? Theme.on-accent : Theme.muted;
+                animate x { duration: 100ms; }
+            }
+        }
+        Text {
+            accessible-role: none;
+            text: root.text;
+            font-size: Theme.body;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+    }
+}
+
+export component CheckBox inherits Toggle {
+    accessible-role: checkbox;
+    property <length> box: Screen.phone ? 24px : 18px;
+
+    HorizontalLayout {
+        spacing: 12px;
+        Rectangle {
+            cross-axis-self-alignment: center;
+            width: root.box;
+            height: root.box;
+            border-radius: 4px;
+            border-width: 2px;
+            border-color: root.checked ? Theme.accent : Theme.muted;
+            background: root.checked ? Theme.accent : transparent;
+            if root.checked: Path {
+                width: parent.width;
+                height: parent.height;
+                viewbox-width: 24;
+                viewbox-height: 24;
+                commands: "M5 12.5 L10 17.5 L19 7";
+                stroke: Theme.on-accent;
+                stroke-width: 3px;
+            }
+        }
+        Text {
+            accessible-role: none;
+            text: root.text;
+            font-size: Theme.body;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// A row of a Choice's list: the words, a tick on the one in use, and a tint
+// on the one the keys or the pointer are on.
+component ChoiceRow inherits Rectangle {
+    in property <string> text;
+    in property <bool> lit;
+    in property <bool> chosen;
+    callback clicked();
+    out property <bool> hovered: touch.has-hover;
+    border-radius: Theme.radius - 2px;
+    background: root.lit ? Theme.hover : transparent;
+    accessible-role: list-item;
+    accessible-label: root.text;
+    accessible-action-default => { root.clicked(); }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        Text {
+            accessible-role: none;
+            text: root.text;
+            font-size: Theme.body;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Path {
+            cross-axis-self-alignment: center;
+            width: 16px;
+            height: 16px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: "M5 12.5 L10 17.5 L19 7";
+            stroke: root.chosen ? Theme.accent : transparent;
+            stroke-width: 3px;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+// A choice from a list, which opens under it. Up and Down move along the
+// list, Return takes the entry, and Escape closes it.
+export component Choice inherits Pressable {
+    in property <[string]> model;
+    in-out property <int> current-index: -1;
+    out property <string> current-value: root.model[root.current-index];
+    callback selected(value: string);
+
+    property <length> row-height: (Screen.phone ? 48px : 32px) * Theme.zoom;
+    property <length> pad: 4px;
+    property <int> lit;
+
+    label: root.current-value;
+    accessible-role: combobox;
+    accessible-value: root.current-value;
+    accessible-expandable: true;
+    accessible-expanded: popup.is-open;
+    min-height: Screen.phone ? 56px : 32px;
+    opacity: root.enabled ? 1 : 0.4;
+    clicked => {
+        root.lit = max(0, root.current-index);
+        popup.show();
+    }
+
+    function step(by: int) {
+        root.lit = clamp(root.lit + by, 0, root.model.length - 1);
+    }
+    function pick(index: int) {
+        root.current-index = index;
+        root.selected(root.model[index]);
+        popup.close();
+    }
+
+    Rectangle {
+        border-radius: Theme.radius;
+        border-width: 1px;
+        border-color: popup.is-open || root.focused ? Theme.accent : Theme.text.transparentize(75%);
+        background: root.hovered ? Theme.hover : transparent;
+    }
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+        Text {
+            accessible-role: none;
+            text: root.current-value;
+            font-size: Theme.body;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Path {
+            cross-axis-self-alignment: center;
+            width: 14px;
+            height: 14px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: "M5 9 L12 16 L19 9";
+            stroke: Theme.muted;
+            stroke-width: 2.5px;
+        }
+    }
+
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 2px;
+        width: root.width;
+        height: min(2 * root.pad + root.model.length * root.row-height, 320px);
+        close-policy: close-on-click-outside;
+        forward-focus: keys;
+
+        keys := FocusScope {
+            accessible-role: list;
+            accessible-label: root.label;
+            accessible-delegate-focus: root.lit;
+            key-pressed(event) => {
+                if event.text == Key.DownArrow {
+                    root.step(1);
+                    return accept;
+                }
+                if event.text == Key.UpArrow {
+                    root.step(-1);
+                    return accept;
+                }
+                if event.text == Key.Return || event.text == Key.Space {
+                    root.pick(root.lit);
+                    return accept;
+                }
+                // Slint lets an Escape close the popup, but not Android's back.
+                if event.text == Key.Back {
+                    popup.close();
+                    return accept;
+                }
+                reject
+            }
+
+            Rectangle {
+                background: Palette.background;
+                border-radius: Theme.radius;
+                border-width: 1px;
+                border-color: Theme.hover;
+                drop-shadow-blur: 16px;
+                drop-shadow-offset-y: 4px;
+                drop-shadow-color: #0000004d;
+                scroll := Flickable {
+                    content-height: 2 * root.pad + root.model.length * root.row-height;
+                    VerticalLayout {
+                        padding: root.pad;
+                        for entry[i] in root.model: ChoiceRow {
+                            height: root.row-height;
+                            text: entry;
+                            lit: root.lit == i;
+                            chosen: root.current-index == i;
+                            // Scrolled into view when the keys light it.
+                            changed lit => {
+                                if self.lit {
+                                    scroll.content-y = clamp(scroll.content-y, scroll.height - self.y - self.height, -self.y);
+                                }
+                            }
+                            changed hovered => {
+                                if self.hovered {
+                                    root.lit = i;
+                                }
+                            }
+                            clicked => { root.pick(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A line of text to type in, with its words in the accent colour once
+// selected, and a border in it while it has the keys.
+export component LineEdit inherits Rectangle {
+    in-out property <string> text <=> input.text;
+    in property <string> placeholder-text;
+    in property <InputType> input-type: InputType.text;
+    in property <bool> enabled: true;
+    out property <bool> has-focus: input.has-focus;
+    callback accepted(text: string);
+    callback edited(text: string);
+    callback key-pressed(event: KeyEvent) -> EventResult;
+
+    forward-focus: input;
+    min-height: Screen.phone ? 56px : 32px;
+    border-radius: Theme.radius;
+    border-width: root.has-focus ? 2px : 1px;
+    border-color: root.has-focus ? Theme.accent : Theme.text.transparentize(75%);
+    background: Theme.hover;
+    opacity: root.enabled ? 1 : 0.5;
+    clip: true;
+    accessible-role: text-input;
+    accessible-enabled: root.enabled;
+    accessible-value: input.text;
+    accessible-placeholder-text: root.placeholder-text;
+    accessible-action-set-value(value) => {
+        input.text = value;
+        root.edited(value);
+    }
+
+    TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: MouseCursor.text;
+        clicked => { input.focus(); }
+    }
+    if input.text == "": Text {
+        accessible-role: none;
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        text: root.placeholder-text;
+        font-size: Theme.body;
+        color: Theme.muted;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+    input := TextInput {
+        x: 10px;
+        width: parent.width - 20px;
+        height: parent.height;
+        single-line: true;
+        enabled: root.enabled;
+        input-type: root.input-type;
+        font-size: Theme.body;
+        color: Theme.text;
+        vertical-alignment: center;
+        selection-background-color: Theme.accent;
+        selection-foreground-color: Theme.on-accent;
+        accessible-role: none;
+        accepted => { root.accepted(self.text); }
+        edited => { root.edited(self.text); }
+        key-pressed(event) => { root.key-pressed(event) }
+    }
+}
+
+// A rule of a smart playlist: its field, its operator and its value as
+// typed. The value's box is marked while it doesn't read, and is left out for
+// a rule that has none, as "never". On a phone the value goes on a line of
+// its own.
+export struct SmartRuleRow {
+    fields: [string],
+    field: int,
+    operator: int,
+    operators: [string],
+    value: string,
+    hint: string,
+    takes-value: bool,
+    invalid: bool,
+}
+
+component SmartRuleValue inherits Rectangle {
+    in property <SmartRuleRow> rule;
+    callback edited(text: string);
+    min-height: Screen.phone ? 56px : 32px;
+
+    LineEdit {
+        accessible-label: "Value";
+        placeholder-text: root.rule.hint;
+        text: root.rule.value;
+        edited(text) => { root.edited(text); }
+    }
+    Rectangle {
+        border-radius: Theme.radius;
+        border-width: root.rule.invalid ? 2px : 0px;
+        border-color: Theme.danger;
+    }
+}
+
+export component SmartRuleLine inherits VerticalLayout {
+    in property <SmartRuleRow> rule;
+    callback field-picked(index: int);
+    callback operator-picked(index: int);
+    callback value-edited(text: string);
+    callback removed();
+
+    spacing: 8px;
+
+    HorizontalLayout {
+        spacing: 8px;
+        Choice {
+            horizontal-stretch: 1;
+            label: "Field";
+            model: root.rule.fields;
+            current-index: root.rule.field;
+            selected => { root.field-picked(self.current-index); }
+        }
+        Choice {
+            horizontal-stretch: 1;
+            label: "Operator";
+            model: root.rule.operators;
+            current-index: root.rule.operator;
+            selected => { root.operator-picked(self.current-index); }
+        }
+        if !Screen.phone && root.rule.takes-value: SmartRuleValue {
+            horizontal-stretch: 2;
+            rule: root.rule;
+            edited(text) => { root.value-edited(text); }
+        }
+        if !Screen.phone: IconButton {
+            cross-axis-self-alignment: center;
+            icon: Icons.trash;
+            label: "Remove rule";
+            clicked => { root.removed(); }
+        }
+    }
+    if Screen.phone: HorizontalLayout {
+        spacing: 8px;
+        if root.rule.takes-value: SmartRuleValue {
+            horizontal-stretch: 1;
+            rule: root.rule;
+            edited(text) => { root.value-edited(text); }
+        }
+        Rectangle {
+            horizontal-stretch: root.rule.takes-value ? 0 : 1;
+        }
+        IconButton {
+            cross-axis-self-alignment: center;
+            icon: Icons.trash;
+            label: "Remove rule";
+            clicked => { root.removed(); }
+        }
+    }
+}
+
+// The accent colors to pick from, the system's first, as discs in the colour
+// each has in the scheme in use, in as many rows as the width needs so that
+// none is out of reach. `chosen` is the one in use.
+export component AccentSwatches {
+    in property <[AccentChoice]> choices;
+    in property <int> chosen;
+    in property <bool> enabled: true;
+    callback picked(index: int);
+
+    property <length> size: Screen.phone ? 48px : 36px;
+    property <length> gap: 8px;
+    property <int> count: root.choices.length + 1;
+    property <int> columns: max(1, floor((root.width + root.gap) / (root.size + root.gap)));
+    property <int> rows: ceil(root.count / root.columns);
+    height: root.rows * (root.size + root.gap) - root.gap;
+
+    for index in root.count: Pressable {
+        x: mod(index, root.columns) * (root.size + root.gap);
+        y: floor(index / root.columns) * (root.size + root.gap);
+        width: root.size;
+        height: root.size;
+        label: index == 0 ? "System accent" : root.choices[index - 1].name;
+        enabled: root.enabled;
+        clicked => { root.picked(index); }
+
+        Rectangle {
+            width: parent.width - 8px;
+            height: self.width;
+            border-radius: self.width / 2;
+            background: index == 0 ? Palette.accent-background
+                : Theme.dark ? root.choices[index - 1].dark : root.choices[index - 1].light;
+            border-width: index == root.chosen ? 3px : 0;
+            border-color: Theme.text;
+        }
+    }
 }
 
 // A format and quality to take audio in, for the settings: Original, which
@@ -3741,6 +4575,30 @@ export component QualityPicker inherits VerticalLayout {
     }
 }
 
+// How much quality to stream at from a server that decides what to convert,
+// for the settings: the original, or a level that sets the most kbit/s. The
+// entries are quality.rs's `Level`s, by their order.
+export component LevelPicker inherits VerticalLayout {
+    in property <string> name;
+    in-out property <int> level;
+    in property <bool> enabled: true;
+    callback chosen(level: int);
+    spacing: 8px;
+
+    Text {
+        text: root.name;
+        font-size: Theme.body;
+        color: Theme.muted;
+    }
+    Choice {
+        accessible-label: root.name + " quality";
+        model: ["Original", "High (256 kbit/s)", "Medium (160 kbit/s)", "Low (96 kbit/s)"];
+        current-index <=> root.level;
+        enabled: root.enabled;
+        selected => { root.chosen(root.level); }
+    }
+}
+
 // The `number`th band of the EQ in the settings: its filter on one line, the
 // numbers under it, so it fits a phone. A pass has no gain.
 export component EqBandRow inherits VerticalLayout {
@@ -3776,7 +4634,7 @@ export component EqBandRow inherits VerticalLayout {
             number: root.number;
             selected: root.selected;
         }
-        filter := ComboBox {
+        filter := Choice {
             horizontal-stretch: 1;
             accessible-label: root.name + " filter";
             // In the order sound.rs's `FILTERS` takes them.
@@ -4239,6 +5097,144 @@ component NowPlayingDetails inherits VerticalLayout {
     }
 }
 
+// A slider from 0 to 100 percent. The wheel moves it by one, the arrows by
+// five, Home and End go to 0 and 100, and a press or drag puts it where it
+// is.
+component VolumeSlider {
+    in property <int> percent;
+    in property <bool> muted;
+    callback set-volume(percent: int);
+    // A muted volume is drawn at 0 but keeps the percent it has, which the
+    // label says.
+    property <float> fraction: root.muted ? 0 : clamp(root.percent / 100, 0, 1);
+    property <int> arrow-step: 5;
+
+    min-width: 64px;
+    height: Screen.phone ? Theme.phone-target : 28px;
+    forward-focus: focus;
+    accessible-role: slider;
+    accessible-label: "Volume " + root.percent + " %";
+    accessible-value: root.percent;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-value-step: root.arrow-step;
+    accessible-action-increment => { root.set-volume(min(root.percent + root.arrow-step, 100)); }
+    accessible-action-decrement => { root.set-volume(max(root.percent - root.arrow-step, 0)); }
+
+    Rectangle {
+        x: -3px;
+        y: (parent.height - 22px) / 2;
+        width: parent.width + 6px;
+        height: 22px;
+        border-radius: 11px;
+        border-width: focus.has-focus ? 2px : 0;
+        border-color: Theme.accent;
+    }
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: 4px;
+        border-radius: 2px;
+        background: Theme.hover;
+        Rectangle {
+            x: 0;
+            width: parent.width * root.fraction;
+            border-radius: 2px;
+            background: Theme.accent;
+        }
+    }
+    Rectangle {
+        x: (root.width - self.width) * root.fraction;
+        y: (parent.height - self.height) / 2;
+        width: 12px;
+        height: 12px;
+        border-radius: 6px;
+        background: touch.has-hover || touch.pressed || focus.has-focus ? Theme.accent : Theme.text;
+    }
+    focus := FocusScope {
+        enabled: !Input.modal;
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.RightArrow || event.text == Key.UpArrow {
+                root.set-volume(min(root.percent + root.arrow-step, 100));
+                return accept;
+            }
+            if event.text == Key.LeftArrow || event.text == Key.DownArrow {
+                root.set-volume(max(root.percent - root.arrow-step, 0));
+                return accept;
+            }
+            if event.text == Key.Home {
+                root.set-volume(0);
+                return accept;
+            }
+            if event.text == Key.End {
+                root.set-volume(100);
+                return accept;
+            }
+            reject
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.set-volume(root.at-pointer());
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.set-volume(root.at-pointer());
+            }
+        }
+        scroll-event(event) => {
+            if event.delta-y == 0 {
+                return reject;
+            }
+            root.set-volume(clamp(root.percent + (event.delta-y > 0 ? 1 : -1), 0, 100));
+            accept
+        }
+    }
+
+    function at-pointer() -> int {
+        return round(clamp(touch.mouse-x / root.width, 0, 1) * 100);
+    }
+}
+
+// The volume of the output in use: a speaker that mutes, its waves fewer as
+// it gets quieter, and the slider.
+export component VolumeControl inherits HorizontalLayout {
+    in property <int> percent;
+    in property <bool> muted;
+    // The slider's width, or its least where `wide`, which has it take
+    // what room there is.
+    in property <length> slider-width: 96px;
+    in property <bool> wide;
+    callback set-volume(percent: int);
+    callback toggle-mute();
+    spacing: 4px;
+    alignment: center;
+
+    IconButton {
+        cross-axis-self-alignment: center;
+        icon: root.muted || root.percent == 0 ? Icons.volume-off : root.percent < 50 ? Icons.volume-low : Icons.volume-high;
+        // Drawn in outline: filled, the speaker's box would be solid.
+        filled: false;
+        label: root.muted ? "Unmute" : "Mute";
+        accessible-checkable: true;
+        accessible-checked: root.muted;
+        clicked => { root.toggle-mute(); }
+    }
+    VolumeSlider {
+        cross-axis-self-alignment: center;
+        horizontal-stretch: root.wide ? 1 : 0;
+        min-width: root.slider-width;
+        preferred-width: root.slider-width;
+        max-width: root.wide ? 100000px : root.slider-width;
+        percent: root.percent;
+        muted: root.muted;
+        set-volume(percent) => { root.set-volume(percent); }
+    }
+}
+
 // The sound device in use, its kind's icon on the button that opens the menu
 // of the outputs to play on, and named beside it where there is room.
 export component OutputPicker inherits HorizontalLayout {
@@ -4337,21 +5333,65 @@ export component NowPlaying inherits VerticalLayout {
     }
 }
 
+// A line of synced lyrics and the second it starts at.
+export struct LyricLine {
+    text: string,
+    start: float,
+}
+
 // The words of what plays, or a note in their place while they are on their
-// way or where there are none.
+// way or where there are none. Synced lyrics are a line to a row, the one
+// sung now in the text colour and bold, and a row seeks to its line.
 export component LyricsView inherits VerticalLayout {
     in property <string> lyrics;
     in property <string> note;
+    in property <[LyricLine]> lines;
+    // The row sung now, or -1.
+    in property <int> current: -1;
     // The width the lines wrap at, which it can't read from its own: its
     // height follows from it.
     in property <length> available;
+    callback seek(seconds: float);
+    // The row sung now is at `top`, in the window, or has moved there; for
+    // the page to scroll to.
+    callback sung(top: length);
 
-    if root.lyrics != "": Text {
+    // The rows have no gap between them, so that a tap always lands on one.
+    spacing: 0;
+
+    if root.lines.length == 0 && root.lyrics != "": Text {
         preferred-width: root.available;
         text: root.lyrics;
         font-size: Theme.heading;
         color: Theme.text;
         wrap: word-wrap;
+    }
+    for line[index] in root.lines: row := Rectangle {
+        property <bool> sung: index == root.current;
+        // A finger's target on a phone, and the lines' old gap on a desktop;
+        // the text is centred in it.
+        height: max(words.preferred-height + (Screen.phone ? 8px : 12px), (Screen.phone ? Theme.phone-target : 0px) * Theme.zoom);
+        accessible-role: button;
+        accessible-label: line.text;
+        accessible-action-default => { root.seek(line.start); }
+        init => { root.sing-from(self.sung, self.absolute-position.y); }
+        changed sung => { root.sing-from(self.sung, self.absolute-position.y); }
+        changed y => { root.sing-from(self.sung, self.absolute-position.y); }
+        changed height => { root.sing-from(self.sung, self.absolute-position.y); }
+        words := Text {
+            width: root.available;
+            height: self.preferred-height;
+            y: (parent.height - self.height) / 2;
+            text: line.text;
+            font-size: Theme.heading;
+            font-weight: row.sung ? 700 : 400;
+            color: row.sung ? Theme.text : Theme.muted;
+            wrap: word-wrap;
+        }
+        TouchArea {
+            mouse-cursor: pointer;
+            clicked => { root.seek(line.start); }
+        }
     }
     if root.lyrics == "": Text {
         preferred-width: root.available;
@@ -4360,6 +5400,12 @@ export component LyricsView inherits VerticalLayout {
         color: Theme.muted;
         wrap: word-wrap;
         accessible-live-region: polite;
+    }
+
+    function sing-from(sung: bool, top: length) {
+        if sung {
+            root.sung(top);
+        }
     }
 }
 
@@ -4380,13 +5426,19 @@ export component PlayerBar inherits Rectangle {
     in property <[Name]> names;
     in property <Name> album;
     in property <bool> loved;
+    in property <int> rating;
+    in property <bool> may-rate;
     // The playlists the song's menu adds to, and whether it tags.
     in property <[Name]> playlists;
     in property <bool> taggable;
+    // Whether the song's menu can start a radio from it.
+    in property <bool> radio-offered;
     in property <[MenuEntry]> output-devices;
     in property <string> output-name;
     in property <string> output-icon;
     in property <string> output-kind;
+    in property <int> volume-percent: 100;
+    in property <bool> volume-muted;
     // Whether what plays is heard, with a sound device and settings for it:
     // not in the browser, which only shows what would play.
     in property <bool> has-sound;
@@ -4417,10 +5469,14 @@ export component PlayerBar inherits Rectangle {
     callback cycle-repeat();
     callback open(link: string);
     callback toggle-love();
+    callback rate(stars: int);
     callback add-to-playlist(id: string);
     callback tag();
+    callback start-radio();
     callback list-devices();
     callback choose-output(index: int);
+    callback set-volume(percent: int);
+    callback toggle-mute();
     callback sound-settings();
     callback lyrics();
     callback toggle-queue();
@@ -4431,6 +5487,10 @@ export component PlayerBar inherits Rectangle {
     property <length> side: root.compact ? 36px : 40px;
     // A full bar names the sound device only where its window is this wide.
     property <bool> roomy: Screen.width >= 1400px;
+    // The controls' gaps shrink with the window, and the centre block's
+    // least width follows: its seven controls, play with room of its own.
+    property <length> control-gap: root.compact ? 4px : root.roomy ? 16px : 10px;
+    property <length> play-room: root.compact ? 0px : 8px;
     property <string> part: root.movement != "" && root.movement-place != "" ? root.movement + " · " + root.movement-place : root.movement + root.movement-place;
 
     height: Screen.phone ? 72px : 80px;
@@ -4543,7 +5603,7 @@ export component PlayerBar inherits Rectangle {
         spacing: 16px;
         HorizontalLayout {
             horizontal-stretch: 1;
-            min-width: 140px;
+            min-width: root.roomy ? 280px : 216px;
             preferred-width: 320px;
             spacing: 12px;
             Pressable {
@@ -4558,16 +5618,19 @@ export component PlayerBar inherits Rectangle {
                     source: root.cover;
                 }
             }
-            // Long titles are cut short and the artists scroll sideways, so
-            // they don't size it.
+            // Long titles and names are cut short, so they don't size it.
             VerticalLayout {
                 horizontal-stretch: 1;
                 alignment: center;
                 spacing: 2px;
                 HorizontalLayout {
                     spacing: 8px;
+                    // The title takes the stretch, so the menu keeps its width.
                     Text {
+                        horizontal-stretch: 1;
+                        min-width: root.roomy ? 160px : 96px;
                         text: root.title;
+                        vertical-alignment: center;
                         font-weight: 600;
                         color: Theme.text;
                         overflow: elide;
@@ -4578,6 +5641,27 @@ export component PlayerBar inherits Rectangle {
                         color: Theme.muted;
                         vertical-alignment: center;
                         overflow: elide;
+                    }
+                    if !root.live: TrackMenu {
+                        cross-axis-self-alignment: center;
+                        line: {
+                            title: root.title,
+                            loved: root.loved,
+                            rating: root.rating,
+                            album: root.album,
+                            artists: root.names,
+                        };
+                        playlists: root.playlists;
+                        taggable: root.taggable;
+                        radio-offered: root.radio-offered;
+                        selectable: false;
+                        may-rate: root.may-rate;
+                        open(link) => { root.open(link); }
+                        toggle-love => { root.toggle-love(); }
+                        rate(stars) => { root.rate(stars); }
+                        add-to-playlist(id) => { root.add-to-playlist(id); }
+                        tag => { root.tag(); }
+                        start-radio => { root.start-radio(); }
                     }
                 }
                 if root.album.link != "": HorizontalLayout {
@@ -4594,9 +5678,10 @@ export component PlayerBar inherits Rectangle {
                     color: Theme.danger;
                     overflow: elide;
                 }
-                if root.problem == "" && root.names.length > 0: NameChips {
+                if root.problem == "" && root.names.length > 0: LinksLine {
                     names: root.names;
-                    pill: 22px;
+                    alignment: LayoutAlignment.start;
+                    font-size: Theme.small;
                     open(link) => { root.open(link); }
                 }
             }
@@ -4604,12 +5689,19 @@ export component PlayerBar inherits Rectangle {
         // The controls over the position.
         VerticalLayout {
             horizontal-stretch: 1;
-            min-width: 200px;
+            min-width: 228px + root.play-room + 6 * root.control-gap;
             preferred-width: 420px;
             alignment: center;
             HorizontalLayout {
                 alignment: center;
-                spacing: 4px;
+                spacing: root.control-gap;
+                if root.quality != "": SignalPathLight {
+                    cross-axis-self-alignment: center;
+                    quality: root.quality;
+                    level: root.level;
+                    path: root.path;
+                    dot-only: true;
+                }
                 if !root.live: ShuffleButton {
                     cross-axis-self-alignment: center;
                     icon-size: 20px;
@@ -4624,12 +5716,17 @@ export component PlayerBar inherits Rectangle {
                     label: "Previous";
                     clicked => { root.previous(); }
                 }
-                PlayPauseButton {
+                // Room of its own: the biggest control reads as the centre.
+                HorizontalLayout {
                     cross-axis-self-alignment: center;
-                    width: 40px;
-                    icon-size: 28px;
-                    paused: root.paused;
-                    clicked => { root.toggle-pause(); }
+                    padding-left: root.play-room / 2;
+                    padding-right: root.play-room / 2;
+                    PlayPauseButton {
+                        width: 40px;
+                        icon-size: 28px;
+                        paused: root.paused;
+                        clicked => { root.toggle-pause(); }
+                    }
                 }
                 if !root.live: IconButton {
                     cross-axis-self-alignment: center;
@@ -4645,49 +5742,8 @@ export component PlayerBar inherits Rectangle {
                     repeat: root.repeat;
                     clicked => { root.cycle-repeat(); }
                 }
-            }
-            if !root.live: SeekRow {
-                position: root.position;
-                duration: root.duration;
-                waveform: root.waveform;
-                seek(seconds) => { root.seek(seconds); }
-            }
-        }
-        // In two rows of four where the window is narrow, else in one.
-        VerticalLayout {
-            horizontal-stretch: 0;
-            alignment: center;
-            FlexboxLayout {
-                width: root.compact ? 4 * 32px + 3 * self.spacing : self.preferred-width;
-                flex-wrap: root.compact ? FlexboxLayoutWrap.wrap : FlexboxLayoutWrap.no-wrap;
-                spacing: 4px;
-                cross-axis-alignment: center;
-                if root.quality != "": SignalPathLight {
-                    quality: root.quality;
-                    level: root.level;
-                    path: root.path;
-                    dot-only: !root.roomy;
-                }
-                if root.has-sound: OutputPicker {
-                    named: root.roomy;
-                    output-devices: root.output-devices;
-                    output-name: root.output-name;
-                    output-icon: root.output-icon;
-                    output-kind: root.output-kind;
-                    list-devices => { root.list-devices(); }
-                    choose-output(index) => { root.choose-output(index); }
-                }
-                if root.has-sound: IconButton {
-                    icon: Icons.sound;
-                    label: "Sound processing";
-                    clicked => { root.sound-settings(); }
-                }
                 if !root.live: IconButton {
-                    icon: Icons.lyrics;
-                    label: "Lyrics";
-                    clicked => { root.lyrics(); }
-                }
-                if !root.live: IconButton {
+                    cross-axis-self-alignment: center;
                     icon: Icons.heart;
                     filled: root.loved;
                     color: root.loved ? Theme.accent : Theme.text;
@@ -4696,33 +5752,65 @@ export component PlayerBar inherits Rectangle {
                     accessible-checked: root.loved;
                     clicked => { root.toggle-love(); }
                 }
-                if !root.live: TrackMenu {
-                    line: {
-                        title: root.title,
-                        loved: root.loved,
-                        album: root.album,
-                        artists: root.names,
-                    };
-                    playlists: root.playlists;
-                    taggable: root.taggable;
-                    selectable: false;
-                    open(link) => { root.open(link); }
-                    toggle-love => { root.toggle-love(); }
-                    add-to-playlist(id) => { root.add-to-playlist(id); }
-                    tag => { root.tag(); }
-                }
-                if !root.live: IconButton {
-                    icon: Icons.queue;
-                    label: "Queue";
-                    accessible-checkable: true;
-                    accessible-checked: root.queue-open;
-                    color: root.queue-open ? Theme.accent : Theme.text;
-                    clicked => { root.toggle-queue(); }
-                }
-                IconButton {
-                    icon: root.page-open ? Icons.chevron-down : Icons.chevron-up;
-                    label: root.page-open ? "Close now playing" : "Open now playing";
-                    clicked => { root.open-playing(); }
+            }
+            if !root.live: SeekRow {
+                position: root.position;
+                duration: root.duration;
+                waveform: root.waveform;
+                seek(seconds) => { root.seek(seconds); }
+            }
+        }
+        // The volume, and the buttons in two rows of three where the window is
+        // narrow, else in one.
+        HorizontalLayout {
+            horizontal-stretch: 0;
+            spacing: 8px;
+            if root.has-sound: VolumeControl {
+                slider-width: root.compact ? 64px : 96px;
+                percent: root.volume-percent;
+                muted: root.volume-muted;
+                set-volume(percent) => { root.set-volume(percent); }
+                toggle-mute => { root.toggle-mute(); }
+            }
+            VerticalLayout {
+                alignment: center;
+                FlexboxLayout {
+                    width: root.compact ? 3 * 32px + 2 * self.spacing : self.preferred-width;
+                    flex-wrap: root.compact ? FlexboxLayoutWrap.wrap : FlexboxLayoutWrap.no-wrap;
+                    spacing: 4px;
+                    cross-axis-alignment: center;
+                    if root.has-sound: OutputPicker {
+                        named: root.roomy;
+                        output-devices: root.output-devices;
+                        output-name: root.output-name;
+                        output-icon: root.output-icon;
+                        output-kind: root.output-kind;
+                        list-devices => { root.list-devices(); }
+                        choose-output(index) => { root.choose-output(index); }
+                    }
+                    if root.has-sound: IconButton {
+                        icon: Icons.sound;
+                        label: "Sound processing";
+                        clicked => { root.sound-settings(); }
+                    }
+                    if !root.live: IconButton {
+                        icon: Icons.lyrics;
+                        label: "Lyrics";
+                        clicked => { root.lyrics(); }
+                    }
+                    if !root.live: IconButton {
+                        icon: Icons.queue;
+                        label: "Queue";
+                        accessible-checkable: true;
+                        accessible-checked: root.queue-open;
+                        color: root.queue-open ? Theme.accent : Theme.text;
+                        clicked => { root.toggle-queue(); }
+                    }
+                    IconButton {
+                        icon: root.page-open ? Icons.chevron-down : Icons.chevron-up;
+                        label: root.page-open ? "Close now playing" : "Open now playing";
+                        clicked => { root.open-playing(); }
+                    }
                 }
             }
         }
@@ -4916,6 +6004,9 @@ export component ListeningStats inherits VerticalLayout {
     in property <[RankedList]> lists;
     // Whether the rankings are those of another period than the one picked.
     in property <bool> stale;
+    // How old the rankings are, or why they couldn't be renewed.
+    in property <string> note;
+    callback refresh();
     callback period-picked(index: int);
     callback open(link: string);
     alignment: start;
@@ -4978,6 +6069,11 @@ export component ListeningStats inherits VerticalLayout {
             color: Theme.text;
             vertical-alignment: center;
         }
+        IconButton {
+            icon: Icons.refresh;
+            label: "Refresh your listening";
+            clicked => { root.refresh(); }
+        }
         if !root.fits-two: IconButton {
             icon: Icons.back;
             label: "Previous ranking";
@@ -4990,6 +6086,12 @@ export component ListeningStats inherits VerticalLayout {
             enabled: root.slide < root.last-slide;
             clicked => { root.slide-to(root.slide + 1); }
         }
+    }
+    if root.note != "": Text {
+        text: root.note;
+        font-size: Theme.detail;
+        color: Theme.muted;
+        wrap: word-wrap;
     }
     FlexboxLayout {
         spacing-horizontal: 8px;
@@ -5083,6 +6185,1018 @@ export component ListeningStats inherits VerticalLayout {
             label: list.title;
             current: i == root.slide;
             clicked => { root.slide-to(i); }
+        }
+    }
+}
+
+// A value of a Focus filter: its name, how many items have it under the
+// other filters, whether it is picked, and how a screen reader says it.
+export struct FocusValue {
+    label: string,
+    count: int,
+    picked: bool,
+    spoken: string,
+}
+
+// A group of the Focus or one of its filters, as a row of the panel. `index`
+// is its place among the rows, which says which one a press is on. `kind` is
+// 0 for a group, 1 for a filter of values to pick, 2 for words typed, 3 for a
+// number or a date in one or two boxes, and 4 for a yes or no.
+export struct FocusRow {
+    index: int,
+    kind: int,
+    depth: int,
+    title: string,
+    spoken: string,
+    enabled: bool,
+    operators: [string],
+    operator: int,
+    takes-value: bool,
+    two-boxes: bool,
+    first: string,
+    second: string,
+    hint-first: string,
+    hint-second: string,
+    invalid: bool,
+    // 0 for either, 1 for yes and 2 for no.
+    flag: int,
+    values: [FocusValue],
+    hidden: int,
+    // "212 of 3,418" and the range the library has.
+    note: string,
+    // Steps that set the filter in one press, such as "Top 25".
+    presets: [string],
+    match-all: bool,
+    can-nest: bool,
+    removable: bool,
+}
+
+// Rows that sit together: the filters of values side by side as columns, or
+// one other entry.
+export struct FocusBand {
+    strip: bool,
+    depth: int,
+    // The most lines a column of the strip lists: its values and View more.
+    lines: int,
+    rows: [FocusRow],
+}
+
+// A heading or a field of the "Add filter" menu; `index` is the field's.
+export struct FocusMenuEntry {
+    title: string,
+    header: bool,
+    index: int,
+}
+
+// What the Focus of the overview page on screen holds, which the browser
+// fills in. `list` is the filter whose values are listed whole, with the
+// search in `query`; on a narrow window a filter of values is always listed.
+export global FocusState {
+    in property <bool> offered;
+    in-out property <bool> open;
+    in-out property <bool> sheet;
+    in property <bool> heart;
+    in property <bool> favourites;
+    in property <bool> narrowing;
+    // True when the page has no filter at all, only the root group.
+    in property <bool> no-filters;
+    // Whether the filters can be saved as a smart playlist's rules, and why
+    // not where they could be but can't.
+    in property <bool> smart-offered;
+    in property <string> smart-reason;
+    // What the page lists, for the empty result: "albums".
+    in property <string> noun;
+    in property <[FocusBand]> bands;
+    in property <[string]> chips;
+    in property <[FocusMenuEntry]> menu;
+    in-out property <string> menu-query;
+    in property <[string]> saved;
+    in property <string> list-title;
+    in property <[FocusValue]> list;
+    in-out property <string> query;
+    // The filter a narrow window's sheet has open, in the second step.
+    in property <bool> editing-open;
+    in property <FocusRow> editing;
+    // Six columns need more than a window under 900px has: it gets a sheet.
+    out property <bool> narrow: Screen.width < 900px;
+
+    // The panel or the sheet was opened or closed.
+    callback visibility-changed(open: bool, sheet: bool);
+    callback operator-picked(item: int, at: int);
+    callback text-edited(item: int, second: bool, text: string);
+    callback text-committed();
+    callback flag-picked(item: int, choice: int);
+    callback value-picked(item: int, value: string);
+    callback preset-picked(item: int, label: string);
+    callback enabled-toggled(item: int);
+    callback removed(item: int);
+    callback group-toggled(item: int);
+    callback group-added(item: int);
+    callback filter-added(item: int, at: int);
+    callback menu-searched(query: string);
+    callback chip-dropped(index: int);
+    callback favourites-toggled();
+    callback cleared();
+    callback smart-playlist-requested();
+    callback saved-applied(index: int);
+    callback saved-removed(index: int);
+    callback saved-saved(name: string);
+    callback defaults-restored();
+    callback listed(item: int);
+    callback list-searched();
+    callback list-closed();
+    callback step-opened(item: int);
+    callback step-closed();
+}
+
+// A value as a button that is checked while picked: its name and its count.
+// One no item has under the other filters can't be picked.
+component FocusValueRow inherits Pressable {
+    in property <FocusValue> value;
+    label: root.value.spoken;
+    enabled: root.value.count > 0 || root.value.picked;
+    accessible-checkable: true;
+    accessible-checked: root.value.picked;
+    height: Screen.phone ? Theme.phone-target : 28px;
+    opacity: root.enabled ? 1 : 0.45;
+
+    Rectangle {
+        border-radius: Theme.radius - 2px;
+        background: root.value.picked ? Theme.accent.transparentize(75%) : root.hovered ? Theme.hover : transparent;
+    }
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 8px;
+        Text {
+            accessible-role: none;
+            text: root.value.label;
+            font-size: Theme.body;
+            font-weight: root.value.picked ? 600 : 400;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Text {
+            accessible-role: none;
+            horizontal-stretch: 0;
+            horizontal-alignment: right;
+            text: root.value.count;
+            font-size: Theme.small;
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// A box for a value as typed, marked while it doesn't read. What is typed
+// counts when Return is pressed or the box is left.
+component FocusBox inherits Rectangle {
+    in property <string> text;
+    in property <string> hint;
+    in property <string> label;
+    in property <bool> invalid;
+    callback edited(text: string);
+    min-height: Screen.phone ? 56px : 32px;
+    max-height: self.min-height;
+
+    LineEdit {
+        placeholder-text: root.hint;
+        accessible-label: root.label;
+        text: root.text;
+        edited(text) => { root.edited(text); }
+        accepted => { FocusState.text-committed(); }
+        changed has-focus => {
+            if !self.has-focus {
+                FocusState.text-committed();
+            }
+        }
+    }
+    Rectangle {
+        border-radius: Theme.radius;
+        border-width: root.invalid ? 2px : 0px;
+        border-color: Theme.danger;
+    }
+}
+
+// How a filter of words, a number, a date or a yes or no is set: its boxes or
+// its choices, the steps that set it in one press, and what it leaves.
+component FocusValueEditor inherits VerticalLayout {
+    in property <FocusRow> item;
+    spacing: 4px;
+
+    if root.item.kind == 2 || root.item.kind == 3: HorizontalLayout {
+        spacing: 8px;
+        if root.item.takes-value: FocusBox {
+            horizontal-stretch: 1;
+            label: root.item.title + (root.item.two-boxes ? ", from" : "");
+            text: root.item.first;
+            hint: root.item.hint-first;
+            invalid: root.item.invalid;
+            edited(text) => { FocusState.text-edited(root.item.index, false, text); }
+        }
+        if root.item.two-boxes: FocusBox {
+            horizontal-stretch: 1;
+            label: root.item.title + ", to";
+            text: root.item.second;
+            hint: root.item.hint-second;
+            invalid: root.item.invalid;
+            edited(text) => { FocusState.text-edited(root.item.index, true, text); }
+        }
+    }
+    if root.item.kind == 4: HorizontalLayout {
+        spacing: 8px;
+        alignment: start;
+        for choice[i] in ["Either", "Yes", "No"]: PeriodChip {
+            text: choice;
+            current: i == root.item.flag;
+            clicked => { FocusState.flag-picked(root.item.index, i); }
+        }
+    }
+    if root.item.presets.length > 0: Flickable {
+        height: presets.preferred-height;
+        content-width: presets.preferred-width;
+        presets := HorizontalLayout {
+            spacing: 8px;
+            for preset in root.item.presets: PeriodChip {
+                text: preset;
+                clicked => { FocusState.preset-picked(root.item.index, preset); }
+            }
+        }
+    }
+    if root.item.note != "": Text {
+        text: root.item.note;
+        font-size: Theme.small;
+        color: Theme.muted;
+        wrap: word-wrap;
+    }
+}
+
+// The choice of how a filter compares, such as "any of" or "between".
+component FocusOperator inherits Choice {
+    in property <FocusRow> item;
+    label: root.item.title + ", how to compare";
+    model: root.item.operators;
+    current-index: root.item.operator;
+    selected => { FocusState.operator-picked(root.item.index, self.current-index); }
+}
+
+// The switch that has a filter count or not, and the button that takes it
+// away.
+component FocusRowSwitch inherits CheckBox {
+    in property <FocusRow> item;
+    label: (root.item.enabled ? "Turn off " : "Turn on ") + root.item.title;
+    checked: root.item.enabled;
+    toggled => { FocusState.enabled-toggled(root.item.index); }
+}
+
+component FocusRemove inherits IconButton {
+    in property <FocusRow> item;
+    icon: Icons.trash;
+    label: "Remove " + root.item.title;
+    clicked => { FocusState.removed(root.item.index); }
+}
+
+// A filter of a wide window's panel that is not a list of values: its
+// name, how it compares, its value, and the buttons to switch it off or
+// take it away.
+component FocusFilterRow inherits VerticalLayout {
+    in property <FocusRow> item;
+    spacing: 2px;
+    opacity: root.item.enabled ? 1 : 0.55;
+
+    HorizontalLayout {
+        spacing: 12px;
+        // The switch, title, operator and remove button stay level with the
+        // first line of the editor, which can be several lines tall.
+        VerticalLayout {
+            horizontal-stretch: 0;
+            alignment: start;
+            FocusRowSwitch {
+                min-height: 32px;
+                item: root.item;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 0;
+            width: 140px;
+            alignment: start;
+            Text {
+                min-height: 32px;
+                text: root.item.title;
+                font-size: Theme.body;
+                font-weight: 600;
+                color: Theme.text;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        VerticalLayout {
+            horizontal-stretch: 0;
+            width: 160px;
+            alignment: start;
+            FocusOperator {
+                min-height: 32px;
+                item: root.item;
+            }
+        }
+        FocusValueEditor {
+            horizontal-stretch: 1;
+            item: root.item;
+        }
+        VerticalLayout {
+            horizontal-stretch: 0;
+            alignment: start;
+            FocusRemove {
+                min-height: 32px;
+                item: root.item;
+            }
+        }
+    }
+}
+
+// A filter of values as a column: its name, how it compares, its most
+// frequent values and those picked, which scroll, and View more.
+component FocusColumnView inherits VerticalLayout {
+    in property <FocusRow> item;
+    property <length> row-height: Screen.phone ? Theme.phone-target : 28px;
+    spacing: 2px;
+    opacity: root.item.enabled ? 1 : 0.55;
+
+    HorizontalLayout {
+        vertical-stretch: 0;
+        spacing: 4px;
+        FocusRowSwitch {
+            horizontal-stretch: 0;
+            item: root.item;
+        }
+        Text {
+            text: root.item.title;
+            font-size: Theme.body;
+            font-weight: 600;
+            color: Theme.text;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        FocusRemove {
+            horizontal-stretch: 0;
+            cross-axis-self-alignment: center;
+            item: root.item;
+        }
+    }
+    FocusOperator {
+        vertical-stretch: 0;
+        item: root.item;
+    }
+    Flickable {
+        content-height: root.item.values.length * root.row-height;
+        VerticalLayout {
+            alignment: start;
+            for value in root.item.values: FocusValueRow {
+                value: value;
+                clicked => { FocusState.value-picked(root.item.index, value.label); }
+            }
+        }
+    }
+    if root.item.hidden > 0: Link {
+        vertical-stretch: 0;
+        text: "View more";
+        label: "View more " + root.item.title.to-lowercase();
+        color: Theme.accent;
+        min-height: root.row-height;
+        clicked => { FocusState.listed(root.item.index); }
+    }
+}
+
+// The values of the filter in `FocusState.list`, which the search over them
+// narrows, without touching the page's results.
+component FocusList inherits VerticalLayout {
+    in property <int> filter;
+    spacing: 8px;
+    LineEdit {
+        vertical-stretch: 0;
+        placeholder-text: "Search " + FocusState.list-title.to-lowercase();
+        accessible-label: self.placeholder-text;
+        text <=> FocusState.query;
+        edited => { FocusState.list-searched(); }
+    }
+    if FocusState.list.length == 0: Text {
+        vertical-stretch: 0;
+        text: "No match";
+        font-size: Theme.body;
+        color: Theme.muted;
+    }
+    ListView {
+        for value in FocusState.list: FocusValueRow {
+            value: value;
+            clicked => { FocusState.value-picked(root.filter, value.label); }
+        }
+    }
+}
+
+// The "Add filter" button and the menu under it: the page's fields under
+// their headings, with a search over them. The filter goes into the group in
+// row `group`.
+component FocusAddMenu inherits Rectangle {
+    in property <int> group;
+    property <length> row-height: Screen.phone ? 48px : 32px;
+    height: Screen.phone ? Theme.phone-target : 32px;
+    min-width: 130px;
+
+    GhostButton {
+        icon: Icons.plus;
+        text: "Add filter";
+        label: root.group == 0 ? "Add filter" : "Add filter to this group";
+        accessible-expandable: true;
+        accessible-expanded: popup.is-open;
+        enabled: !Input.modal;
+        clicked => { popup.show(); }
+    }
+    popup := PopupWindow {
+        x: 0;
+        y: root.height + 2px;
+        width: max(root.width, 260px);
+        height: min(2 * 4px + 44px + FocusState.menu.length * root.row-height, 400px);
+        close-policy: close-on-click-outside;
+
+        Rectangle {
+            background: Palette.background;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.hover;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #0000004d;
+            VerticalLayout {
+                padding: 4px;
+                spacing: 4px;
+                LineEdit {
+                    vertical-stretch: 0;
+                    placeholder-text: "Search fields";
+                    accessible-label: self.placeholder-text;
+                    text <=> FocusState.menu-query;
+                    edited(text) => { FocusState.menu-searched(text); }
+                }
+                Flickable {
+                    content-height: FocusState.menu.length * root.row-height;
+                    VerticalLayout {
+                        alignment: start;
+                        for entry in FocusState.menu: Rectangle {
+                            height: root.row-height;
+                            if entry.header: Text {
+                                x: 10px;
+                                text: entry.title;
+                                font-size: Theme.small;
+                                font-weight: 600;
+                                color: Theme.muted;
+                                vertical-alignment: center;
+                            }
+                            if !entry.header: ChoiceRow {
+                                text: entry.title;
+                                // The field is read before the menu closes, which takes
+                                // its rows, and `entry` with them.
+                                clicked => {
+                                    FocusState.filter-added(root.group, entry.index);
+                                    popup.close();
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The filters saved by name: a box to name the ones in place, the saved ones
+// to bring back or let go, and the page's own first choice.
+component FocusSavedMenu inherits Rectangle {
+    property <length> row-height: Screen.phone ? 48px : 32px;
+    property <length> list-height: min((FocusState.saved.length + 1) * root.row-height, 5.5 * root.row-height);
+    height: Screen.phone ? Theme.phone-target : 32px;
+    min-width: 160px;
+
+    GhostButton {
+        icon: Icons.folder;
+        text: "Saved filters";
+        accessible-expandable: true;
+        accessible-expanded: popup.is-open;
+        enabled: !Input.modal;
+        clicked => { popup.show(); }
+    }
+    popup := PopupWindow {
+        x: 0;
+        // On a phone the button is at the sheet's foot, so the popup opens
+        // upwards, and a long list scrolls instead of running past the window.
+        y: Screen.phone ? -self.height - 2px : root.height + 2px;
+        width: max(root.width, 280px);
+        height: 2 * 4px + 44px + root.list-height + 4px;
+        close-policy: close-on-click-outside;
+
+        Rectangle {
+            background: Palette.background;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.hover;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #0000004d;
+            VerticalLayout {
+                padding: 4px;
+                spacing: 4px;
+                HorizontalLayout {
+                    vertical-stretch: 0;
+                    spacing: 4px;
+                    naming := LineEdit {
+                        placeholder-text: "Name these filters";
+                        accessible-label: self.placeholder-text;
+                        accepted => {
+                            FocusState.saved-saved(self.text);
+                            popup.close();
+                        }
+                    }
+                    Button {
+                        horizontal-stretch: 0;
+                        text: "Save";
+                        enabled: naming.text != "";
+                        clicked => {
+                            FocusState.saved-saved(naming.text);
+                            popup.close();
+                        }
+                    }
+                }
+                Flickable {
+                    content-height: saved-list.preferred-height;
+                    saved-list := VerticalLayout {
+                        alignment: start;
+                        for name[i] in FocusState.saved: HorizontalLayout {
+                            vertical-stretch: 0;
+                            ChoiceRow {
+                                height: root.row-height;
+                                text: name;
+                                clicked => {
+                                    FocusState.saved-applied(i);
+                                    popup.close();
+                                }
+                            }
+                            IconButton {
+                                horizontal-stretch: 0;
+                                icon: Icons.trash;
+                                label: "Forget " + name;
+                                clicked => { FocusState.saved-removed(i); }
+                            }
+                        }
+                        ChoiceRow {
+                            vertical-stretch: 0;
+                            height: root.row-height;
+                            text: "Default filters";
+                            clicked => {
+                                popup.close();
+                                FocusState.defaults-restored();
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// A group: whether its filters all count or any one does, with the buttons
+// to add a filter or a group to it, and to take it away.
+component FocusGroupActions inherits HorizontalLayout {
+    in property <FocusRow> item;
+    spacing: 8px;
+
+    FocusAddMenu {
+        horizontal-stretch: 0;
+        group: root.item.index;
+    }
+    if root.item.can-nest: GhostButton {
+        horizontal-stretch: 0;
+        icon: Icons.plus;
+        text: "Add group";
+        enabled: !Input.modal;
+        clicked => { FocusState.group-added(root.item.index); }
+    }
+    if root.item.removable: IconButton {
+        horizontal-stretch: 0;
+        cross-axis-self-alignment: center;
+        icon: Icons.trash;
+        label: "Remove this group";
+        clicked => { FocusState.removed(root.item.index); }
+    }
+}
+
+// A group: whether its filters all count or any one does, with the buttons
+// to add a filter or a group to it, and to take it away. On a phone the
+// buttons take a line of their own, which is the width they need. Whoever
+// places it indents it by its depth.
+component FocusGroupRow inherits VerticalLayout {
+    in property <FocusRow> item;
+    spacing: 4px;
+
+    HorizontalLayout {
+        spacing: 8px;
+
+        Text {
+            horizontal-stretch: 0;
+            text: "Match";
+            font-size: Theme.body;
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+        PeriodChip {
+            horizontal-stretch: 0;
+            text: root.item.match-all ? "all" : "any";
+            label: root.item.spoken + ", press to change";
+            current: true;
+            clicked => { FocusState.group-toggled(root.item.index); }
+        }
+        Text {
+            horizontal-stretch: 0;
+            text: "of these";
+            font-size: Theme.body;
+            color: Theme.muted;
+            vertical-alignment: center;
+        }
+        if root.item.invalid: Text {
+            horizontal-stretch: 0;
+            text: "Add a filter, or nothing matches";
+            font-size: Theme.body;
+            color: Theme.danger;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+        Rectangle { }
+        if !Screen.phone: FocusGroupActions { item: root.item; }
+    }
+    if Screen.phone: HorizontalLayout {
+        alignment: start;
+        FocusGroupActions { item: root.item; }
+    }
+}
+
+// The Focus panel of a wide window: its filters, the values of those that
+// list some side by side as columns, or the whole list of one filter's
+// values with a search.
+export component FocusPanel inherits Rectangle {
+    property <length> column-width: 200px;
+    property <length> column-height: 292px;
+    property <length> inset: 12px;
+    height: FocusState.list-title != "" ? root.column-height : body.preferred-height + 2 * root.inset;
+    background: Theme.surface;
+    border-radius: Theme.radius;
+    accessible-role: groupbox;
+    accessible-label: "Focus";
+
+    Flickable {
+        visible: FocusState.list-title == "";
+        x: root.inset;
+        y: root.inset;
+        width: parent.width - 2 * root.inset;
+        height: parent.height - 2 * root.inset;
+        content-height: body.preferred-height;
+        body := VerticalLayout {
+            spacing: 12px;
+            for band in FocusState.bands: VerticalLayout {
+                padding-left: band.depth * 20px;
+                if band.strip: Flickable {
+                    // A column is its name, how it compares and its lines, so a
+                    // strip of short lists does not leave a gap under them.
+                    height: min(root.column-height, 2 * 32px + 6px + band.lines * 28px);
+                    content-width: columns.preferred-width;
+                    columns := HorizontalLayout {
+                        spacing: 16px;
+                        for entry in band.rows: FocusColumnView {
+                            width: root.column-width;
+                            item: entry;
+                        }
+                    }
+                }
+                if !band.strip: VerticalLayout {
+                    spacing: 8px;
+                    for entry in band.rows: Rectangle {
+                        height: row-view.preferred-height;
+                        row-view := VerticalLayout {
+                            if entry.kind == 0: FocusGroupRow { item: entry; }
+                            if entry.kind != 0: FocusFilterRow { item: entry; }
+                        }
+                    }
+                }
+            }
+            if FocusState.no-filters: Text {
+                text: "No filters. Add one to narrow the " + FocusState.noun + ".";
+                font-size: Theme.body;
+                color: Theme.muted;
+            }
+        }
+    }
+    if FocusState.list-title != "": VerticalLayout {
+        padding: root.inset;
+        spacing: 8px;
+        HorizontalLayout {
+            spacing: 8px;
+            IconButton {
+                label: "Back to the filters";
+                icon: Icons.back;
+                clicked => { FocusState.list-closed(); }
+            }
+            Text {
+                text: FocusState.list-title;
+                font-size: Theme.heading;
+                font-weight: 600;
+                color: Theme.text;
+                vertical-alignment: center;
+            }
+        }
+        FocusList { filter: FocusState.editing-open ? FocusState.editing.index : 0; }
+    }
+}
+
+// A filter on show while the panel is closed, which a press lets go.
+component FocusChip inherits Pressable {
+    in property <string> text;
+    label: "Remove " + self.text;
+    min-height: Screen.phone ? Theme.phone-target : 28px;
+
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: Screen.phone ? 36px : 28px;
+        border-radius: self.height / 2;
+        background: root.hovered ? Theme.hover : Theme.accent.transparentize(80%);
+    }
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        spacing: 6px;
+        Text {
+            accessible-role: none;
+            text: root.text;
+            font-size: Theme.small;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+        Path {
+            cross-axis-self-alignment: center;
+            width: 12px;
+            height: 12px;
+            viewbox-width: 24;
+            viewbox-height: 24;
+            commands: Icons.close;
+            stroke: Theme.muted;
+            stroke-width: 2px;
+        }
+    }
+}
+
+// The row under an overview page's heading: Focus, which opens the panel
+// or, on a narrow window, the sheet; the heart that narrows to the
+// favourites; the filters as chips while the panel is closed; and what to do
+// with them all.
+component FocusBar inherits FlexboxLayout {
+    in property <bool> panel-open;
+    in property <[string]> chips;
+    spacing-horizontal: 8px;
+    spacing-vertical: 4px;
+    cross-axis-alignment: center;
+
+    GhostButton {
+        icon: root.panel-open ? Icons.chevron-down : Icons.forward;
+        text: "Focus";
+        enabled: !Input.modal;
+        accessible-expandable: true;
+        accessible-expanded: root.panel-open || FocusState.sheet;
+        clicked => {
+            if FocusState.narrow {
+                FocusState.sheet = true;
+                FocusState.visibility-changed(true, true);
+            } else {
+                FocusState.open = !FocusState.open;
+                FocusState.visibility-changed(FocusState.open, false);
+            }
+        }
+    }
+    if FocusState.heart: IconButton {
+        icon: Icons.heart;
+        label: "Favourites only";
+        filled: FocusState.favourites;
+        color: FocusState.favourites ? Theme.accent : Theme.muted;
+        accessible-checkable: true;
+        accessible-checked: FocusState.favourites;
+        enabled: !Input.modal;
+        clicked => { FocusState.favourites-toggled(); }
+    }
+    for chip[i] in root.chips: FocusChip {
+        text: chip;
+        enabled: !Input.modal;
+        clicked => { FocusState.chip-dropped(i); }
+    }
+    if FocusState.narrowing: Link {
+        text: "Clear all";
+        label: "Clear all filters";
+        color: Theme.accent;
+        min-height: Screen.phone ? Theme.phone-target : 28px;
+        enabled: !Input.modal;
+        clicked => { FocusState.cleared(); }
+    }
+    if !FocusState.narrow: FocusSavedMenu { }
+    if FocusState.smart-offered: Link {
+        text: "Save as smart playlist";
+        color: Theme.accent;
+        min-height: Screen.phone ? Theme.phone-target : 28px;
+        enabled: !Input.modal;
+        clicked => { FocusState.smart-playlist-requested(); }
+    }
+    if FocusState.smart-reason != "": Text {
+        text: FocusState.smart-reason;
+        color: Theme.muted;
+        font-size: Theme.small;
+        vertical-alignment: center;
+    }
+}
+
+// What goes under an overview page's heading: the Focus bar and, on a wide
+// window, its panel when open.
+export component FocusSection inherits VerticalLayout {
+    spacing: 12px;
+    if FocusState.offered: FocusBar {
+        panel-open: FocusState.open && !FocusState.narrow;
+        chips: self.panel-open ? [] : FocusState.chips;
+    }
+    if FocusState.offered && FocusState.open && !FocusState.narrow: FocusPanel { }
+}
+
+// The first step of the sheet: a row for each filter, which says it in words
+// and opens the filter, then the buttons to add one.
+component FocusSheetFilters inherits VerticalLayout {
+    spacing: 8px;
+    for band in FocusState.bands: VerticalLayout {
+        spacing: 8px;
+        for entry in band.rows: VerticalLayout {
+            if entry.kind == 0: FocusGroupRow {
+                padding-left: entry.depth * 20px;
+                item: entry;
+            }
+            if entry.kind != 0: step := Pressable {
+                label: entry.spoken;
+                height: Theme.phone-target;
+                opacity: entry.enabled ? 1 : 0.55;
+                clicked => { FocusState.step-opened(entry.index); }
+                Rectangle {
+                    border-radius: Theme.radius;
+                    background: step.hovered ? Theme.hover : Theme.surface;
+                }
+                HorizontalLayout {
+                    padding-left: 12px + entry.depth * 20px;
+                    padding-right: 12px;
+                    spacing: 8px;
+                    Text {
+                        accessible-role: none;
+                        text: entry.spoken;
+                        font-size: Theme.body;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Path {
+                        horizontal-stretch: 0;
+                        cross-axis-self-alignment: center;
+                        width: 14px;
+                        height: 14px;
+                        viewbox-width: 24;
+                        viewbox-height: 24;
+                        commands: "M9 5 L16 12 L9 19";
+                        stroke: Theme.muted;
+                        stroke-width: 2.5px;
+                    }
+                }
+            }
+        }
+    }
+    if FocusState.no-filters: Text {
+        text: "No filters. Add one to narrow the " + FocusState.noun + ".";
+        font-size: Theme.body;
+        color: Theme.muted;
+    }
+    HorizontalLayout {
+        alignment: start;
+        FocusSavedMenu {
+            horizontal-stretch: 0;
+        }
+    }
+}
+
+// The second step of the sheet: one filter, with the way it compares and its
+// value, or for a filter of values the list of them with the search.
+component FocusSheetFilter inherits VerticalLayout {
+    spacing: 12px;
+    HorizontalLayout {
+        spacing: 8px;
+        IconButton {
+            label: "Back to the filters";
+            icon: Icons.back;
+            clicked => { FocusState.step-closed(); }
+        }
+        Text {
+            text: FocusState.editing.title;
+            font-size: Theme.heading;
+            font-weight: 600;
+            color: Theme.text;
+            vertical-alignment: center;
+        }
+        Rectangle { }
+        FocusRowSwitch {
+            horizontal-stretch: 0;
+            item: FocusState.editing;
+        }
+        FocusRemove {
+            horizontal-stretch: 0;
+            item: FocusState.editing;
+        }
+    }
+    FocusOperator {
+        vertical-stretch: 0;
+        item: FocusState.editing;
+    }
+    if FocusState.editing.kind == 1: FocusList { filter: FocusState.editing.index; }
+    if FocusState.editing.kind != 1: FocusValueEditor {
+        item: FocusState.editing;
+    }
+    if FocusState.editing.kind != 1: Rectangle { }
+}
+
+// The Focus on a narrow window, as a sheet from the bottom: the list of
+// filters, then one filter at a time.
+export component FocusSheet inherits Rectangle {
+    function close() {
+        FocusState.sheet = false;
+        FocusState.step-closed();
+        FocusState.visibility-changed(false, true);
+    }
+
+    background: #0000004d;
+    TouchArea {
+        clicked => { root.close(); }
+    }
+    Rectangle {
+        y: parent.height - self.height;
+        height: parent.height * 80%;
+        background: Palette.background;
+        border-top-left-radius: 12px;
+        border-top-right-radius: 12px;
+        // Keeps taps on the sheet from closing it.
+        TouchArea { }
+        accessible-role: groupbox;
+        accessible-label: "Focus";
+        VerticalLayout {
+            padding: 16px;
+            padding-bottom: 16px + Screen.bottom;
+            spacing: 12px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: "Focus";
+                    font-size: Theme.heading;
+                    font-weight: 600;
+                    color: Theme.text;
+                    vertical-alignment: center;
+                }
+                Rectangle { }
+                if FocusState.narrowing: Link {
+                    text: "Clear all";
+                    label: "Clear all filters";
+                    color: Theme.accent;
+                    clicked => { FocusState.cleared(); }
+                }
+                Button {
+                    text: "Done";
+                    primary: true;
+                    clicked => { root.close(); }
+                }
+            }
+            if FocusState.smart-offered: Link {
+                vertical-stretch: 0;
+                text: "Save as smart playlist";
+                color: Theme.accent;
+                min-height: Theme.phone-target;
+                clicked => {
+                    root.close();
+                    FocusState.smart-playlist-requested();
+                }
+            }
+            if FocusState.smart-reason != "": Text {
+                vertical-stretch: 0;
+                text: FocusState.smart-reason;
+                color: Theme.muted;
+                font-size: Theme.small;
+                wrap: word-wrap;
+            }
+            if !FocusState.editing-open: Flickable {
+                content-height: steps.preferred-height;
+                steps := FocusSheetFilters { }
+            }
+            if FocusState.editing-open: FocusSheetFilter { }
         }
     }
 }

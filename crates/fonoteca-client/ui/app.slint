@@ -1,11 +1,13 @@
-import { LineEdit, Palette, ScrollView, TextEdit } from "std-widgets.slint";
-import { AlbumTile, KindTint, KindTints, Artwork, BottomBar, Button, CheckBox, Choice, CoverGrid, CoverShelf, Drag, EqBandLine, EqBandRow, DownloadButton, EqGraph, EqGridLine, EqPoint, FingerSpeed, Fling, GenreBanner, GenreGrid, GhostButton, IconButton, Icons, Input, Landing, Link, Links, ListRow, ListeningStats, LyricsView, MenuEntry, MoreMenu, Name, NavEntry, NowPlaying, OutputPicker, PageHeader, PathStep, PlayButton, PlayerBar, PlayerControls, QueueLine, QueueReorder, Pressable, RankedList, Screen, SelectionBar, SettingsRow, Sidebar, SignalPathLight, Switch, Theme, TopBar, TrackColumn, TrackHeader, TrackLine, TrackLineRow, TrackMenu, TrackRow, QualityPicker, Waveform } from "components.slint";
+import "../data/fonts/Inter-VariableFont.ttf";
+import { Palette, ScrollView, TextEdit } from "std-widgets.slint";
+import { GroupGrid, Tabs, TitledGrid } from "tabs.slint";
+import { AccentChoice, AlbumTile, KindTint, KindTints, Artwork, BottomBar, Button, CheckBox, Choice, CoverGrid, CoverShelf, Drag, EqBandLine, EqBandRow, DownloadButton, EqGraph, EqGridLine, EqPoint, FingerSpeed, FocusBand, FocusMenuEntry, FocusRow, FocusSection, FocusSheet, FocusState, FocusValue, Fling, GenreBanner, GenreGrid, GhostButton, IconButton, LineEdit, Icons, Input, Landing, Link, LyricLine, Links, ListRow, ListeningStats, LyricsView, MenuEntry, MoreMenu, Name, NavEntry, NowPlaying, OutputPicker, PageHeader, PathStep, PlayButton, PlayerBar, LevelPicker, PlayerControls, QueueLine, QueueReorder, QueueSelection, Pressable, RankedList, Screen, SelectionBar, SettingsRow, Sidebar, SignalPathLight, SmartRuleLine, SmartRuleRow, Switch, AccentSwatches, Theme, TopBar, TrackColumn, TrackHeader, TrackLine, TrackLineRow, Spinner, StarRating, TrackMenu, TrackRow, QualityPicker, VolumeControl, Waveform } from "components.slint";
 
-export { AlbumTile, Drag, Icons, Input, MenuEntry, Name, NavEntry, TrackColumn, TrackLine, Waveform }
+export { AccentChoice, AlbumTile, Drag, FocusBand, FocusMenuEntry, FocusRow, FocusState, FocusValue, GroupGrid, Icons, Input, LyricLine, MenuEntry, Name, NavEntry, QueueSelection, SmartRuleRow, TrackColumn, TrackLine, Waveform }
 
 export enum Step { opening, server, sign-in, listenbrainz, done }
 
-export enum Page { home, albums, artists, tracks, playlists, album, artist, playlist, account, composers, compositions, composer, composition, track, folders, settings, setting, radio, stations, tags, tag, genres, genre, downloads, browse, library, search, history }
+export enum Page { home, albums, artists, tracks, playlists, album, artist, playlist, account, composers, compositions, composer, composition, track, folders, settings, setting, radio, stations, tags, tag, genres, genre, downloads, browse, library, search, history, smart }
 
 // What the dialog over the page asks: a new playlist's name, the playlist's
 // new name, or whether to delete it, and the same of a playlist folder; a
@@ -99,6 +101,8 @@ export struct Track {
     split: int,
     duration: string,
     loved: bool,
+    // The stars its song is rated, 0 for none.
+    rating: int,
     // Whether the song is kept on this device, and whether it was asked for
     // on its own.
     downloaded: bool,
@@ -139,6 +143,50 @@ export struct Track {
     joined-below: bool,
     // Whether the library lacks its song, on a playlist ListenBrainz made.
     unavailable: bool,
+}
+
+// The menu that shows or hides the columns of a table. It is no size itself;
+// the menu opens with its top left corner at its place.
+component ColumnPicker inherits Rectangle {
+    in property <[ColumnChoice]> choices;
+    in property <length> window-height;
+    out property <length> panel-width: 260px;
+    out property <bool> is-open: popup.is-open;
+    callback toggled(index: int);
+    public function show() { popup.show(); }
+
+    width: 0px;
+    height: 0px;
+    popup := PopupWindow {
+        x: 0px;
+        y: 0px;
+        width: root.panel-width;
+        height: min(420px, root.window-height - 120px);
+        close-policy: PopupClosePolicy.close-on-click-outside;
+        Rectangle {
+            background: Palette.background;
+            border-radius: Theme.radius;
+            border-width: 1px;
+            border-color: Theme.hover;
+            drop-shadow-blur: 16px;
+            drop-shadow-offset-y: 4px;
+            drop-shadow-color: #0000004d;
+            list := ScrollView {
+                content-width: self.visible-width;
+                content-height: picks.preferred-height;
+                picks := VerticalLayout {
+                    width: list.visible-width;
+                    padding: 12px;
+                    spacing: 4px;
+                    for choice[i] in root.choices: CheckBox {
+                        text: choice.title;
+                        checked: choice.shown;
+                        toggled => { root.toggled(i); }
+                    }
+                }
+            }
+        }
+    }
 }
 
 // A page's own title: on a phone Material's Headline Medium, the title of
@@ -237,7 +285,7 @@ component GestureHint inherits Rectangle {
         viewbox-width: 24;
         viewbox-height: 24;
         commands: root.icon;
-        stroke: root.ready ? Palette.accent-foreground : Theme.text;
+        stroke: root.ready ? Theme.on-accent : Theme.text;
         stroke-width: 1.75px;
         fill: transparent;
     }
@@ -288,6 +336,8 @@ component PageScroll inherits FocusScope {
     callback back();
     callback forward();
     callback refresh();
+    // A key nothing here or below it took, which the page may take.
+    callback key(event: KeyEvent) -> bool;
     // Swiped up from the page's end, past it, on a page that asks for it and
     // doesn't scroll sideways.
     in property <bool> pushable;
@@ -452,6 +502,14 @@ component PageScroll inherits FocusScope {
         }
         if event.text == Key.Back && root.can-go-back {
             root.back();
+            return accept;
+        }
+        // F5 and Ctrl+R ask for the page anew, as a browser's do.
+        if event.text == Key.F5 || (event.modifiers.control && (event.text == "r" || event.text == "\u{12}")) {
+            root.refresh();
+            return accept;
+        }
+        if root.key(event) {
             return accept;
         }
         reject
@@ -662,10 +720,12 @@ component PageScroll inherits FocusScope {
 
 // The queue: the songs played before the one playing, out of view above it
 // until scrolled up to, then the one playing and the songs after it, to jump
-// to, play next, take out, and move by their grips or with Alt and the
-// arrows. It opens on what plays, and comes back to it when a song begins
+// to, play next, take out, select (Ctrl or Cmd with a click, Shift for a
+// range, a long press, Space; Ctrl or Cmd with A takes all of them, Delete
+// the selected out) and move by their grips, the selected ones together, or
+// with Alt and the arrows. It opens on what plays, and comes back to it when a song begins
 // unless a finger holds the list or a row is being dragged. Escape and
-// Android's back `leave` it.
+// Android's back let the selection go first, then `leave` it.
 component QueueList inherits Rectangle {
     in property <[QueueLine]> lines;
     in property <[QueueLine]> previous;
@@ -673,6 +733,10 @@ component QueueList inherits Rectangle {
     // there are after those of `lines`.
     in property <int> earlier;
     in property <int> more;
+    // How much music is left in the queue as written, and as a screen reader
+    // says it; empty while it is not known or not true.
+    in property <string> remaining;
+    in property <string> remaining-label;
     // How many of `lines` what plays takes, set apart from the rest.
     in property <int> playing-rows;
     // Whether what plays is paused, which its row says.
@@ -707,6 +771,13 @@ component QueueList inherits Rectangle {
     pure function row-y(row: int) -> length {
         row * root.row-height + (row >= root.playing-rows ? root.up-next-gap : 0)
     }
+    function leave-or-unselect() {
+        if QueueSelection.count > 0 {
+            QueueSelection.clear();
+        } else {
+            root.leave();
+        }
+    }
     // Scrolls to what plays, which has the songs played before it above,
     // out of view, to be scrolled up to.
     function snap-to-current() {
@@ -731,8 +802,19 @@ component QueueList inherits Rectangle {
         active: root.active;
         can-go-back: true;
         accessible-label: "Queue";
-        back => { root.leave(); }
-        escape => { root.leave(); }
+        back => { root.leave-or-unselect(); }
+        escape => { root.leave-or-unselect(); }
+        key(event) => {
+            if (event.modifiers.control && (event.text == "a" || event.text == "\u{1}")) {
+                QueueSelection.select-all();
+                return true;
+            }
+            if QueueSelection.count > 0 && (event.text == Key.Delete || event.text == Key.Backspace) {
+                QueueSelection.remove();
+                return true;
+            }
+            false
+        }
         halts: true;
         halt-at: root.playing-at;
         content-width: queue-scroll.visible-width;
@@ -781,8 +863,14 @@ component QueueList inherits Rectangle {
                                     details: line.details;
                                     cover: line.cover;
                                     covered: true;
+                                    selectable: true;
+                                    selected: line.selected;
+                                    selecting: QueueSelection.count > 0;
+                                    joined-above: line.joined-above;
+                                    joined-below: line.joined-below;
                                     entries: [{ id: "remove", label: "Remove from queue", icon: Icons.trash, danger: true }];
                                     open => { root.jump(self.at); }
+                                    select(range) => { QueueSelection.select(self.at, range); }
                                     opening => {
                                         self.entries = [];
                                         self.entries.push({ id: "play", label: "Play now", icon: Icons.play });
@@ -821,6 +909,18 @@ component QueueList inherits Rectangle {
                             visible: root.lines.length > root.playing-rows;
                             text: "Up next";
                         }
+                        // On the "Up next" heading, or on "Now playing" above
+                        // when a work plays whole and its movements are what
+                        // follows. Not a live region: it changes every second.
+                        if root.remaining != "": Text {
+                            x: parent.width - self.width - 16px;
+                            y: (up-next.visible ? up-next.y + up-next.height : 0px) - self.preferred-height - 2px;
+                            text: root.remaining;
+                            font-size: Theme.small;
+                            color: Theme.muted;
+                            accessible-role: text;
+                            accessible-label: root.remaining-label;
+                        }
                         for line[row] in root.lines: reordered := FocusScope {
                             y: root.row-y(row);
                             width: parent.width;
@@ -836,6 +936,10 @@ component QueueList inherits Rectangle {
                                 }
                             }
                             key-pressed(event) => {
+                                if event.text == Key.Space && row >= root.playing-rows {
+                                    QueueSelection.select(row, event.modifiers.shift);
+                                    return accept;
+                                }
                                 if !event.modifiers.alt || !reorder.draggable(row) {
                                     return reject;
                                 }
@@ -865,9 +969,17 @@ component QueueList inherits Rectangle {
                                 paused: root.paused;
                                 expandable: line.work;
                                 expanded: line.expanded;
+                                // What plays is left out of the selection.
+                                selectable: row >= root.playing-rows;
+                                selected: line.selected;
+                                selecting: QueueSelection.count > 0;
+                                joined-above: line.joined-above;
+                                joined-below: line.joined-below;
                                 // All of them when opened; one so it shows.
                                 entries: [{ id: "remove", label: "Remove from queue", icon: Icons.trash, danger: true }];
                                 open => { root.jump(row); }
+                                select(range) => { QueueSelection.select(row, range); }
+                                pressed => { reordered.focus(); }
                                 toggled => { root.toggle-work(row); }
                                 opening => {
                                     self.entries = [];
@@ -902,10 +1014,17 @@ component QueueList inherits Rectangle {
                             row-height: root.row-height;
                             split: root.playing-rows;
                             gap: root.up-next-gap;
+                            block: QueueSelection.count;
                             view-top: queue-scroll.absolute-position.y;
                             view-bottom: queue-scroll.absolute-position.y + queue-scroll.visible-height;
                             slot-at(lines, from, at) => { root.drop-slot(lines, from, at) }
-                            moved(from, slot) => { root.move(from, slot); }
+                            moved(from, slot) => {
+                                if root.lines[from].selected {
+                                    QueueSelection.move(slot);
+                                } else {
+                                    root.move(from, slot);
+                                }
+                            }
                             scroll(by) => {
                                 queue-scroll.content-y = clamp(queue-scroll.content-y + by, min(0, queue-scroll.visible-height - queue-scroll.content-height), 0);
                             }
@@ -921,6 +1040,87 @@ component QueueList inherits Rectangle {
             Rectangle { height: max(0px, queue-scroll.visible-height - now-playing.preferred-height); }
             queue-end := Rectangle { height: 0; }
         }
+    }
+}
+
+// The queue as a column of its own, for a desktop: beside the pages or over
+// them.
+component QueuePanel inherits Rectangle {
+    in property <[QueueLine]> queue-lines;
+    in property <int> playing-rows;
+    in property <[QueueLine]> previous-lines;
+    in property <int> queue-earlier;
+    in property <int> queue-more;
+    in property <string> remaining;
+    in property <string> remaining-label;
+    in property <bool> paused;
+    in property <int> playing-shown;
+    in property <int> asked;
+    callback jump(row: int);
+    callback play-next(row: int);
+    callback remove(row: int);
+    callback open(link: string);
+    callback move(from: int, slot: int);
+    callback toggle-work(row: int);
+    pure callback drop-slot(lines: [QueueLine], from: int, at: float) -> int;
+    pure callback step-slot(lines: [QueueLine], from: int, down: bool) -> int;
+    callback clear();
+    callback close();
+
+    background: Palette.background;
+    // Nothing under it takes a click or the wheel.
+    TouchArea { }
+    VerticalLayout {
+        HorizontalLayout {
+            spacing: 8px;
+            padding: 8px;
+            padding-left: 24px;
+            padding-right: 16px;
+            SectionHeading {
+                horizontal-stretch: 1;
+                text: "Queue";
+            }
+            if root.queue-lines.length > 0: Button {
+                text: "Clear";
+                enabled: !Input.modal;
+                clicked => { root.clear(); }
+            }
+            IconButton {
+                cross-axis-self-alignment: center;
+                icon: Icons.close;
+                label: "Close queue";
+                clicked => { root.close(); }
+            }
+        }
+        QueueList {
+            vertical-stretch: 1;
+            active: false;
+            leave => { root.close(); }
+            lines: root.queue-lines;
+            playing-rows: root.playing-rows;
+            previous: root.previous-lines;
+            earlier: root.queue-earlier;
+            more: root.queue-more;
+            remaining: root.remaining;
+            remaining-label: root.remaining-label;
+            paused: root.paused;
+            playing-shown: root.playing-shown;
+            asked: root.asked;
+            jump(row) => { root.jump(row); }
+            play-next(row) => { root.play-next(row); }
+            remove(row) => { root.remove(row); }
+            open(link) => { root.open(link); }
+            move(from, slot) => { root.move(from, slot); }
+            toggle-work(row) => { root.toggle-work(row); }
+            drop-slot(lines, from, at) => { root.drop-slot(lines, from, at) }
+            step-slot(lines, from, down) => { root.step-slot(lines, from, down) }
+        }
+    }
+    // What sets it apart from the page, now that it has no shadow.
+    Rectangle {
+        x: 0;
+        width: 1px;
+        background: Theme.hover;
     }
 }
 
@@ -1164,6 +1364,8 @@ component OverviewControls inherits VerticalLayout {
 
 export component AppWindow inherits Window {
     title: "Fonoteca";
+    // The system's own sans font differs per OS (Helvetica on a Mac).
+    default-font-family: "Inter";
     icon: @image-url("../../../packaging/linux/hicolor/128x128/apps/io.github.schotman_development.fonoteca.png");
     preferred-width: 1100px;
     preferred-height: 760px;
@@ -1186,6 +1388,8 @@ export component AppWindow inherits Window {
     in property <string> signed-in;
     in property <string> listenbrainz-user;
     in property <string> saved-note;
+    // Said where nothing keeps secrets: what is entered is used until the app quits.
+    in property <string> secret-store-note;
     // The history has ListenBrainz's listens only while it is connected.
     callback listenbrainz-changed();
     changed listenbrainz-user => { root.listenbrainz-changed(); }
@@ -1245,7 +1449,58 @@ export component AppWindow inherits Window {
     in property <image> genre-banner;
     // A genre's popular radio stations, for its page.
     in property <StationShelf> genre-radio;
-    in property <[Name]> similar;
+    // An artist's page: the tab shown (the page's link says which), the
+    // artist's banner, whether it has one, the shelves and grids of its tabs,
+    // whether it has albums to play, and whether the server has answered
+    // about it, and the top songs shown beyond five on a narrow page.
+    in property <int> artist-tab;
+    in property <image> artist-banner;
+    in property <bool> artist-banner-shown;
+    in property <[AlbumTile]> artist-albums;
+    in property <[AlbumTile]> artist-singles;
+    in property <[AlbumTile]> artist-collaborations;
+    in property <[AlbumTile]> artist-compilations;
+    in property <[AlbumTile]> similar-artists;
+    // From the server's artist relations, where it has them: the members of
+    // a group and the groups of a person on the About tab; on the Releases
+    // tab a grid for each group, and the albums that cover the artist's songs
+    // under their heading.
+    in property <[AlbumTile]> artist-members;
+    in property <[AlbumTile]> artist-groups;
+    in property <[GroupGrid]> artist-group-grids;
+    in property <[AlbumTile]> artist-covers;
+    in property <string> artist-covers-title;
+    in property <bool> artist-playable;
+    in property <bool> artist-info-answered;
+    in property <bool> artist-no-releases;
+    in-out property <bool> top-tracks-open;
+    // A tab asked for on the tab bar, which keeps the keys, and one asked for
+    // by a link in the page, which gives them to the page.
+    callback artist-tab-picked(index: int);
+    callback artist-tab-opened(index: int);
+    // How many columns the top songs take on a page this wide, and the column
+    // of the song at a place among them (src/browse/artist_page.rs).
+    pure callback song-columns(width: length, songs: int) -> int;
+    pure callback song-column(at: int, songs: int, columns: int) -> int;
+    // The people credited on an album, and the albums that sound like it.
+    in property <[AlbumTile]> credits;
+    in property <[AlbumTile]> similar-albums;
+    // An album's booklets, and the page viewer over the window.
+    in property <[AlbumTile]> booklets;
+    in-out property <bool> booklet-open;
+    in property <string> booklet-title;
+    in property <image> booklet-page;
+    in property <string> booklet-position;
+    in property <bool> booklet-can-go-back;
+    in property <bool> booklet-can-go-on;
+    in property <bool> booklet-loading;
+    in property <string> booklet-notice;
+    callback open-booklet(link: string);
+    callback booklets-in-view(first: int, last: int);
+    callback turn-booklet(by: int);
+    callback retry-booklet();
+    callback close-booklet();
+    callback credits-in-view(first: int, last: int);
     // The settings page's word on the server's scan of its libraries, and
     // whether one is going.
     in property <string> scan-status;
@@ -1277,6 +1532,8 @@ export component AppWindow inherits Window {
     // The format and bitrate downloads are fetched in, by the picker's entries.
     in-out property <int> download-format;
     in-out property <int> download-bitrate;
+    // The same for a server that decides what to convert: the level's entry.
+    in-out property <int> download-level;
     // Whether downloads may use mobile data; wifi only without.
     in-out property <bool> download-mobile;
     in property <[StationRow]> station-rows;
@@ -1299,6 +1556,10 @@ export component AppWindow inherits Window {
     in property <int> stat-period;
     in property <[RankedList]> stat-lists;
     in property <bool> stat-loading;
+    // How old the rankings and the playlists made for you are, or why they
+    // couldn't be renewed.
+    in property <string> stat-note;
+    in property <string> created-for-note;
     callback pick-stat-period(index: int);
     // The genres page's genres, or on a genre's page those under it; and its
     // artists, those with the most of its albums first.
@@ -1359,8 +1620,20 @@ export component AppWindow inherits Window {
     in property <image> playing-banner;
     in property <string> playing-lyrics;
     in property <string> playing-lyrics-note;
+    // The lyrics' lines with their times where the song has them synced, and
+    // the one sung now, or -1.
+    in property <[LyricLine]> playing-lyric-lines;
+    in-out property <int> playing-lyric-current: -1;
+    // Whether LRCLIB is asked for the lyrics the server hasn't got.
+    in-out property <bool> look-up-lyrics;
+    callback choose-look-up-lyrics(allowed: bool);
     in property <bool> playing-loved;
+    in property <int> playing-rating;
     callback toggle-playing-love();
+    callback rate-playing(stars: int);
+    // A song, album or artist was rated, whatever the page; for the queue's
+    // copy and the sheet's stars.
+    callback song-rated(id: string, stars: int);
     // A song was loved or unloved, whatever the page; for the sheet's heart.
     callback song-loved(id: string, loved: bool);
     callback add-playing-to-playlist(id: string);
@@ -1382,6 +1655,16 @@ export component AppWindow inherits Window {
     // under it when it is a work that is open.
     in property <int> queue-playing-rows;
     in property <int> queue-more;
+    // The seconds of the songs after the one playing, over the whole queue,
+    // and whether some of them have no length, which makes the sum a least.
+    in property <int> queue-after-seconds;
+    in property <bool> queue-after-partial;
+    property <int> queue-left-seconds: Math.ceil(max(0, root.playing-duration - root.playing-position)) + root.queue-after-seconds;
+    // Repeat one has no end to count to, a station no end at all; with
+    // nothing after the song, the seek bar's own countdown says it all.
+    property <bool> queue-left-shown: !root.playing-live && root.repeat != 2 && (root.queue-after-seconds > 0 || root.queue-after-partial);
+    out property <string> queue-left: !root.queue-left-shown ? "" : root.clock(root.queue-left-seconds) + (root.queue-after-partial ? "+" : "") + " left";
+    property <string> queue-left-label: !root.queue-left-shown ? "" : root.spoken(root.queue-left-seconds, root.queue-after-partial);
     // The songs played before the one playing, as rows from the oldest, and
     // how many songs came before those. `playing-shown` counts the songs
     // the sheet has been given, for it to snap back to the one playing.
@@ -1400,14 +1683,21 @@ export component AppWindow inherits Window {
         { id: "next", label: "Play next", icon: Icons.next },
         { id: "queue", label: "Add to queue", icon: Icons.queue },
     ];
-    property <bool> tiles-queued: root.can-play && (root.page == Page.albums || root.page == Page.artist || root.page == Page.playlists || root.page == Page.downloads);
+    // The same in an album's tile menu, which can start a radio.
+    property <[MenuEntry]> album-entries: root.radio-offered ? [
+        { id: "play", label: "Play now", icon: Icons.play },
+        { id: "next", label: "Play next", icon: Icons.next },
+        { id: "queue", label: "Add to queue", icon: Icons.queue },
+        { id: "radio", label: "Start radio", icon: Icons.radio },
+    ] : root.queue-entries;
+    property <bool> tiles-queued: root.can-play && (root.page == Page.albums || root.page == Page.playlists || root.page == Page.downloads);
     property <bool> tiles-moved: root.page == Page.playlists && root.tile-moves.length > 0;
     property <[MenuEntry]> tile-entries: root.tiles-queued && root.tiles-moved ? [
         { id: "play", label: "Play now", icon: Icons.play },
         { id: "next", label: "Play next", icon: Icons.next },
         { id: "queue", label: "Add to queue", icon: Icons.queue },
         { id: "move", label: "Move to folder", icon: Icons.folder, choices: root.tile-moves },
-    ] : root.tiles-queued ? root.queue-entries : root.tiles-moved ? [{ id: "move", label: "Move to folder", icon: Icons.folder, choices: root.tile-moves }] : [];
+    ] : root.tiles-queued ? (root.page == Page.albums ? root.album-entries : root.queue-entries) : root.tiles-moved ? [{ id: "move", label: "Move to folder", icon: Icons.folder, choices: root.tile-moves }] : [];
     // The sound devices to play on, the system's default first, and the one
     // chosen, with the icon of its kind and what the kind is called; volume
     // leveling: off, by track or by album.
@@ -1415,7 +1705,21 @@ export component AppWindow inherits Window {
     in property <string> output-name;
     in property <string> output-icon: Icons.speaker;
     in property <string> output-kind;
+    // The volume of the output in use, in whole percent, and whether it is
+    // muted.
+    in property <int> volume-percent: 100;
+    in property <bool> volume-muted;
+    // Whether the output is a device on the network, which a phone's own
+    // volume keys do not reach.
+    in property <bool> output-remote;
     in-out property <int> leveling;
+    // The Appearance page's entries: the color scheme (the system's, light
+    // or dark), the accent color (the system's, then the colors of
+    // `accents`) and whether the seek bar is the plain bar.
+    in-out property <int> color-scheme;
+    in-out property <int> accent;
+    in-out property <bool> simple-seek-bar;
+    in property <[AccentChoice]> accents;
     // The streaming format and bitrate entries for wifi and for mobile data;
     // a device without mobile data has just the first.
     in property <bool> has-mobile-data;
@@ -1423,6 +1727,12 @@ export component AppWindow inherits Window {
     in-out property <int> wifi-bitrate;
     in-out property <int> mobile-format;
     in-out property <int> mobile-bitrate;
+    // For a server that decides what to convert: its entry in the quality
+    // levels for wifi and for mobile data, which stand in for the format and
+    // bitrate entries above.
+    in property <bool> transcoding-offered;
+    in-out property <int> wifi-level;
+    in-out property <int> mobile-level;
     // The sound processing: its presets after a first "No preset" entry, the
     // one it was last set from or saved as, and whether it changed since;
     // the headroom's, crossfeed's and upsampling's entries; whether the EQ
@@ -1477,6 +1787,46 @@ export component AppWindow inherits Window {
     // and whether the playlist on screen can be changed.
     in property <[Name]> playlist-targets;
     in property <bool> playlist-editable;
+    // Whether the server has smart playlists, and whether the playlist on
+    // screen is one, which has rules in place of songs put in it.
+    in property <bool> smart-offered;
+    in property <bool> smart-playlist;
+    // Whether the rules of the smart playlist on the page came with it.
+    in property <bool> smart-rules-editable;
+    // The smart playlist editor: whether it edits the playlist on screen,
+    // the name, whether a song must pass all the rules or one, the rules'
+    // rows, the orders to sort by and the one chosen, the limit as typed,
+    // and what the rules give now: its count and its first songs, why they
+    // can't be kept, and whether they can.
+    in property <bool> smart-editing;
+    in property <string> smart-name;
+    in property <bool> smart-match-all;
+    in property <[SmartRuleRow]> smart-rows;
+    in property <[string]> smart-sorts;
+    in property <int> smart-sort;
+    in property <string> smart-limit;
+    in property <string> smart-count;
+    in property <[string]> smart-preview;
+    in property <string> smart-problem;
+    in property <bool> smart-can-save;
+    // Whether the songs the rules pick can be kept as a normal playlist.
+    in property <bool> smart-can-keep;
+    // What the rules hold that the rows can't show: their groups, which the
+    // Focus edits.
+    in property <string> smart-groups;
+    callback smart-open-in-focus();
+    callback smart-edit();
+    callback smart-name-edited(name: string);
+    callback smart-match-chosen(all: bool);
+    callback smart-field-picked(row: int, field: int);
+    callback smart-operator-picked(row: int, operator: int);
+    callback smart-value-edited(row: int, text: string);
+    callback smart-rule-removed(row: int);
+    callback smart-rule-added();
+    callback smart-sort-chosen(index: int);
+    callback smart-limit-edited(text: string);
+    callback smart-save();
+    callback smart-save-as-playlist();
     // Whether the playlist shown is one ListenBrainz made, and whether the
     // library is still being searched for its tracks, or the search was
     // stopped by a failure and "Try again" goes on with it.
@@ -1498,6 +1848,18 @@ export component AppWindow inherits Window {
     // be moved, as names linking to folder or tag ids, "" the top level.
     in property <bool> folders-offered;
     in property <bool> tags-offered;
+    // Whether songs that sound like a song, an album or an artist can be
+    // asked for, which a radio and auto play do.
+    in property <bool> radio-offered;
+    // Whether songs that sound like the last one play when the queue has
+    // played to its end.
+    in-out property <bool> auto-play;
+    callback choose-auto-play(on: bool);
+    // Whether the sound device chosen can be taken for this app alone, which
+    // a Mac's can, and whether it is.
+    in property <bool> exclusive-offered;
+    in-out property <bool> exclusive-mode;
+    callback choose-exclusive(on: bool);
     in property <string> shown-id;
     in property <[Name]> move-targets;
     // Where the playlists on the playlists page can be moved, and those
@@ -1516,6 +1878,8 @@ export component AppWindow inherits Window {
     in property <bool> tag-choices-loading;
     // A short word on what was just done, such as songs added to a playlist.
     in property <string> notice;
+    // What is under way, said with a spinner until it is done.
+    in property <string> working;
     // The albums page's order, as the index into its Sort menu, its
     // direction, and the filter typed on it; the same for the artists page,
     // and for the composers page, which has the artists' Sort menu where the
@@ -1565,6 +1929,18 @@ export component AppWindow inherits Window {
     callback tiles-in-view(first: int, last: int);
     callback toggle-love(row: int);
     callback toggle-line-love(row: int);
+    // Rates the song of an album's or playlist's track, or of a table's row,
+    // or the album or artist on screen, `stars` out of five, which clears the
+    // rating it already has.
+    callback rate-track(row: int, stars: int);
+    callback rate-line(row: int, stars: int);
+    callback rate-header(stars: int);
+    // Whether the account may rate: not after the server said it may not.
+    in property <bool> may-rate: true;
+    // The stars the album or artist on screen is rated.
+    in property <int> header-rating;
+    // The albums the server rates highest, for the home page.
+    in property <[AlbumTile]> rated-albums;
     callback toggle-track-column(index: int);
     // Sorts the page's table by its `index`th column shown, or turns that
     // around.
@@ -1601,6 +1977,7 @@ export component AppWindow inherits Window {
     callback remove-link-download(link: string);
     callback choose-download-limit(index: int);
     callback choose-download-quality(format: int, bitrate: int);
+    callback choose-download-level(level: int);
     callback choose-download-mobile(allowed: bool);
     // The answer yes to the question what a download takes, asked with
     // `ask-download`.
@@ -1635,6 +2012,11 @@ export component AppWindow inherits Window {
     callback queue-link(link: string, how: string);
     callback queue-page(how: string);
     callback queue-selection(how: string);
+    // A radio from the song of a row, from the song playing, or from the
+    // album or artist on screen.
+    callback start-song-radio(row: int);
+    callback start-playing-radio();
+    callback start-page-radio();
     // The queue on the now playing sheet, by its rows there: the first is
     // the track playing.
     callback jump-to(row: int);
@@ -1648,10 +2030,16 @@ export component AppWindow inherits Window {
     callback move-queued(from: int, slot: int);
     pure callback drop-slot(lines: [QueueLine], from: int, at: float) -> int;
     pure callback step-slot(lines: [QueueLine], from: int, down: bool) -> int;
+    // Seconds as `h:mm:ss`, or `m:ss` below an hour, and as said aloud.
+    pure callback clock(seconds: int) -> string;
+    pure callback spoken(seconds: int, at-least: bool) -> string;
     callback clear-queue();
     // A sound device or volume leveling chosen in the settings, by its
     // index in the list.
     callback choose-output(index: int);
+    // The volume slider moved to a percent, or the mute button was pressed.
+    callback set-volume(percent: int);
+    callback toggle-mute();
     // Looks for the sound devices there are now, such as one just plugged in.
     callback list-devices();
     // The sound processing changed in the settings. Pasting AutoEQ's
@@ -1686,7 +2074,11 @@ export component AppWindow inherits Window {
     callback pick-headphone(row: int);
     callback load-headphone(row: int);
     callback choose-leveling(index: int);
+    callback choose-color-scheme(index: int);
+    callback choose-accent(index: int);
+    callback choose-simple-seek-bar(simple: bool);
     callback choose-stream-quality(mobile: bool, format: int, bitrate: int);
+    callback choose-stream-level(mobile: bool, level: int);
     callback add-selection-to-playlist(id: string);
     // Playlist folders: a new one with this name in the folder on screen;
     // the one on screen renamed, moved into the folder with this id, or to
@@ -1893,6 +2285,12 @@ export component AppWindow inherits Window {
     // A page that is a table: the tracks, the compositions, a folder or a
     // tag.
     property <bool> table: root.page == Page.tracks || root.page == Page.compositions || root.page == Page.folders || root.page == Page.tag;
+    // A table of rows under the page's own header: a playlist's songs. Its
+    // headings and Columns button scroll with the rows instead of staying put.
+    property <bool> table-rows: root.table || root.page == Page.playlist;
+    // How wide a table's rows need: at their widths on a phone, else at their
+    // narrowest.
+    property <length> table-need: (Screen.phone ? root.track-table-width + 12px : root.track-table-least) + 48px;
 
     // One physical pixel, which changes with the scale.
     property <length> physical-pixel: 1phx;
@@ -1907,6 +2305,19 @@ export component AppWindow inherits Window {
     init => {
         root.share-size();
         Theme.zoom = root.text-zoom;
+        root.apply-color-scheme();
+        root.apply-accents();
+    }
+    changed color-scheme => { root.apply-color-scheme(); }
+    changed accent => { root.apply-accents(); }
+    changed accents => { root.apply-accents(); }
+
+    function apply-color-scheme() {
+        Palette.color-scheme = root.color-scheme == 1 ? ColorScheme.light : root.color-scheme == 2 ? ColorScheme.dark : ColorScheme.unknown;
+    }
+    function apply-accents() {
+        Theme.accents = root.accents;
+        Theme.accent-choice = root.accent;
     }
 
     // How much bigger than its usual 14px the system's text size setting
@@ -1958,7 +2369,9 @@ export component AppWindow inherits Window {
                 root.close-now-playing();
                 root.show-section(index);
             }
+            smart-offered: root.smart-offered;
             new-playlist => { root.ask(Asking.new-playlist); }
+            new-smart-playlist => { root.open("smart:new"); }
             dropped(index) => { root.drop-on-section(index); }
         }
         VerticalLayout {
@@ -2107,6 +2520,11 @@ export component AppWindow inherits Window {
                         edited => { root.filter-folders(); }
                     }
                 }
+                if root.page == Page.tracks || root.page == Page.compositions: HorizontalLayout {
+                    padding-left: 24px;
+                    padding-right: 24px;
+                    FocusSection { }
+                }
                 Rectangle {
                     height: header.height;
                     clip: true;
@@ -2121,35 +2539,12 @@ export component AppWindow inherits Window {
                             root.sort-tracks(index);
                         }
                     }
-                }
-                columns := PopupWindow {
-                    x: parent.width - self.width - 24px;
-                    y: 52px;
-                    width: 260px;
-                    height: min(420px, root.height - 120px);
-                    close-policy: PopupClosePolicy.close-on-click-outside;
-                    Rectangle {
-                        background: Palette.background;
-                        border-radius: Theme.radius;
-                        border-width: 1px;
-                        border-color: Theme.hover;
-                        drop-shadow-blur: 16px;
-                        drop-shadow-offset-y: 4px;
-                        drop-shadow-color: #0000004d;
-                        choices := ScrollView {
-                            content-width: self.visible-width;
-                            content-height: picks.preferred-height;
-                            picks := VerticalLayout {
-                                width: choices.visible-width;
-                                padding: 12px;
-                                spacing: 4px;
-                                for choice[i] in root.track-choices: CheckBox {
-                                    text: choice.title;
-                                    checked: choice.shown;
-                                    toggled => { root.toggle-track-column(i); }
-                                }
-                            }
-                        }
+                    columns := ColumnPicker {
+                        x: parent.width - self.panel-width - 24px;
+                        y: 0px;
+                        choices: root.track-choices;
+                        window-height: root.height;
+                        toggled(index) => { root.toggle-track-column(index); }
                     }
                 }
             }
@@ -2172,22 +2567,43 @@ export component AppWindow inherits Window {
                         root.back-or-home();
                     }
                 }
-                open-ended: (root.page == Page.albums || root.page == Page.artists || root.page == Page.composers || root.page == Page.stations || root.table) && root.more-tiles && root.page-problem == "";
+                open-ended: (root.page == Page.albums || root.page == Page.artists || root.page == Page.composers || root.page == Page.stations || root.table-rows) && root.more-tiles && root.page-problem == "";
                 near-end => {
                     if self.open-ended && !root.loading {
                         root.show-more();
                     }
                 }
-                content-width: max(scroll.visible-width, stage.width);
+                content-width: max(scroll.visible-width, stage.width, root.page == Page.playlist ? root.table-need : 0px);
                 // As far as the page's elements are drawn. Its preferred
                 // height falls short on a phone: Slint 1.18 measures some
                 // sections there with their text on fewer lines than it
                 // draws them, and lays them out overflowing it.
-                content-height: end.y - stage.spacing + stage.padding-bottom;
-                stage := VerticalLayout {
-                    // Set, so the content height doesn't depend on itself;
-                    // and at the top, where a set height would centre it.
+                content-height: stage.y + end.y - stage.spacing + stage.padding-bottom;
+                // A genre's, or a playlist made for the user, over the page's
+                // whole width and above its column, which it isn't in.
+                if stage.banner-height > 0: GenreBanner {
+                    x: 0;
                     y: 0;
+                    width: scroll.visible-width;
+                    height: stage.banner-height;
+                    radius: 0;
+                    accessible-role: image;
+                    accessible-label: root.page == Page.genre || root.page == Page.artist ? root.header-title : root.created-for-kind;
+                    picture: root.page == Page.genre ? root.genre-banner : root.page == Page.artist ? root.artist-banner : root.created-for-banner;
+                    // The artist's name is in the header over its edge.
+                    name: root.page == Page.genre ? root.header-title : root.page == Page.artist ? "" : root.created-for-kind;
+                    name-size: Screen.phone ? 28px * Theme.zoom : 40px * Theme.zoom;
+                    backdrop: root.page == Page.genre || root.page == Page.artist ? #1c1c2c : KindTints.backdrop(root.created-for-tint);
+                    wash: root.page == Page.genre || root.page == Page.artist ? transparent : KindTints.wash(root.created-for-tint);
+                }
+                stage := VerticalLayout {
+                    property <length> banner-height: root.page == Page.genre ? (Screen.phone ? 200px : 320px * Theme.zoom) : root.page == Page.playlist && root.created-for && root.created-for-kind != "" ? (Screen.phone ? 140px : 200px * Theme.zoom) : root.page == Page.artist && root.artist-banner-shown ? (Screen.phone ? 120px : 200px * Theme.zoom) : 0px;
+                    // How far an artist's header reaches up over its banner:
+                    // half its picture.
+                    property <length> overhang: root.page == Page.artist && root.artist-banner-shown ? (Screen.phone ? 48px : 110px) : 0px;
+                    // Set, so the content height doesn't depend on itself;
+                    // below the banner, where a set height would centre it.
+                    y: self.banner-height - self.overhang;
                     height: self.preferred-height;
                     // At most 1600px wide and centred, but for a table,
                     // which is wider than the page when its columns don't
@@ -2195,9 +2611,11 @@ export component AppWindow inherits Window {
                     x: max(0px, (scroll.visible-width - self.width) / 2);
                     // A phone's menu buttons are wider than browse.rs counts,
                     // and its columns don't narrow.
-                    width: root.table ? max(scroll.visible-width, (Screen.phone ? root.track-table-width + 12px : root.track-table-least) + 48px) : min(scroll.visible-width, 1600px);
+                    width: root.table ? max(scroll.visible-width, root.table-need) : min(scroll.visible-width, 1600px);
                     padding: 24px;
-                    padding-top: 8px;
+                    // The columns an artist's top songs take at this width, less the padding.
+                    property <int> top-columns: root.song-columns(self.width - 48px, root.tracks.length);
+                    padding-top: self.overhang > 0 ? 0px : self.banner-height > 0 ? 24px : 8px;
                     // Room to scroll the last tiles out from under the bar.
                     padding-bottom: root.selected-tiles > 0 ? 96px : 24px;
                     spacing: 24px;
@@ -2224,17 +2642,24 @@ export component AppWindow inherits Window {
                     if root.page == Page.home && root.tiles.length > 0: CoverShelf {
                         title: "Recently added";
                         tiles: root.tiles;
-                        entries: root.can-play ? root.queue-entries : [];
+                        entries: root.can-play ? root.album-entries : [];
                         activated(index, id) => { root.queue-link(root.tiles[index].link, id); }
                         open(link) => { root.open(link); }
                         in-view(first, last) => { root.tiles-in-view(first, last); }
                         selecting: root.selected-tiles > 0;
                         select(index, range) => { root.select-tile(index, range); }
                     }
+                    if root.page == Page.home && root.rated-albums.length > 0: CoverShelf {
+                        title: "Top rated albums";
+                        tiles: root.rated-albums;
+                        entries: root.can-play ? root.album-entries : [];
+                        activated(index, id) => { root.queue-link(root.rated-albums[index].link, id); }
+                        open(link) => { root.open(link); }
+                    }
                     if root.page == Page.home && root.played-albums.length > 0: CoverShelf {
                         title: "Last played albums";
                         tiles: root.played-albums;
-                        entries: root.can-play ? root.queue-entries : [];
+                        entries: root.can-play ? root.album-entries : [];
                         activated(index, id) => { root.queue-link(root.played-albums[index].link, id); }
                         open(link) => { root.open(link); }
                     }
@@ -2249,6 +2674,8 @@ export component AppWindow inherits Window {
                         period: root.stat-period;
                         lists: root.stat-lists;
                         stale: root.stat-loading;
+                        note: root.stat-note;
+                        refresh => { root.refresh(); }
                         period-picked(index) => { root.pick-stat-period(index); }
                         open(link) => { root.open(link); }
                     }
@@ -2257,6 +2684,9 @@ export component AppWindow inherits Window {
                         tiles: root.created-for-you;
                         wide: true;
                         min-size: 300px;
+                        note: root.created-for-note;
+                        refreshable: true;
+                        refresh => { root.refresh(); }
                         open(link) => { root.open(link); }
                     }
                     if root.page == Page.home && root.saved-stations.length > 0: CoverShelf {
@@ -2300,6 +2730,7 @@ export component AppWindow inherits Window {
                             filter-edited => { root.filter-albums(); }
                             sort-selected => { root.sort-albums(); }
                         }
+                        FocusSection { }
                         if root.header-title != "": GenreFilter {
                             genre: root.header-title;
                             all: "albums";
@@ -2339,6 +2770,7 @@ export component AppWindow inherits Window {
                             filter-edited => { root.filter-artists(); }
                             sort-selected => { root.sort-artists(); }
                         }
+                        FocusSection { }
                         if root.header-title != "": GenreFilter {
                             genre: root.header-title;
                             all: "artists";
@@ -2381,6 +2813,7 @@ export component AppWindow inherits Window {
                             filter-edited => { root.filter-composers(); }
                             sort-selected => { root.sort-composers(); }
                         }
+                        FocusSection { }
                     }
                     // The playlists at the top level or in a folder, with a
                     // menu to make more there and, in a folder, to change it.
@@ -2396,6 +2829,9 @@ export component AppWindow inherits Window {
                             label: root.shown-id == "" ? "Playlists" : "Folder";
                             opening => {
                                 self.entries = [{ id: "new", label: "New playlist", icon: Icons.plus }];
+                                if root.smart-offered {
+                                    self.entries.push({ id: "smart", label: "New smart playlist", icon: Icons.smart });
+                                }
                                 if root.folders-offered {
                                     self.entries.push({ id: "folder", label: "New folder", icon: Icons.folder });
                                 }
@@ -2410,6 +2846,8 @@ export component AppWindow inherits Window {
                             activated(id, choice) => {
                                 if id == "new" {
                                     root.ask(Asking.new-playlist);
+                                } else if id == "smart" {
+                                    root.open("smart:new");
                                 } else if id == "folder" {
                                     root.ask(Asking.new-folder);
                                 } else if id == "rename" {
@@ -2422,16 +2860,7 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
-                    if root.page == Page.playlist && root.created-for && root.created-for-kind != "": GenreBanner {
-                        height: Screen.phone ? 140px : 200px * Theme.zoom;
-                        accessible-role: image;
-                        accessible-label: root.created-for-kind;
-                        picture: root.created-for-banner;
-                        name: root.created-for-kind;
-                        name-size: Screen.phone ? 28px * Theme.zoom : 40px * Theme.zoom;
-                        backdrop: KindTints.backdrop(root.created-for-tint);
-                        wash: KindTints.wash(root.created-for-tint);
-                    }
+                    if root.page == Page.playlists: FocusSection { }
                     if root.page == Page.album || root.page == Page.artist || root.page == Page.playlist || root.page == Page.composer || root.page == Page.composition || root.page == Page.track: PageHeader {
                         artwork: root.header-image;
                         show-artwork: !root.created-for;
@@ -2440,8 +2869,13 @@ export component AppWindow inherits Window {
                         title: root.header-title;
                         names: root.header-names;
                         facts: root.header-facts;
+                        // Over an artist's banner a phone's picture is smaller, so the
+                        // text fits beside it; the text starts below the banner's edge.
+                        artwork-size: stage.overhang > 0 && Screen.phone ? 96px : 220px;
+                        text-width: stage.overhang > 0 && Screen.phone ? 160px : 280px;
+                        text-offset: stage.overhang > 0 ? stage.overhang + 8px : 0px;
                         open(link) => { root.open(link); }
-                        if root.can-play && (((root.page == Page.album || root.page == Page.playlist) && root.tracks.length > 0) || (root.page == Page.artist && root.tiles.length > 0)): PlayButton {
+                        if root.can-play && ((root.page == Page.album && root.tracks.length > 0) || (root.page == Page.playlist && root.track-lines.length > 0) || (root.page == Page.artist && root.artist-playable)): PlayButton {
                             enabled: !Input.modal;
                             // An artist's songs on their page are their top ones; Play is all their own albums.
                             play => {
@@ -2452,8 +2886,10 @@ export component AppWindow inherits Window {
                                 }
                             }
                             queue(how) => { root.queue-page(how); }
+                            radio-offered: root.radio-offered && (root.page == Page.artist || root.page == Page.album);
+                            start-radio => { root.start-page-radio(); }
                         }
-                        if root.can-download && root.may-download && (root.page == Page.album || (root.page == Page.playlist && !root.created-for)) && root.tracks.length > 0: DownloadButton {
+                        if root.can-download && root.may-download && (root.page == Page.album || (root.page == Page.playlist && !root.created-for)) && (root.tracks.length > 0 || root.track-lines.length > 0): DownloadButton {
                             state: root.download-state;
                             progress: root.download-progress;
                             clicked => {
@@ -2464,24 +2900,37 @@ export component AppWindow inherits Window {
                                 }
                             }
                         }
+                        if !Screen.phone && root.may-rate && (root.page == Page.album || root.page == Page.artist): StarRating {
+                            cross-axis-self-alignment: center;
+                            rating: root.header-rating;
+                            subject: root.header-title;
+                            rate(stars) => { root.rate-header(stars); }
+                        }
                         if root.created-for: Button {
                             cross-axis-self-alignment: center;
                             text: "Save to library";
                             enabled: !root.created-for-matching && !Input.modal;
                             clicked => { root.save-created-for(); }
                         }
-                        // Any playlist can go in a folder, read-only too.
-                        if root.page == Page.playlist && (root.playlist-editable || root.move-targets.length > 0): MoreMenu {
+                        if root.page == Page.playlist && root.smart-playlist && root.smart-rules-editable: Button {
+                            cross-axis-self-alignment: center;
+                            text: "Edit rules";
+                            enabled: !Input.modal;
+                            clicked => { root.smart-edit(); }
+                        }
+                        // Any playlist can go in a folder, read-only too; a smart
+                        // one is renamed and deleted, but has no songs to change.
+                        if root.page == Page.playlist && (root.playlist-editable || root.smart-playlist || root.move-targets.length > 0): MoreMenu {
                             label: "Playlist";
                             opening => {
                                 self.entries = [];
-                                if root.page == Page.playlist && root.playlist-editable {
+                                if root.page == Page.playlist && (root.playlist-editable || root.smart-playlist) {
                                     self.entries.push({ id: "rename", label: "Rename", icon: Icons.pencil });
                                 }
                                 if root.page == Page.playlist && root.move-targets.length > 0 {
                                     self.entries.push({ id: "move", label: "Move to folder", icon: Icons.folder, choices: root.move-targets });
                                 }
-                                if root.page == Page.playlist && root.playlist-editable {
+                                if root.page == Page.playlist && (root.playlist-editable || root.smart-playlist) {
                                     self.entries.push({ id: "delete", label: "Delete", icon: Icons.trash, danger: true });
                                 }
                             }
@@ -2494,16 +2943,25 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
+                    // On a phone the stars are all at their full touch size, which
+                    // the header's row has no room for beside its buttons.
+                    if Screen.phone && root.may-rate && (root.page == Page.album || root.page == Page.artist): StarRating {
+                        alignment: start;
+                        // Under the text, past the small picture and the header's gap.
+                        padding-left: stage.overhang > 0 ? 96px + 24px : 0px;
+                        rating: root.header-rating;
+                        subject: root.header-title;
+                        rate(stars) => { root.rate-header(stars); }
+                    }
+                    if root.page == Page.artist: Tabs {
+                        titles: ["Overview", "About", "Releases"];
+                        current: root.artist-tab;
+                        picked(index) => { root.artist-tab-picked(index); }
+                    }
                     // A genre's banner with its name over it, then the genres it
                     // sits under and how much the library has of it.
                     if root.page == Page.genre: VerticalLayout {
                         spacing: 8px;
-                        GenreBanner {
-                            height: Screen.phone ? 200px : 320px * Theme.zoom;
-                            picture: root.genre-banner;
-                            name: root.header-title;
-                            name-size: Screen.phone ? 28px * Theme.zoom : 40px * Theme.zoom;
-                        }
                         if root.header-names.length > 0: Links {
                             names: root.header-names;
                             font-size: Theme.body;
@@ -2552,20 +3010,47 @@ export component AppWindow inherits Window {
                     // until opened, at the width it has so it wraps. In a
                     // HorizontalLayout, which measures it at its 800px most
                     // where a VerticalLayout would at its own whole width.
-                    if (root.page == Page.artist || root.page == Page.album || root.page == Page.genre) && root.about != "": VerticalLayout {
+                    // An artist's Overview has its start, with Read more to the
+                    // About tab, which has all of it.
+                    if root.page == Page.artist && root.artist-tab == 0 && root.about-short != "": VerticalLayout {
                         spacing: 4px;
                         HorizontalLayout {
                             alignment: start;
                             Text {
                                 preferred-width: min(scroll.visible-width - 48px, 800px);
                                 max-width: 800px;
-                                text: root.about-open ? root.about : root.about-short;
+                                text: root.about-short;
                                 font-size: Theme.body;
                                 color: Theme.text;
                                 wrap: word-wrap;
                             }
                         }
                         if root.about-short != root.about: HorizontalLayout {
+                            alignment: start;
+                            Link {
+                                text: "Read more";
+                                font-size: Theme.detail;
+                                font-weight: 600;
+                                min-height: Screen.phone ? Theme.phone-target : 0px;
+                                clicked => { root.artist-tab-opened(1); }
+                            }
+                        }
+                    }
+                    if root.page == Page.artist && root.artist-tab == 1 && root.about == "" && root.artist-info-answered: Note { text: "No biography."; }
+                    if ((root.page == Page.artist && root.artist-tab == 1) || root.page == Page.album || root.page == Page.genre) && root.about != "": VerticalLayout {
+                        spacing: 4px;
+                        HorizontalLayout {
+                            alignment: start;
+                            Text {
+                                preferred-width: min(scroll.visible-width - 48px, 800px);
+                                max-width: 800px;
+                                text: root.about-open || root.page == Page.artist ? root.about : root.about-short;
+                                font-size: Theme.body;
+                                color: Theme.text;
+                                wrap: word-wrap;
+                            }
+                        }
+                        if root.about-short != root.about && root.page != Page.artist: HorizontalLayout {
                             alignment: start;
                             Link {
                                 text: root.about-open ? "Less" : "More";
@@ -2610,7 +3095,7 @@ export component AppWindow inherits Window {
                     if root.page == Page.search && root.found-albums.length > 0: CoverShelf {
                         title: "Albums";
                         tiles: root.found-albums;
-                        entries: root.can-play ? root.queue-entries : [];
+                        entries: root.can-play ? root.album-entries : [];
                         activated(index, id) => { root.queue-link(root.found-albums[index].link, id); }
                         open(link) => { root.open(link); }
                     }
@@ -2630,7 +3115,64 @@ export component AppWindow inherits Window {
                     }
                     if root.page == Page.history: Heading { text: "History"; }
                     if root.page == Page.history && root.header-facts != "": Note { text: root.header-facts; }
-                    if root.page == Page.album || root.page == Page.playlist || root.page == Page.artist || root.page == Page.history || (root.page == Page.search && root.tracks.length > 0): VerticalLayout {
+                    // An artist's top songs in as many columns as the page's width
+                    // has room for, split evenly and read down each; in one column
+                    // only the first five show, the rest after Show more. A song
+                    // not shown is not built, so it takes no room.
+                    if root.page == Page.artist && root.tracks.length > 0: tops := HorizontalLayout {
+                        property <int> collapsed-songs: 5;
+                        spacing: 24px;
+                        for column in stage.top-columns: VerticalLayout {
+                            alignment: start;
+                            for track[at] in root.tracks: VerticalLayout {
+                                property <bool> here: stage.top-columns > 1 ? root.song-column(at, root.tracks.length, stage.top-columns) == column : (at < tops.collapsed-songs || root.top-tracks-open);
+                                if self.here: TrackRow {
+                                    title: track.title;
+                                    names: track.names;
+                                    split: track.split;
+                                    duration: track.duration;
+                                    loved: track.loved;
+                                    rating: track.rating;
+                                    may-rate: root.may-rate;
+                                    selected: track.selected;
+                                    selecting: root.selected-tiles > 0;
+                                    playlists: root.playlist-targets;
+                                    taggable: root.tags-offered;
+                                    playable: root.can-play;
+                                    radio-offered: root.radio-offered;
+                                    downloadable: root.can-download && root.may-download;
+                                    download-removable: track.downloaded-alone;
+                                    downloaded: track.downloaded;
+                                    unavailable: track.unavailable;
+                                    open(link) => { root.open(link); }
+                                    select(range) => { root.select-track(at, range); }
+                                    play => { root.play-tracks(at); }
+                                    download => { root.download-track(at); }
+                                    remove-download => { root.remove-track-download(at); }
+                                    queue(next) => { root.queue-tracks(at, 1, next); }
+                                    start-radio => { root.start-song-radio(at); }
+                                    add-to-playlist(id) => { root.add-track-to-playlist(at, id); }
+                                    toggle-love => { root.toggle-love(at); }
+                                    rate(stars) => { root.rate-track(at, stars); }
+                                    tag => {
+                                        root.tag-track(at);
+                                        root.ask(Asking.tag-songs);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if root.page == Page.artist && root.tracks.length > 5 && stage.top-columns == 1: HorizontalLayout {
+                        alignment: start;
+                        Link {
+                            text: root.top-tracks-open ? "Show less" : "Show more";
+                            font-size: Theme.detail;
+                            font-weight: 600;
+                            min-height: Screen.phone ? Theme.phone-target : 0px;
+                            clicked => { root.top-tracks-open = !root.top-tracks-open; }
+                        }
+                    }
+                    if root.page == Page.album || root.page == Page.history || (root.page == Page.search && root.tracks.length > 0): VerticalLayout {
                         for track[row] in root.tracks: VerticalLayout {
                             if track.work != "": TrackRow {
                                 title: track.work;
@@ -2657,6 +3199,8 @@ export component AppWindow inherits Window {
                                 split: track.split;
                                 duration: track.duration;
                                 loved: track.loved;
+                                rating: track.rating;
+                                may-rate: root.may-rate;
                                 years: track.years;
                                 performed: track.performed;
                                 unavailable: track.unavailable;
@@ -2668,9 +3212,9 @@ export component AppWindow inherits Window {
                                 joined-below: track.joined-below;
                                 selecting: root.selected-tiles > 0;
                                 playlists: root.playlist-targets;
-                                removable: root.page == Page.playlist && root.playlist-editable;
                                 taggable: root.tags-offered;
                                 playable: root.can-play;
+                                radio-offered: root.radio-offered;
                                 downloadable: root.can-download && root.may-download;
                                 download-removable: track.downloaded-alone;
                                 open(link) => { root.open(link); }
@@ -2679,9 +3223,11 @@ export component AppWindow inherits Window {
                                 download => { root.download-track(row); }
                                 remove-download => { root.remove-track-download(row); }
                                 queue(next) => { root.queue-tracks(row, 1, next); }
+                                start-radio => { root.start-song-radio(row); }
                                 add-to-playlist(id) => { root.add-track-to-playlist(row, id); }
                                 remove => { root.remove-from-playlist(row); }
                                 toggle-love => { root.toggle-love(row); }
+                                rate(stars) => { root.rate-track(row, stars); }
                                 tag => {
                                     root.tag-track(row);
                                     root.ask(Asking.tag-songs);
@@ -2755,20 +3301,106 @@ export component AppWindow inherits Window {
                             clicked => { root.open(root.older-listens); }
                         }
                     }
-                    if root.page == Page.artist && root.similar.length > 0: VerticalLayout {
-                        spacing: 8px;
-                        Text {
-                            text: "Similar artists";
-                            font-size: Theme.heading;
-                            font-weight: 600;
-                            color: Theme.text;
-                        }
-                        Links {
-                            preferred-width: min(scroll.visible-width, 1600px) - 48px;
-                            names: root.similar;
-                            text-color: Theme.text;
+                    // An artist's own albums and the artists like them, after
+                    // their top songs, and on the Releases tab a grid for each kind
+                    // of release, the empty ones left out.
+                    if root.page == Page.artist && root.artist-tab == 0 && root.artist-albums.length > 0: CoverShelf {
+                        title: "Albums";
+                        tiles: root.artist-albums;
+                        more: true;
+                        see-all => { root.artist-tab-opened(2); }
+                        entries: root.can-play ? root.album-entries : [];
+                        activated(index, id) => { root.queue-link(root.artist-albums[index].link, id); }
+                        open(link) => { root.open(link); }
+                    }
+                    if root.page == Page.artist && root.artist-tab == 0 && root.similar-artists.length > 0: CoverShelf {
+                        title: "Similar artists";
+                        tiles: root.similar-artists;
+                        round: true;
+                        open(link) => { root.open(link); }
+                    }
+                    // Round tiles with the years and roles under the name; one
+                    // of an artist the library lacks does nothing.
+                    if root.page == Page.artist && root.artist-members.length > 0: CoverShelf {
+                        title: "Members";
+                        tiles: root.artist-members;
+                        round: true;
+                        open(link) => { root.open(link); }
+                    }
+                    if root.page == Page.artist && root.artist-groups.length > 0: CoverShelf {
+                        title: "Groups";
+                        tiles: root.artist-groups;
+                        round: true;
+                        open(link) => { root.open(link); }
+                    }
+                    if root.page == Page.artist && root.artist-tab == 2 && root.artist-albums.length > 0: TitledGrid {
+                        title: "Albums";
+                        tiles: root.artist-albums;
+                        entries: root.can-play ? root.album-entries : [];
+                        activated(index, id) => { root.queue-link(root.artist-albums[index].link, id); }
+                        open(link) => { root.open(link); }
+                    }
+                    if root.page == Page.artist && root.artist-tab == 2 && root.artist-singles.length > 0: TitledGrid {
+                        title: "Singles and EPs";
+                        tiles: root.artist-singles;
+                        entries: root.can-play ? root.album-entries : [];
+                        activated(index, id) => { root.queue-link(root.artist-singles[index].link, id); }
+                        open(link) => { root.open(link); }
+                    }
+                    if root.page == Page.artist && root.artist-group-grids.length > 0: VerticalLayout {
+                        spacing: 24px;
+                        for grid[index] in root.artist-group-grids: TitledGrid {
+                            title: grid.title;
+                            tiles: grid.tiles;
+                            entries: root.can-play ? root.album-entries : [];
+                            activated(tile, id) => { root.queue-link(grid.tiles[tile].link, id); }
                             open(link) => { root.open(link); }
                         }
+                    }
+                    if root.page == Page.artist && root.artist-tab == 2 && root.artist-collaborations.length > 0: TitledGrid {
+                        title: "Collaborations";
+                        tiles: root.artist-collaborations;
+                        entries: root.can-play ? root.album-entries : [];
+                        activated(index, id) => { root.queue-link(root.artist-collaborations[index].link, id); }
+                        open(link) => { root.open(link); }
+                    }
+                    if root.page == Page.artist && root.artist-covers.length > 0: TitledGrid {
+                        title: root.artist-covers-title;
+                        tiles: root.artist-covers;
+                        entries: root.can-play ? root.album-entries : [];
+                        activated(index, id) => { root.queue-link(root.artist-covers[index].link, id); }
+                        open(link) => { root.open(link); }
+                    }
+                    if root.page == Page.artist && root.artist-tab == 2 && root.artist-compilations.length > 0: TitledGrid {
+                        title: "Compilations";
+                        tiles: root.artist-compilations;
+                        entries: root.can-play ? root.album-entries : [];
+                        activated(index, id) => { root.queue-link(root.artist-compilations[index].link, id); }
+                        open(link) => { root.open(link); }
+                    }
+                    if root.page == Page.artist && root.artist-no-releases && root.artist-group-grids.length == 0 && root.artist-covers.length == 0 && !root.loading && root.page-problem == "": Note { text: "No releases."; }
+                    if root.page == Page.album && root.booklets.length > 0: CoverShelf {
+                        title: "Booklets";
+                        tiles: root.booklets;
+                        whole: true;
+                        open(link) => { root.open-booklet(link); }
+                        in-view(first, last) => { root.booklets-in-view(first, last); }
+                    }
+                    // A person who is not an artist has no link, and their
+                    // tile does nothing.
+                    if root.page == Page.album && root.credits.length > 0: CoverShelf {
+                        title: "Credits";
+                        tiles: root.credits;
+                        round: true;
+                        open(link) => { root.open(link); }
+                        in-view(first, last) => { root.credits-in-view(first, last); }
+                    }
+                    if root.page == Page.album && root.similar-albums.length > 0: CoverShelf {
+                        title: "Similar albums";
+                        tiles: root.similar-albums;
+                        entries: root.can-play ? root.album-entries : [];
+                        activated(index, id) => { root.queue-link(root.similar-albums[index].link, id); }
+                        open(link) => { root.open(link); }
                     }
                     // A genre's albums, artists and popular radio stations
                     // sliding by, each with all of them behind "See all",
@@ -2778,7 +3410,7 @@ export component AppWindow inherits Window {
                         tiles: root.tiles;
                         more: true;
                         see-all => { root.open("albums:" + root.header-title); }
-                        entries: root.can-play ? root.queue-entries : [];
+                        entries: root.can-play ? root.album-entries : [];
                         activated(index, id) => { root.queue-link(root.tiles[index].link, id); }
                         open(link) => { root.open(link); }
                         in-view(first, last) => { root.tiles-in-view(first, last); }
@@ -2813,15 +3445,9 @@ export component AppWindow inherits Window {
                         tiles: root.genre-tiles;
                         open(link) => { root.open(link); }
                     }
-                    if root.page == Page.artist && (root.tracks.length > 0 || root.similar.length > 0) && root.tiles.length > 0: Text {
-                        text: "Albums";
-                        font-size: Theme.heading;
-                        font-weight: 600;
-                        color: Theme.text;
-                    }
                     if root.page == Page.downloads: Heading { text: "Downloads"; }
                     if root.page == Page.downloads && root.tiles.length == 0 && root.tracks.length == 0: Note { text: "Nothing is downloaded yet."; }
-                    if root.page == Page.albums || root.page == Page.artists || root.page == Page.playlists || root.page == Page.artist || root.page == Page.composers || root.page == Page.downloads: CoverGrid {
+                    if root.page == Page.albums || root.page == Page.artists || root.page == Page.playlists || root.page == Page.composers || root.page == Page.downloads: CoverGrid {
                         tiles: root.tiles;
                         round: root.page == Page.artists || root.page == Page.composers;
                         view-top: -scroll.content-y - self.y;
@@ -2893,7 +3519,10 @@ export component AppWindow inherits Window {
                         activated(index) => { root.save-station(-1, index); }
                         in-view(first, last) => { root.tiles-in-view(first, last); }
                     }
-                    if root.table: VerticalLayout {
+                    if root.table-rows: VerticalLayout {
+                        // A playlist's table is wider than its page where the window is narrow;
+                        // the page's header stays as wide as the window.
+                        min-width: root.page == Page.playlist ? root.table-need - 48px : 0px;
                         // The rows on screen and a screen below, by
                         // TrackLineRow's height, whose covers to fetch.
                         property <length> view-top: -scroll.content-y - self.y;
@@ -2908,42 +3537,109 @@ export component AppWindow inherits Window {
                         changed last-in-view => {
                             root.tiles-in-view(self.first-in-view, self.last-in-view);
                         }
-                        for line[row] in root.track-lines: TrackLineRow {
+                        if root.page == Page.playlist: Rectangle {
+                            height: columns-button.preferred-height;
+                            columns-button := Button {
+                                x: min(parent.width, scroll.visible-width - 48px) - self.width - 8px;
+                                text: "Columns";
+                                enabled: !Input.modal;
+                                accessible-expandable: true;
+                                accessible-expanded: playlist-columns.is-open;
+                                clicked => { playlist-columns.show(); }
+                            }
+                            playlist-columns := ColumnPicker {
+                                x: min(parent.width, scroll.visible-width - 48px) - self.panel-width - 8px;
+                                y: parent.height;
+                                choices: root.track-choices;
+                                window-height: root.height;
+                                toggled(index) => { root.toggle-track-column(index); }
+                            }
+                        }
+                        if root.page == Page.playlist: TrackHeader {
                             columns: root.track-columns;
-                            line: line;
-                            striped: mod(row, 2) == 1;
-                            selecting: root.selected-tiles > 0;
-                            joined-above: row > 0 && root.track-lines[row - 1].selected;
-                            joined-below: row + 1 < root.track-lines.length && root.track-lines[row + 1].selected;
-                            // A composition is no song to add or tag.
-                            playlists: root.page == Page.compositions ? root.no-names : root.playlist-targets;
-                            taggable: root.tags-offered && root.page != Page.compositions;
-                            playable: root.can-play && root.page != Page.compositions;
-                            downloadable: root.can-download && root.may-download;
-                            open(link) => { root.open(link); }
-                            // A folder plays and queues as an album does.
-                            play => {
-                                if line.folder {
-                                    root.queue-link(line.link, "play");
-                                } else {
-                                    root.play-tracks(row);
-                                }
+                            sort(index) => { root.sort-tracks(index); }
+                        }
+                        for line[row] in root.track-lines: VerticalLayout {
+                            // A playlist in its own order shows each whole work as an album
+                            // does, `tracks` holding a row to each song for it.
+                            property <Track> group: root.page == Page.playlist ? root.tracks[row] : { };
+                            property <bool> grouped: root.page == Page.playlist && root.tracks.length > 0;
+                            if group.work != "": TrackRow {
+                                title: group.work;
+                                names: group.work-names;
+                                split: group.work-split;
+                                duration: group.work-duration;
+                                years: group.work-years;
+                                performed: group.work-performed;
+                                lovable: false;
+                                strong: true;
+                                selected: group.work-selected;
+                                joined-above: group.work-joined-above;
+                                joined-below: true;
+                                selecting: root.selected-tiles > 0;
+                                playable: root.can-play;
+                                open(link) => { root.open(link); }
+                                select(range) => { root.select-work(row, range); }
+                                play => { root.play-tracks(row); }
+                                queue(next) => { root.queue-tracks(row, group.work-tracks, next); }
                             }
-                            queue(next) => {
-                                if line.folder {
-                                    root.queue-link(line.link, next ? "next" : "queue");
-                                } else {
-                                    root.queue-tracks(row, 1, next);
+                            TrackLineRow {
+                                columns: root.track-columns;
+                                line: line;
+                                striped: mod(row, 2) == 1;
+                                selecting: root.selected-tiles > 0;
+                                joined-above: grouped ? group.joined-above : row > 0 && root.track-lines[row - 1].selected;
+                                joined-below: grouped ? group.joined-below : row + 1 < root.track-lines.length && root.track-lines[row + 1].selected;
+                                // A composition is no song to add or tag.
+                                playlists: root.page == Page.compositions ? root.no-names : root.playlist-targets;
+                                taggable: root.tags-offered && root.page != Page.compositions;
+                                playable: root.can-play && root.page != Page.compositions;
+                                radio-offered: root.radio-offered;
+                                downloadable: root.can-download && root.may-download;
+                                downloadable-songs: root.page == Page.playlist && root.can-download && root.may-download;
+                                removable: root.page == Page.playlist && root.playlist-editable;
+                                open(link) => { root.open(link); }
+                                // A folder plays and queues as an album does.
+                                play => {
+                                    if line.folder {
+                                        root.queue-link(line.link, "play");
+                                    } else {
+                                        root.play-tracks(row);
+                                    }
                                 }
-                            }
-                            download => { root.download-link(line.link); }
-                            remove-download => { root.remove-link-download(line.link); }
-                            toggle-love => { root.toggle-line-love(row); }
-                            select(range) => { root.select-line(row, range); }
-                            add-to-playlist(id) => { root.add-line-to-playlist(row, id); }
-                            tag => {
-                                root.tag-line(row);
-                                root.ask(Asking.tag-songs);
+                                queue(next) => {
+                                    if line.folder {
+                                        root.queue-link(line.link, next ? "next" : "queue");
+                                    } else {
+                                        root.queue-tracks(row, 1, next);
+                                    }
+                                }
+                                start-radio => { root.start-song-radio(row); }
+                                // A playlist's song goes by its place on it, as it may be on it twice.
+                                download => {
+                                    if root.page == Page.playlist {
+                                        root.download-track(line.position);
+                                    } else {
+                                        root.download-link(line.link);
+                                    }
+                                }
+                                remove-download => {
+                                    if root.page == Page.playlist {
+                                        root.remove-track-download(line.position);
+                                    } else {
+                                        root.remove-link-download(line.link);
+                                    }
+                                }
+                                remove => { root.remove-from-playlist(line.position); }
+                                toggle-love => { root.toggle-line-love(row); }
+                                may-rate: root.may-rate && root.page != Page.compositions;
+                                rate(stars) => { root.rate-line(row, stars); }
+                                select(range) => { root.select-line(row, range); }
+                                add-to-playlist(id) => { root.add-line-to-playlist(row, id); }
+                                tag => {
+                                    root.tag-line(row);
+                                    root.ask(Asking.tag-songs);
+                                }
                             }
                         }
                     }
@@ -2967,13 +3663,22 @@ export component AppWindow inherits Window {
                             open(link) => { root.open(link); }
                         }
                     }
-                    if ((root.page == Page.albums && root.album-filter != "") || (root.page == Page.artists && root.artist-filter != "") || (root.page == Page.composers && root.composer-filter != "")) && root.tiles.length == 0 && !root.loading && root.page-problem == "": Note {
+                    if ((root.page == Page.albums && (root.album-filter != "" || FocusState.narrowing)) || (root.page == Page.artists && (root.artist-filter != "" || FocusState.narrowing)) || (root.page == Page.composers && (root.composer-filter != "" || FocusState.narrowing))) && root.tiles.length == 0 && !root.loading && root.page-problem == "": Note {
                         text: root.page == Page.artists ? "No artists match." : root.page == Page.composers ? "No composers match." : "No albums match.";
                     }
-                    if root.page == Page.compositions && root.track-lines.length == 0 && !root.more-tiles && !root.loading && root.page-problem == "": Note { text: root.composition-filter != "" ? "No compositions match." : "No compositions yet."; }
-                    if root.page == Page.playlists && root.tiles.length == 0 && !root.loading && root.page-problem == "": Note { text: "No playlists yet."; }
+                    if root.page == Page.compositions && root.track-lines.length == 0 && !root.more-tiles && !root.loading && root.page-problem == "": Note { text: root.composition-filter != "" || FocusState.narrowing ? "No compositions match." : "No compositions yet."; }
+                    if root.page == Page.playlists && root.tiles.length == 0 && !root.loading && root.page-problem == "": Note { text: FocusState.narrowing ? "No playlists match." : "No playlists yet."; }
                     if root.page == Page.genres && root.genre-tiles.length == 0 && !root.loading && root.page-problem == "": Note { text: "No genres yet."; }
-                    if root.page == Page.tracks && root.track-lines.length == 0 && !root.more-tiles && !root.loading && root.page-problem == "": Note { text: root.track-filter != "" ? "No tracks match." : "No tracks yet."; }
+                    if root.page == Page.tracks && root.track-lines.length == 0 && !root.more-tiles && !root.loading && root.page-problem == "": Note { text: root.track-filter != "" || FocusState.narrowing ? "No tracks match." : "No tracks yet."; }
+                    // What the Focus narrowed to nothing is let go by Clear.
+                    if FocusState.narrowing && (root.page == Page.albums || root.page == Page.artists || root.page == Page.composers || root.page == Page.compositions || root.page == Page.tracks || root.page == Page.playlists) && root.tiles.length == 0 && root.track-lines.length == 0 && !root.more-tiles && !root.loading && root.page-problem == "": HorizontalLayout {
+                        alignment: start;
+                        Button {
+                            text: "Clear";
+                            enabled: !Input.modal;
+                            clicked => { FocusState.cleared(); }
+                        }
+                    }
                     if root.page == Page.folders && root.track-lines.length == 0 && !root.more-tiles && !root.loading && root.page-problem == "": Note { text: root.folder-filter != "" ? "Nothing here matches." : "This folder is empty."; }
                     if root.page == Page.tag && root.track-lines.length == 0 && !root.more-tiles && !root.loading && root.page-problem == "": Note { text: root.folder-filter != "" ? "No tracks match." : "No tracks have this tag yet."; }
                     if root.page-problem != "": Problem { text: root.page-problem; }
@@ -3071,10 +3776,16 @@ export component AppWindow inherits Window {
                             summary: "The token that connects your ListenBrainz account";
                             clicked => { root.open("setting:listenbrainz"); }
                         }
+                        SettingsRow {
+                            icon: Icons.settings;
+                            title: "Appearance";
+                            summary: "Color scheme, accent color and seek bar";
+                            clicked => { root.open("setting:appearance"); }
+                        }
                         if root.has-sound: SettingsRow {
                             icon: Icons.play;
                             title: "Playback";
-                            summary: "Leveling and streaming quality";
+                            summary: "Auto play, leveling and streaming quality";
                             clicked => { root.open("setting:playback"); }
                         }
                         if root.can-download: SettingsRow {
@@ -3089,11 +3800,21 @@ export component AppWindow inherits Window {
                             summary: "Headroom, crossfeed, upsampling and EQ";
                             clicked => { root.open("setting:sound"); }
                         }
+                        SettingsRow {
+                            icon: Icons.lyrics;
+                            title: "Lyrics";
+                            summary: "Look up lyrics the server hasn't got";
+                            clicked => { root.open("setting:lyrics"); }
+                        }
                     }
                     if root.page == Page.setting && root.shown-id == "listenbrainz": VerticalLayout {
                         max-width: 480px;
                         spacing: 12px;
                         Heading { text: "ListenBrainz"; }
+                        if root.secret-store-note != "": Note {
+                            text: root.secret-store-note;
+                            font-size: Theme.body;
+                        }
                         Text {
                             text: root.listenbrainz-user == "" ? "No token is set." : "A token is set, for " + root.listenbrainz-user + ". It stays when you sign out.";
                             wrap: word-wrap;
@@ -3142,7 +3863,13 @@ export component AppWindow inherits Window {
                             color: Theme.muted;
                             wrap: word-wrap;
                         }
-                        QualityPicker {
+                        if root.transcoding-offered: LevelPicker {
+                            name: "Download quality";
+                            level <=> root.download-level;
+                            enabled: !Input.modal;
+                            chosen(level) => { root.choose-download-level(level); }
+                        }
+                        if !root.transcoding-offered: QualityPicker {
                             name: "Download format";
                             format <=> root.download-format;
                             bitrate <=> root.download-bitrate;
@@ -3177,6 +3904,170 @@ export component AppWindow inherits Window {
                             }
                         }
                     }
+                    if root.page == Page.setting && root.shown-id == "appearance": VerticalLayout {
+                        max-width: 480px;
+                        spacing: 12px;
+                        Heading { text: "Appearance"; }
+                        Text {
+                            text: "Color scheme";
+                            font-size: Theme.body;
+                            color: Theme.muted;
+                        }
+                        Choice {
+                            accessible-label: "Color scheme";
+                            model: ["Follow the system", "Light", "Dark"];
+                            current-index <=> root.color-scheme;
+                            enabled: !Input.modal;
+                            selected => { root.choose-color-scheme(self.current-index); }
+                        }
+                        Text {
+                            text: "Accent color";
+                            font-size: Theme.body;
+                            color: Theme.muted;
+                        }
+                        AccentSwatches {
+                            choices: root.accents;
+                            chosen: root.accent;
+                            enabled: !Input.modal;
+                            picked(index) => {
+                                root.accent = index;
+                                root.choose-accent(index);
+                            }
+                        }
+                        Text {
+                            text: "Seek bar";
+                            font-size: Theme.body;
+                            color: Theme.muted;
+                        }
+                        Choice {
+                            accessible-label: "Seek bar";
+                            model: ["Waveform", "Simple bar"];
+                            current-index: root.simple-seek-bar ? 1 : 0;
+                            enabled: !Input.modal;
+                            selected => {
+                                root.simple-seek-bar = self.current-index == 1;
+                                root.choose-simple-seek-bar(root.simple-seek-bar);
+                            }
+                        }
+                    }
+                    // The rules of a smart playlist, with what they give as they
+                    // are typed, which no request is made for.
+                    if root.page == Page.smart: VerticalLayout {
+                        max-width: 720px;
+                        spacing: 12px;
+                        Heading { text: root.smart-editing ? "Edit rules" : "New smart playlist"; }
+                        LineEdit {
+                            accessible-label: "Name";
+                            placeholder-text: "Name";
+                            text: root.smart-name;
+                            edited(name) => { root.smart-name-edited(name); }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: "Songs that match";
+                                font-size: Theme.body;
+                                vertical-alignment: center;
+                            }
+                            Choice {
+                                preferred-width: 80px;
+                                label: "Match";
+                                model: ["all", "any"];
+                                current-index: root.smart-match-all ? 0 : 1;
+                                selected => { root.smart-match-chosen(self.current-index == 0); }
+                            }
+                            Text {
+                                text: "of these rules";
+                                font-size: Theme.body;
+                                vertical-alignment: center;
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        for row[i] in root.smart-rows: SmartRuleLine {
+                            rule: row;
+                            field-picked(field) => { root.smart-field-picked(i, field); }
+                            operator-picked(operator) => { root.smart-operator-picked(i, operator); }
+                            value-edited(text) => { root.smart-value-edited(i, text); }
+                            removed => { root.smart-rule-removed(i); }
+                        }
+                        HorizontalLayout {
+                            alignment: start;
+                            GhostButton {
+                                icon: Icons.plus;
+                                text: "Add rule";
+                                enabled: !Input.modal;
+                                clicked => { root.smart-rule-added(); }
+                            }
+                        }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: "Sorted by";
+                                font-size: Theme.body;
+                                vertical-alignment: center;
+                            }
+                            Choice {
+                                preferred-width: 200px;
+                                label: "Sort by";
+                                model: root.smart-sorts;
+                                current-index: root.smart-sort;
+                                selected => { root.smart-sort-chosen(self.current-index); }
+                            }
+                            Text {
+                                text: "Limit";
+                                font-size: Theme.body;
+                                vertical-alignment: center;
+                            }
+                            LineEdit {
+                                preferred-width: 90px;
+                                accessible-label: "Limit";
+                                placeholder-text: "500";
+                                text: root.smart-limit;
+                                edited(limit) => { root.smart-limit-edited(limit); }
+                            }
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+                        SectionHeading { text: root.smart-count; }
+                        for line in root.smart-preview: Text {
+                            text: line;
+                            font-size: Theme.body;
+                            color: Theme.muted;
+                            overflow: elide;
+                        }
+                        HorizontalLayout {
+                            spacing: 12px;
+                            Text {
+                                horizontal-stretch: 1;
+                                text: root.smart-groups;
+                                font-size: Theme.body;
+                                color: Theme.muted;
+                                vertical-alignment: center;
+                                wrap: word-wrap;
+                            }
+                            Link {
+                                horizontal-stretch: 0;
+                                text: "Open in the Focus";
+                                color: Theme.accent;
+                                clicked => { root.smart-open-in-focus(); }
+                            }
+                        }
+                        if root.smart-problem != "": Problem { text: root.smart-problem; }
+                        HorizontalLayout {
+                            spacing: 8px;
+                            alignment: start;
+                            Button {
+                                text: "Save";
+                                primary: true;
+                                enabled: root.smart-can-save && !Input.modal;
+                                clicked => { root.smart-save(); }
+                            }
+                            Button {
+                                text: "Save as a normal playlist";
+                                enabled: root.smart-can-keep && !Input.modal;
+                                clicked => { root.smart-save-as-playlist(); }
+                            }
+                        }
+                    }
                     if root.page == Page.setting && root.shown-id == "library": VerticalLayout {
                         max-width: 480px;
                         spacing: 12px;
@@ -3203,6 +4094,30 @@ export component AppWindow inherits Window {
                         max-width: 480px;
                         spacing: 12px;
                         Heading { text: "Playback"; }
+                        if root.radio-offered: Switch {
+                            text: "Keep playing songs that sound alike";
+                            checked <=> root.auto-play;
+                            enabled: !Input.modal;
+                            toggled => { root.choose-auto-play(self.checked); }
+                        }
+                        if root.radio-offered: Text {
+                            text: "When the queue has played to its end, the server is asked for songs that sound like the last one, and they play on, instead of stopping. A radio, started from a song, an album or an artist, always goes on.";
+                            font-size: Theme.body;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
+                        if root.can-play && root.exclusive-offered: Switch {
+                            text: "Exclusive mode for " + root.output-name;
+                            checked <=> root.exclusive-mode;
+                            enabled: !Input.modal;
+                            toggled => { root.choose-exclusive(self.checked); }
+                        }
+                        if root.can-play && root.exclusive-offered: Text {
+                            text: "The app takes the sound device for itself and sets it to the rate of each song, so that no other app plays on it and macOS does not mix or convert. Songs are still played as 32-bit float.";
+                            font-size: Theme.body;
+                            color: Theme.muted;
+                            wrap: word-wrap;
+                        }
                         if root.can-play: Text {
                             text: "Volume leveling";
                             font-size: Theme.body;
@@ -3216,19 +4131,48 @@ export component AppWindow inherits Window {
                             enabled: !Input.modal;
                             selected => { root.choose-leveling(self.current-index); }
                         }
-                        if root.can-play: QualityPicker {
+                        if root.can-play && root.transcoding-offered: LevelPicker {
+                            name: root.has-mobile-data ? "Streaming on wifi" : "Streaming";
+                            level <=> root.wifi-level;
+                            enabled: !Input.modal;
+                            chosen(level) => { root.choose-stream-level(false, level); }
+                        }
+                        if root.can-play && root.transcoding-offered && root.has-mobile-data: LevelPicker {
+                            name: "Streaming on mobile data";
+                            level <=> root.mobile-level;
+                            enabled: !Input.modal;
+                            chosen(level) => { root.choose-stream-level(true, level); }
+                        }
+                        if root.can-play && !root.transcoding-offered: QualityPicker {
                             name: root.has-mobile-data ? "Streaming on wifi" : "Streaming";
                             format <=> root.wifi-format;
                             bitrate <=> root.wifi-bitrate;
                             enabled: !Input.modal;
                             chosen(format, bitrate) => { root.choose-stream-quality(false, format, bitrate); }
                         }
-                        if root.can-play && root.has-mobile-data: QualityPicker {
+                        if root.can-play && !root.transcoding-offered && root.has-mobile-data: QualityPicker {
                             name: "Streaming on mobile data";
                             format <=> root.mobile-format;
                             bitrate <=> root.mobile-bitrate;
                             enabled: !Input.modal;
                             chosen(format, bitrate) => { root.choose-stream-quality(true, format, bitrate); }
+                        }
+                    }
+                    if root.page == Page.setting && root.shown-id == "lyrics": VerticalLayout {
+                        max-width: 480px;
+                        spacing: 12px;
+                        Heading { text: "Lyrics"; }
+                        Switch {
+                            text: "Look up lyrics on LRCLIB";
+                            checked <=> root.look-up-lyrics;
+                            enabled: !Input.modal;
+                            toggled => { root.choose-look-up-lyrics(self.checked); }
+                        }
+                        Text {
+                            text: "When the server has no lyrics for a song, the artist, title, album and length of the song are sent to lrclib.net, a public lyrics service, to find them. The server's own lyrics always come first. What is found, and that nothing was, is kept on this device, so a song is looked up once.";
+                            font-size: Theme.body;
+                            color: Theme.muted;
+                            wrap: word-wrap;
                         }
                     }
                     // Each entry's order is the one sound.rs takes them in. A
@@ -3700,7 +4644,8 @@ export component AppWindow inherits Window {
                     reject
                 }
                 PlayerBar {
-                    width: parent.width;
+                    x: 0;
+                    width: parent.width + root.queue-beside-width;
                     height: parent.height;
                     full: root.docked;
                     has-sound: root.has-sound;
@@ -3711,12 +4656,17 @@ export component AppWindow inherits Window {
                     names: root.playing-names;
                     album: root.playing-album;
                     loved: root.playing-loved;
+                    rating: root.playing-rating;
+                    may-rate: root.may-rate;
                     playlists: root.playlist-targets;
                     taggable: root.tags-offered;
+                    radio-offered: root.radio-offered;
                     output-devices: root.output-devices;
                     output-name: root.output-name;
                     output-icon: root.output-icon;
                     output-kind: root.output-kind;
+                    volume-percent: root.volume-percent;
+                    volume-muted: root.volume-muted;
                     page-open: root.now-playing-open;
                     queue-open: root.queue-open;
                     paused: root.playing-paused;
@@ -3733,13 +4683,17 @@ export component AppWindow inherits Window {
                     open-playing => { root.toggle-now-playing(); }
                     open(link) => { root.open-from-now-playing(link); }
                     toggle-love => { root.toggle-playing-love(); }
+                    rate(stars) => { root.rate-playing(stars); }
                     add-to-playlist(id) => { root.add-playing-to-playlist(id); }
                     tag => {
                         root.tag-playing();
                         root.ask(Asking.tag-songs);
                     }
+                    start-radio => { root.start-playing-radio(); }
                     list-devices => { root.list-devices(); }
                     choose-output(index) => { root.choose-output(index); }
+                    set-volume(percent) => { root.set-volume(percent); }
+                    toggle-mute => { root.toggle-mute(); }
                     sound-settings => { root.open-from-now-playing("setting:sound"); }
                     lyrics => { root.toggle-now-playing(); }
                     toggle-queue => { root.toggle-queue(); }
@@ -3760,10 +4714,40 @@ export component AppWindow inherits Window {
                 selected(index) => { root.open(root.bar-entries[index].link); }
             }
         }
+        // Beside the pages the panel runs to the top of the window, and down
+        // to the player's bar, which stays as wide as the window.
+        if root.queue-beside: VerticalLayout {
+            width: root.queue-beside-width;
+            alignment: start;
+            QueuePanel {
+                height: root.height - root.safe-area-insets.top - root.bottom-inset - root.player-bar-height;
+                visible: root.queue-open;
+                queue-lines: root.queue-lines;
+                playing-rows: root.queue-playing-rows;
+                previous-lines: root.previous-lines;
+                queue-earlier: root.queue-earlier;
+                queue-more: root.queue-more;
+                remaining: root.queue-left;
+                remaining-label: root.queue-left-label;
+                paused: root.playing-paused;
+                playing-shown: root.playing-shown;
+                asked: root.queue-asked;
+                jump(row) => { root.jump-to(row); }
+                play-next(row) => { root.play-queued-next(row); }
+                remove(row) => { root.remove-queued(row); }
+                open(link) => { root.open-from-now-playing(link); }
+                move(from, slot) => { root.move-queued(from, slot); }
+                toggle-work(row) => { root.toggle-queued-work(row); }
+                drop-slot(lines, from, at) => { root.drop-slot(lines, from, at) }
+                step-slot(lines, from, down) => { root.step-slot(lines, from, down) }
+                clear => { root.clear-queue(); }
+                close => { root.close-queue(); }
+            }
+        }
     }
 
     if root.step == Step.done && root.selected-tiles > 0: SelectionBar {
-        x: root.sidebar-width + (root.width - root.sidebar-width - self.width) / 2;
+        x: root.sidebar-width + (root.width - root.sidebar-width - root.queue-beside-width - self.width) / 2;
         // Over the player's bar, when it is up.
         y: root.height - self.height - 24px - root.bottom-inset - (root.can-play && root.playing ? (root.phone ? 72px : 80px) : 0) - root.bottom-bar-height;
         width: self.preferred-width;
@@ -3773,8 +4757,8 @@ export component AppWindow inherits Window {
         if root.selection-queued || root.playlist-targets.length > 0 || root.tags-offered || root.selection-moves.length > 0: MoreMenu {
             cross-axis-self-alignment: center;
             label: "More for the selection";
-            color: Palette.accent-foreground;
-            ring-color: Palette.accent-foreground;
+            color: Theme.on-accent;
+            ring-color: Theme.on-accent;
             opening => {
                 self.entries = [];
                 if root.selection-queued {
@@ -3820,10 +4804,22 @@ export component AppWindow inherits Window {
     // in place of Now playing.
     property <bool> queue-on-sheet: !root.docked && root.queue-open;
     property <bool> lyrics-on-sheet: !root.docked && root.lyrics-open;
+    // The song going back before its first line, or a new one, shows the
+    // lyrics from the top again.
+    changed playing-lyric-current => {
+        if root.playing-lyric-current < 0 && (root.docked || root.lyrics-on-sheet) {
+            sheet-scroll.content-y = 0;
+        }
+    }
     // Counts the times the queue was opened, which brings it to what plays.
     property <int> queue-asked;
-    // A desktop's queue panel, beside the pages and under the top bar.
+    // A desktop's queue panel. From this width on it sits beside the pages
+    // and narrows them, and the sheet; below it, it lies over them.
+    property <length> queue-beside-min-width: 1200px;
+    property <bool> queue-beside: root.width >= root.queue-beside-min-width;
     property <length> queue-panel-width: min(420px, (root.width - root.sidebar-width) / 2);
+    property <length> queue-beside-width: root.queue-beside && root.queue-open ? root.queue-panel-width : 0px;
+    // Over the pages it starts under the top bar, whose buttons stay in reach.
     property <length> queue-panel-top: root.safe-area-insets.top + Theme.bar-height;
 
     // Tab skips what is hidden, so once the sheet has slid over the top bar
@@ -3832,6 +4828,17 @@ export component AppWindow inherits Window {
     property <bool> page-covered: root.now-playing-open && sheet.y <= 0;
 
     changed visit => { root.now-playing-open = false; }
+    // The queue's selection and the pages' are not shown together.
+    changed queue-open => {
+        if !root.queue-open {
+            QueueSelection.clear();
+        }
+    }
+    changed selected-tiles => {
+        if root.selected-tiles > 0 {
+            QueueSelection.clear();
+        }
+    }
     changed playing => {
         if !root.playing {
             root.close-now-playing();
@@ -3926,7 +4933,7 @@ export component AppWindow inherits Window {
     Rectangle {
         x: root.sidebar-width;
         y: 0;
-        width: root.width - root.sidebar-width;
+        width: root.width - root.sidebar-width - root.queue-beside-width;
         height: root.sheet-height;
         clip: true;
         visible: root.now-playing-open || sheet.y < self.height;
@@ -3937,6 +4944,23 @@ export component AppWindow inherits Window {
             background: Palette.background;
             // Nothing under it takes a click or the wheel.
             TouchArea { }
+            // The desktop page's background: the banner of the artist that
+            // plays, or the album's cover while there is none, under a scrim
+            // that keeps the lyrics readable. It takes no click or wheel.
+            if root.docked && (root.playing-banner.width > 0 || root.playing-art.width > 0): Rectangle {
+                width: parent.width;
+                height: parent.height;
+                clip: true;
+                Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.playing-banner.width > 0 ? root.playing-banner : root.playing-art;
+                    image-fit: cover;
+                }
+                Rectangle {
+                    background: Palette.background.with-alpha(0.8);
+                }
+            }
             // Escape closes it from wherever in the sheet the keys are.
             FocusScope {
                 width: parent.width;
@@ -4012,25 +5036,6 @@ export component AppWindow inherits Window {
                                 padding-top: 8px;
                                 spacing: 24px;
                                 alignment: start;
-                                // The banner of the artist that plays, or the
-                                // album's cover while there is none.
-                                if root.docked: Rectangle {
-                                    height: min((sheet-stage.width - 48px) * 9 / 16, sheet-scroll.visible-height * 0.6);
-                                    border-radius: Theme.radius;
-                                    clip: true;
-                                    background: Theme.surface;
-                                    if root.playing-banner.width > 0: Image {
-                                        width: parent.width;
-                                        height: parent.height;
-                                        source: root.playing-banner;
-                                        image-fit: cover;
-                                    }
-                                    if root.playing-banner.width == 0: Artwork {
-                                        x: (parent.width - self.width) / 2;
-                                        size: parent.height;
-                                        source: root.playing-art;
-                                    }
-                                }
                                 if root.docked || root.lyrics-on-sheet: HorizontalLayout {
                                     alignment: root.docked ? LayoutAlignment.center : LayoutAlignment.start;
                                     LyricsView {
@@ -4038,6 +5043,16 @@ export component AppWindow inherits Window {
                                         width: self.available;
                                         lyrics: root.playing-lyrics;
                                         note: root.playing-lyrics-note;
+                                        lines: root.playing-lyric-lines;
+                                        current: root.playing-lyric-current;
+                                        seek(seconds) => { root.seek(seconds); }
+                                        // Keeps the line sung a third of the way
+                                        // down the page, as far as the page goes.
+                                        sung(top) => {
+                                            sheet-scroll.content-y = max(
+                                                min(0px, sheet-scroll.visible-height - sheet-scroll.content-height),
+                                                min(0px, sheet-scroll.content-y - (top - sheet-scroll.absolute-position.y - sheet-scroll.visible-height / 3)));
+                                        }
                                     }
                                 }
                                 // It fills the page's first screen and no more
@@ -4073,6 +5088,16 @@ export component AppWindow inherits Window {
                                         seek(seconds) => { root.seek(seconds); }
                                         toggle-shuffle => { root.toggle-shuffle(); }
                                         cycle-repeat => { root.cycle-repeat(); }
+                                    }
+                                    // A phone's keys set its own volume, not a device on
+                                    // the network's.
+                                    if root.has-sound && (!Screen.phone || root.output-remote): VolumeControl {
+                                        wide: true;
+                                        slider-width: 120px;
+                                        percent: root.volume-percent;
+                                        muted: root.volume-muted;
+                                        set-volume(percent) => { root.set-volume(percent); }
+                                        toggle-mute => { root.toggle-mute(); }
                                     }
                                     // How what plays reaches the speakers.
                                     if root.has-sound: HorizontalLayout {
@@ -4123,19 +5148,24 @@ export component AppWindow inherits Window {
                                             line: {
                                                 title: root.playing-title,
                                                 loved: root.playing-loved,
+                                                rating: root.playing-rating,
                                                 album: root.playing-album,
                                                 artists: root.playing-names,
                                             };
                                             playlists: root.playlist-targets;
                                             taggable: root.tags-offered;
+                                            radio-offered: root.radio-offered;
                                             selectable: false;
+                                            may-rate: root.may-rate;
                                             open(link) => { root.open-from-now-playing(link); }
                                             toggle-love => { root.toggle-playing-love(); }
+                                            rate(stars) => { root.rate-playing(stars); }
                                             add-to-playlist(id) => { root.add-playing-to-playlist(id); }
                                             tag => {
                                                 root.tag-playing();
                                                 root.ask(Asking.tag-songs);
                                             }
+                                            start-radio => { root.start-playing-radio(); }
                                         }
                                     }
                                     if !root.playing-live: HorizontalLayout {
@@ -4161,6 +5191,8 @@ export component AppWindow inherits Window {
                             previous: root.previous-lines;
                             earlier: root.queue-earlier;
                             more: root.queue-more;
+                            remaining: root.queue-left;
+                            remaining-label: root.queue-left-label;
                             paused: root.playing-paused;
                             playing-shown: root.playing-shown;
                             asked: root.queue-asked;
@@ -4179,70 +5211,90 @@ export component AppWindow inherits Window {
         }
     }
 
-    // On a desktop the queue is a panel beside the pages, over the sheet too,
-    // which the bar's Queue button opens and closes.
-    if root.docked: Rectangle {
+    // Below the width that has room for it beside the pages, the queue panel
+    // lies over them and the sheet, under the top bar, which the bar's Queue
+    // button opens and closes.
+    if root.docked && !root.queue-beside: QueuePanel {
         x: root.width - root.queue-panel-width;
         y: root.queue-panel-top;
         width: root.queue-panel-width;
         height: root.height - root.queue-panel-top - root.bottom-inset - root.player-bar-height;
         visible: root.queue-open;
-        background: Palette.background;
-        drop-shadow-blur: 16px;
-        drop-shadow-color: #0000004d;
-        // Nothing under it takes a click or the wheel.
-        TouchArea { }
-        VerticalLayout {
-            HorizontalLayout {
-                spacing: 8px;
-                padding: 8px;
-                padding-left: 24px;
-                padding-right: 16px;
-                SectionHeading {
-                    horizontal-stretch: 1;
-                    text: "Queue";
+        queue-lines: root.queue-lines;
+        playing-rows: root.queue-playing-rows;
+        previous-lines: root.previous-lines;
+        queue-earlier: root.queue-earlier;
+        queue-more: root.queue-more;
+        remaining: root.queue-left;
+        remaining-label: root.queue-left-label;
+        paused: root.playing-paused;
+        playing-shown: root.playing-shown;
+        asked: root.queue-asked;
+        jump(row) => { root.jump-to(row); }
+        play-next(row) => { root.play-queued-next(row); }
+        remove(row) => { root.remove-queued(row); }
+        open(link) => { root.open-from-now-playing(link); }
+        move(from, slot) => { root.move-queued(from, slot); }
+        toggle-work(row) => { root.toggle-queued-work(row); }
+        drop-slot(lines, from, at) => { root.drop-slot(lines, from, at) }
+        step-slot(lines, from, down) => { root.step-slot(lines, from, down) }
+        clear => { root.clear-queue(); }
+        close => { root.close-queue(); }
+    }
+
+    // The bar for the songs selected in the queue: over the queue panel, or
+    // the sheet's queue page, above the player's bar when it is up.
+    if root.step == Step.done && root.queue-open && QueueSelection.count > 0: SelectionBar {
+        x: root.docked ? root.width - root.queue-panel-width + (root.queue-panel-width - self.width) / 2 : (root.width - self.width) / 2;
+        y: root.height - self.height - 24px - root.bottom-inset - (root.docked ? root.player-bar-height : 0);
+        width: self.preferred-width;
+        height: self.preferred-height;
+        count: QueueSelection.count;
+        clear => { QueueSelection.clear(); }
+        IconButton {
+            cross-axis-self-alignment: center;
+            icon: Icons.trash;
+            label: "Remove from queue";
+            color: Theme.on-accent;
+            ring-color: Theme.on-accent;
+            clicked => { QueueSelection.remove(); }
+        }
+        MoreMenu {
+            cross-axis-self-alignment: center;
+            label: "More for the selection";
+            color: Theme.on-accent;
+            ring-color: Theme.on-accent;
+            opening => {
+                self.entries = [];
+                self.entries.push({ id: "next", label: "Play next", icon: Icons.next });
+                self.entries.push({ id: "end", label: "Move to the end", icon: Icons.queue });
+                if root.playlist-targets.length > 0 {
+                    self.entries.push({ id: "playlist", label: "Add to playlist", icon: Icons.playlist, choices: root.playlist-targets });
                 }
-                if root.queue-lines.length > 0: Button {
-                    text: "Clear";
-                    enabled: !Input.modal;
-                    clicked => { root.clear-queue(); }
-                }
-                IconButton {
-                    cross-axis-self-alignment: center;
-                    icon: Icons.close;
-                    label: "Close queue";
-                    clicked => { root.close-queue(); }
+                if root.tags-offered {
+                    self.entries.push({ id: "tags", label: "Tags", icon: Icons.tag });
                 }
             }
-            QueueList {
-                vertical-stretch: 1;
-                active: false;
-                leave => { root.close-queue(); }
-                lines: root.queue-lines;
-                playing-rows: root.queue-playing-rows;
-                previous: root.previous-lines;
-                earlier: root.queue-earlier;
-                more: root.queue-more;
-                paused: root.playing-paused;
-                playing-shown: root.playing-shown;
-                asked: root.queue-asked;
-                jump(row) => { root.jump-to(row); }
-                play-next(row) => { root.play-queued-next(row); }
-                remove(row) => { root.remove-queued(row); }
-                open(link) => { root.open-from-now-playing(link); }
-                move(from, slot) => { root.move-queued(from, slot); }
-                toggle-work(row) => { root.toggle-queued-work(row); }
-                drop-slot(lines, from, at) => { root.drop-slot(lines, from, at) }
-                step-slot(lines, from, down) => { root.step-slot(lines, from, down) }
+            activated(id, choice) => {
+                if id == "next" {
+                    QueueSelection.play-next();
+                } else if id == "end" {
+                    QueueSelection.move-to-end();
+                } else if id == "tags" {
+                    QueueSelection.tag();
+                    root.ask(Asking.tag-songs);
+                } else {
+                    QueueSelection.add-to-playlist(choice);
+                }
             }
         }
     }
 
     // Over the player's bar, when it is up, as the selection bar.
-    if root.step == Step.done && root.notice != "" && root.selected-tiles == 0: Rectangle {
-        x: root.sidebar-width + (root.width - root.sidebar-width - self.width) / 2;
+    if root.step == Step.done && (root.notice != "" || root.working != "") && root.selected-tiles == 0 && QueueSelection.count == 0: Rectangle {
+        x: root.sidebar-width + (root.width - root.sidebar-width - root.queue-beside-width - self.width) / 2;
         y: root.height - self.height - 24px - root.bottom-inset - (root.can-play && root.playing ? (root.phone ? 72px : 80px) : 0) - root.bottom-bar-height;
-        width: min(notice.preferred-width, root.width - root.sidebar-width - 32px);
+        width: min(notice.preferred-width, root.width - root.sidebar-width - root.queue-beside-width - 32px);
         height: notice.preferred-height;
         border-radius: 12px;
         background: Theme.text;
@@ -4250,8 +5302,13 @@ export component AppWindow inherits Window {
             padding: 12px;
             padding-left: 16px;
             padding-right: 16px;
+            spacing: 8px;
+            if root.working != "": Spinner {
+                cross-axis-self-alignment: center;
+                color: Palette.background;
+            }
             Text {
-                text: root.notice;
+                text: root.working != "" ? root.working : root.notice;
                 font-size: Theme.body;
                 color: Palette.background;
                 wrap: word-wrap;
@@ -4294,9 +5351,14 @@ export component AppWindow inherits Window {
                     root.sidebar-open = false;
                     root.show-section(index);
                 }
+                smart-offered: root.smart-offered;
                 new-playlist => {
                     root.sidebar-open = false;
                     root.ask(Asking.new-playlist);
+                }
+                new-smart-playlist => {
+                    root.sidebar-open = false;
+                    root.open("smart:new");
                 }
                 dropped(index) => { root.drop-on-section(index); }
             }
@@ -4341,6 +5403,10 @@ export component AppWindow inherits Window {
                         preferred-width: form.column-width;
                         spacing: 12px;
                         Heading { text: "Connect to your music server"; }
+                        if root.secret-store-note != "": Note {
+                            text: root.secret-store-note;
+                            font-size: root.phone ? Theme.body : 0px;
+                        }
                         Note {
                             text: "The address of an OpenSubsonic or Subsonic server, such as Navidrome.";
                             font-size: root.phone ? Theme.body : 0px;
@@ -4376,6 +5442,10 @@ export component AppWindow inherits Window {
                         preferred-width: form.column-width;
                         spacing: 12px;
                         Heading { text: "Sign in"; }
+                        if root.secret-store-note != "": Note {
+                            text: root.secret-store-note;
+                            font-size: root.phone ? Theme.body : 0px;
+                        }
                         Note {
                             text: root.address;
                             font-size: root.phone ? Theme.body : 0px;
@@ -4449,6 +5519,10 @@ export component AppWindow inherits Window {
                         preferred-width: form.column-width;
                         spacing: 12px;
                         Heading { text: "ListenBrainz"; }
+                        if root.secret-store-note != "": Note {
+                            text: root.secret-store-note;
+                            font-size: root.phone ? Theme.body : 0px;
+                        }
                         Note {
                             text: "Optional. With a token, the app shows your ListenBrainz stats, playlists and listens, and keeps your loves in step. What you play reaches ListenBrainz through your server once you link it there. Your user token is on https://listenbrainz.org/settings/";
                             font-size: root.phone ? Theme.body : 0px;
@@ -4490,6 +5564,139 @@ export component AppWindow inherits Window {
             }
         }
     }
+
+    // A booklet's pages over the page, above the player bar, which plays on.
+    // The arrows turn the page, Escape or Android's back closes it, and a
+    // swipe sideways turns it on a phone.
+    if root.step == Step.done && root.booklet-open: Rectangle {
+        y: root.safe-area-insets.top;
+        height: root.height - root.safe-area-insets.top - root.bottom-inset - root.player-bar-height - root.bottom-bar-height;
+        background: Palette.background;
+        // Keeps clicks from reaching the page below.
+        TouchArea { }
+        // The player bar starts right of a docked sidebar, so the sidebar
+        // would show below the viewer, beside the bar.
+        if root.docked: Rectangle {
+            x: 0;
+            y: parent.height;
+            width: root.safe-area-insets.left + root.sidebar-width;
+            height: root.player-bar-height;
+            background: Palette.background;
+            TouchArea { }
+        }
+        FocusScope {
+            accessible-role: groupbox;
+            accessible-label: root.booklet-title;
+            init => { self.focus(); }
+            key-pressed(event) => {
+                if event.text == Key.Escape || event.text == Key.Back {
+                    root.close-booklet();
+                    Input.refocus += 1;
+                    return accept;
+                }
+                if event.text == Key.LeftArrow {
+                    root.turn-booklet(-1);
+                    return accept;
+                }
+                if event.text == Key.RightArrow {
+                    root.turn-booklet(1);
+                    return accept;
+                }
+                reject
+            }
+            VerticalLayout {
+                HorizontalLayout {
+                    padding: 8px;
+                    spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.booklet-title;
+                        font-size: Theme.heading;
+                        font-weight: 600;
+                        color: Theme.text;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: root.booklet-position;
+                        font-size: Theme.detail;
+                        color: Theme.muted;
+                        vertical-alignment: center;
+                    }
+                    IconButton {
+                        icon: Icons.back;
+                        label: "Previous page";
+                        enabled: root.booklet-can-go-back;
+                        clicked => { root.turn-booklet(-1); }
+                    }
+                    IconButton {
+                        icon: Icons.forward;
+                        label: "Next page";
+                        enabled: root.booklet-can-go-on;
+                        clicked => { root.turn-booklet(1); }
+                    }
+                    IconButton {
+                        icon: Icons.close;
+                        label: "Close";
+                        clicked => {
+                            root.close-booklet();
+                            Input.refocus += 1;
+                        }
+                    }
+                }
+                Rectangle {
+                    vertical-stretch: 1;
+                    clip: true;
+                    SwipeGestureHandler {
+                        handle-swipe-left: root.booklet-can-go-on;
+                        handle-swipe-right: root.booklet-can-go-back;
+                        swiped => {
+                            root.turn-booklet(self.current-position.x < self.pressed-position.x ? 1 : -1);
+                        }
+                    }
+                    Image {
+                        width: parent.width;
+                        height: parent.height;
+                        source: root.booklet-page;
+                        image-fit: contain;
+                        accessible-role: image;
+                        accessible-label: root.booklet-title + " " + root.booklet-position;
+                    }
+                    if root.booklet-loading: Text {
+                        text: "Loading…";
+                        font-size: Theme.body;
+                        color: Theme.muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        accessible-live-region: polite;
+                    }
+                    if root.booklet-notice != "": VerticalLayout {
+                        alignment: center;
+                        spacing: 12px;
+                        padding: 16px;
+                        Text {
+                            text: root.booklet-notice;
+                            font-size: Theme.body;
+                            color: Theme.muted;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                            accessible-live-region: polite;
+                        }
+                        HorizontalLayout {
+                            alignment: center;
+                            Button {
+                                text: "Try again";
+                                clicked => { root.retry-booklet(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // The overview pages' Focus where the window is too narrow for its panel.
+    if root.step == Step.done && FocusState.sheet && FocusState.narrow: FocusSheet { }
 
     // Asks for a playlist's name, or whether to delete it, over the page. A
     // tap beside it or Escape lets it go. One taller than the window

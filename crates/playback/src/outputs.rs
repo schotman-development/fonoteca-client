@@ -7,11 +7,14 @@
 
 use cpal::{DeviceDescription, DeviceDirection, DeviceType, InterfaceType};
 
+use crate::exclusive::{self, ExclusiveOffer};
+
 /// An output to choose from: its `name` and a short `detail` to tell it from
 /// others of the name, and `title`, which says all of that in one line;
 /// its `kind`, shown beside the name. `key` is what it goes by from one
 /// connection to the next, for what is kept about it. `same_as` holds the
 /// ids of the routes that were folded into it, which still play on it.
+/// `exclusive` says whether the menu offers exclusive mode for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutputDevice {
     pub id: String,
@@ -21,6 +24,7 @@ pub struct OutputDevice {
     pub title: String,
     pub kind: OutputKind,
     pub same_as: Vec<String>,
+    pub exclusive: ExclusiveOffer,
 }
 
 /// What sort of output it is, as far as the system says.
@@ -34,6 +38,25 @@ pub enum OutputKind {
     Bluetooth,
     Usb,
     Hdmi,
+    /// Not a sound device of the system: a device on the network that is
+    /// played to over a protocol.
+    Network(NetworkProtocol),
+}
+
+/// The protocol a device on the network is played to over.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NetworkProtocol {
+    Cast,
+    AirPlay,
+}
+
+impl NetworkProtocol {
+    pub fn name(self) -> &'static str {
+        match self {
+            NetworkProtocol::Cast => "Cast",
+            NetworkProtocol::AirPlay => "AirPlay",
+        }
+    }
 }
 
 impl OutputKind {
@@ -47,6 +70,7 @@ impl OutputKind {
             OutputKind::Bluetooth => "Bluetooth",
             OutputKind::Usb => "USB",
             OutputKind::Hdmi => "HDMI",
+            OutputKind::Network(protocol) => protocol.name(),
         }
     }
 }
@@ -210,6 +234,7 @@ fn rank(output: &Output) -> u8 {
 fn describe(output: Output) -> OutputDevice {
     let key = key(&output);
     let kind = kind_of(output.kind, output.interface);
+    let exclusive = exclusive::offered(output.interface);
     let (name, detail, title) = if output.id.starts_with(ANDROID_HOST_PREFIX) {
         let name = android_name(&output);
         (name.clone(), String::new(), name)
@@ -232,6 +257,7 @@ fn describe(output: Output) -> OutputDevice {
         title,
         kind,
         same_as: output.same_as,
+        exclusive,
     }
 }
 

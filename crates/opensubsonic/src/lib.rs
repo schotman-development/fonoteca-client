@@ -274,7 +274,12 @@ impl Client {
         }
     }
 
-    fn request(&self, endpoint: &str, params: &Params) -> Result<(reqwest::RequestBuilder, u8)> {
+    fn request(
+        &self,
+        endpoint: &str,
+        params: &Params,
+        payload: Option<&Value>,
+    ) -> Result<(reqwest::RequestBuilder, u8)> {
         let method = self.password_method.load(Relaxed);
         let mut query = vec![
             ("v", PROTOCOL_VERSION.to_owned()),
@@ -305,11 +310,25 @@ impl Client {
             }
         }
         query.extend(params.0.iter().cloned());
-        let url = self
+        let mut url = self
             .rest
             .join(endpoint)
             .map_err(|e| Error::InvalidUrl(e.to_string()))?;
-        let request = if self.form_post.load(Relaxed) {
+        if !params.1.is_empty() {
+            let escaped: Vec<String> = (params.1.iter())
+                .map(|(name, value)| format!("{name}={value}"))
+                .collect();
+            url.set_query(Some(&escaped.join("&")));
+        }
+        // A JSON body leaves the form no room, so the credentials stay in the
+        // URL's query whatever form POST says.
+        let request = if let Some(payload) = payload {
+            self.http
+                .post(url)
+                .query(&query)
+                .header(CONTENT_TYPE, "application/json")
+                .body(serde_json::to_vec(payload)?)
+        } else if self.form_post.load(Relaxed) {
             self.http.post(url).form(&query)
         } else {
             self.http.get(url).query(&query)
@@ -351,12 +370,22 @@ impl Client {
     }
 
     async fn send(&self, endpoint: &str, params: &Params) -> Result<Body> {
+        self.send_with(endpoint, params, None).await
+    }
+
+    /// `send`, with `payload` as a JSON body when there is one.
+    async fn send_with(
+        &self,
+        endpoint: &str,
+        params: &Params,
+        payload: Option<&Value>,
+    ) -> Result<Body> {
         if let Some(sign_in) = &self.signing_in {
             let signed_in = sign_in.over().await.ok_or(Error::NotSignedIn)?;
-            return Box::pin(signed_in.send(endpoint, params)).await;
+            return Box::pin(signed_in.send_with(endpoint, params, payload)).await;
         }
         loop {
-            let (request, method) = self.request(endpoint, params)?;
+            let (request, method) = self.request(endpoint, params, payload)?;
             let response = exchange(request).await?;
             let status = response.status();
             let content_type = response
@@ -445,6 +474,24 @@ impl Client {
         key: &str,
     ) -> Result<T> {
         take(self.json(endpoint, &params).await?, endpoint, key)
+    }
+
+    /// Posts `payload` as JSON to `endpoint` and returns the element `key` of
+    /// its response. Never kept for later, as the answers to GETs are.
+    async fn post_json<T: DeserializeOwned>(
+        &self,
+        endpoint: &str,
+        params: Params,
+        payload: &impl Serialize,
+        key: &str,
+    ) -> Result<T> {
+        let payload = serde_json::to_value(payload)?;
+        match self.send_with(endpoint, &params, Some(&payload)).await? {
+            Body::Json(response) => take(response, endpoint, key),
+            Body::Binary(_) => Err(Error::Unexpected(format!(
+                "{endpoint} answered with data instead of JSON"
+            ))),
+        }
     }
 
     /// Calls an endpoint whose response carries nothing but its status.
@@ -640,9 +687,11 @@ fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// Query parameters of one call, in order. Repeated names are allowed.
+/// Query parameters of one call, in order. Repeated names are allowed. The
+/// second list holds values already escaped for a URL, which go in as they
+/// are.
 #[derive(Default)]
-struct Params(Vec<(&'static str, String)>);
+struct Params(Vec<(&'static str, String)>, Vec<(&'static str, String)>);
 
 impl Params {
     fn new() -> Self {
@@ -659,6 +708,14 @@ impl Params {
             Some(value) => self.req(name, value),
             None => self,
         }
+    }
+
+    /// A value the server escaped for a URL itself, which must not be
+    /// escaped again.
+    #[cfg(not(target_family = "wasm"))]
+    fn escaped(mut self, name: &'static str, value: &str) -> Self {
+        self.1.push((name, value.to_owned()));
+        self
     }
 
     fn list(mut self, name: &'static str, values: &[impl ToString]) -> Self {
@@ -759,7 +816,7 @@ mod tests {
 
     fn query(client: &Client) -> Vec<(String, String)> {
         let (request, _) = client
-            .request("getAlbum", &Params::new().req("id", "7"))
+            .request("getAlbum", &Params::new().req("id", "7"), None)
             .unwrap();
         request
             .build()
@@ -840,7 +897,7 @@ mod tests {
         let client = Client::new("https://h", password()).unwrap();
         client.form_post.store(true, Relaxed);
         let (request, _) = client
-            .request("star", &Params::new().list("id", &["1", "2"]))
+            .request("star", &Params::new().list("id", &["1", "2"]), None)
             .unwrap();
         let request = request.build().unwrap();
         assert_eq!(request.method(), "POST");
@@ -902,7 +959,7 @@ mod tests {
         for auth in [password(), Auth::ApiKey("k".into())] {
             let client = Client::new("https://h", auth).unwrap();
             let (request, _) = client
-                .request("getOpenSubsonicExtensions", &Params::new())
+                .request("getOpenSubsonicExtensions", &Params::new(), None)
                 .unwrap();
             let pairs: Vec<_> = request
                 .build()
@@ -1044,6 +1101,28 @@ mod tests {
             log[0]
         );
         assert!(!log[0].contains("format="), "{}", log[0]);
+    }
+
+    #[tokio::test]
+    async fn a_queue_goes_out_by_index_and_one_never_saved_comes_back_empty() {
+        let (server, log) = serve(|_| {
+            json(
+                r#"{"subsonic-response":{"status":"ok","version":"1.16.1","playQueueByIndex":{"username":"joe","changed":"0001-01-01T00:00:00Z","changedBy":""}}}"#,
+            )
+        });
+        let client = Client::new(&server, Auth::ApiKey("SECRET".into())).unwrap();
+        client
+            .save_play_queue_by_index(&["d1", "d2", "d1"], Some(2), Some(7000))
+            .await
+            .unwrap();
+        let never_saved = client.get_play_queue_by_index().await.unwrap().unwrap();
+        assert!(never_saved.entry.is_empty() && never_saved.current_index.is_none());
+        let log = log.lock().unwrap();
+        assert!(
+            log[0].contains("id=d1&id=d2&id=d1&currentIndex=2&position=7000"),
+            "{}",
+            log[0]
+        );
     }
 
     #[tokio::test]
@@ -1373,6 +1452,97 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_transcode_decision_posts_json_with_the_login_in_the_url() {
+        let (server, log) = serve(|request| {
+            json(if request.contains("getOpenSubsonicExtensions") {
+                r#"{"subsonic-response":{"status":"ok","version":"1.16.1","openSubsonicExtensions":[{"name":"formPost","versions":[1]}]}}"#
+            } else {
+                r#"{"subsonic-response":{"status":"ok","version":"1.16.1","transcodeDecision":{"canDirectPlay":false,"canTranscode":true,"transcodeReason":["AudioCodecNotSupported"],"errorReason":"","transcodeParams":"0001-0005-004","transcodeStream":{"protocol":"http","container":"ogg","codec":"opus","audioBitrate":160000}}}}"#
+            })
+        });
+        let client = Client::new(&server, Auth::ApiKey("SECRET".into())).unwrap();
+        client.get_open_subsonic_extensions().await.unwrap();
+        let info = ClientInfo {
+            name: "Fonoteca".into(),
+            platform: "Linux".into(),
+            max_audio_bitrate: 0,
+            max_transcoding_audio_bitrate: 160_000,
+            direct_play_profiles: vec![],
+            transcoding_profiles: vec![],
+            codec_profiles: vec![],
+        };
+        let decision = client.get_transcode_decision("tr-1", &info).await.unwrap();
+        assert!(!decision.can_direct_play && decision.can_transcode);
+        assert_eq!(decision.transcode_params.as_deref(), Some("0001-0005-004"));
+        let log = log.lock().unwrap();
+        let (head, body) = log[1].split_once("\r\n\r\n").unwrap();
+        assert!(
+            head.starts_with("POST /rest/getTranscodeDecision?"),
+            "{head}"
+        );
+        assert!(head.contains("apiKey=SECRET") && head.contains("mediaId=tr-1"));
+        assert!(head.contains("mediaType=song"), "{head}");
+        assert!(head.to_ascii_lowercase().contains("application/json"));
+        assert!(
+            body.contains(r#""maxTranscodingAudioBitrate":160000"#),
+            "{body}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_decision_the_server_cannot_make_says_why() {
+        let (server, _) = serve(|_| {
+            json(
+                r#"{"subsonic-response":{"status":"ok","version":"1.16.1","transcodeDecision":{"canDirectPlay":false,"canTranscode":false,"errorReason":"No transcoding profile matches"}}}"#,
+            )
+        });
+        let client = Client::new(&server, Auth::ApiKey("K".into())).unwrap();
+        let info = ClientInfo {
+            name: "Fonoteca".into(),
+            platform: "Linux".into(),
+            max_audio_bitrate: 0,
+            max_transcoding_audio_bitrate: 0,
+            direct_play_profiles: vec![],
+            transcoding_profiles: vec![],
+            codec_profiles: vec![],
+        };
+        let decision = client.get_transcode_decision("tr-1", &info).await.unwrap();
+        assert!(!decision.can_direct_play && !decision.can_transcode);
+        assert_eq!(decision.transcode_params, None);
+        assert_eq!(
+            decision.error_reason.as_deref(),
+            Some("No transcoding profile matches")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_forged_transcode_param_is_the_servers_error_10_and_the_media_is_a_song() {
+        let (server, log) = serve(|request| {
+            if request.contains("transcodeParams=0001-0005-004") {
+                reply("200 OK", "Content-Type: audio/ogg\r\n", "OggS")
+            } else {
+                json(
+                    r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":10,"message":"Invalid transcodeParams"}}}"#,
+                )
+            }
+        });
+        let client = Client::new(&server, Auth::ApiKey("K".into())).unwrap();
+        assert!(matches!(
+            client
+                .get_transcode_stream("tr-1", "forged", Some(12.5))
+                .await,
+            Err(Error::Api(ApiError { code: 10, .. }))
+        ));
+        client
+            .get_transcode_stream("tr-1", "0001-0005-004", None)
+            .await
+            .unwrap();
+        let log = log.lock().unwrap();
+        assert!(log.iter().all(|r| r.contains("mediaType=song")), "{log:?}");
+        assert!(log[0].contains("offset=12.5"), "{}", log[0]);
+    }
+
+    #[tokio::test]
     async fn waveform_in_fonotecas_shape() {
         let (server, log) = serve(|request| {
             json(if request.contains("id=tr-1") {
@@ -1389,6 +1559,131 @@ mod tests {
             Err(Error::Api(ApiError { code: 70, .. }))
         ));
         assert!(log.lock().unwrap()[0].contains("/rest/getWaveform"));
+    }
+
+    #[tokio::test]
+    async fn booklets_in_fonotecas_shape() {
+        let (server, log) = serve(|request| {
+            if request.contains("getAlbumBooklets") {
+                json(
+                    r#"{"subsonic-response":{"status":"ok","version":"1.16.1","albumBooklets":{"albumId":"al-1","item":[{"id":"bk-1","name":"Booklet","kind":"booklet","contentType":"application/pdf","size":182345,"pages":32},{"id":"bk-2","name":"Back","kind":"artwork","contentType":"image/jpeg","size":4821},{"id":"bk-3","name":"Notes","kind":"scroll","contentType":"text/plain","size":9}]}}}"#,
+                )
+            } else if request.contains("page=99") {
+                json(
+                    r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":0,"message":"The page could not be drawn."}}}"#,
+                )
+            } else {
+                reply("200 OK", "Content-Type: image/jpeg\r\n", "JPEG")
+            }
+        });
+        let client = Client::new(&server, Auth::ApiKey("K".into())).unwrap();
+        let booklets = client.get_album_booklets("al-1").await.unwrap();
+        assert_eq!(booklets.album_id, "al-1");
+        let kinds: Vec<_> = booklets.item.iter().map(|b| (b.kind, b.pages)).collect();
+        assert_eq!(
+            kinds,
+            [
+                (BookletKind::Booklet, Some(32)),
+                (BookletKind::Artwork, None),
+                (BookletKind::Other, None)
+            ]
+        );
+        let page = client.get_booklet_page("bk-1", 3, Some(800)).await.unwrap();
+        assert_eq!(page, b"JPEG");
+        assert!(matches!(
+            client.get_booklet_page("bk-1", 99, None).await,
+            Err(Error::Api(ApiError { code: 0, .. }))
+        ));
+        client.get_booklet_file("bk-1").await.unwrap();
+        let log = log.lock().unwrap();
+        assert!(log[0].contains("/rest/getAlbumBooklets") && log[0].contains("id=al-1"));
+        assert!(log[1].contains("/rest/getBookletPage"));
+        assert!(
+            log[1].contains("page=3") && log[1].contains("size=800"),
+            "{}",
+            log[1]
+        );
+        assert!(!log[2].contains("size="), "{}", log[2]);
+        assert!(log[3].contains("/rest/getBookletFile"));
+    }
+
+    #[tokio::test]
+    async fn artist_relations_and_covers_in_fonotecas_shape() {
+        let (server, log) = serve(|request| {
+            if request.contains("getArtistRelations") {
+                json(
+                    r#"{"subsonic-response":{"status":"ok","version":"1.16.1","artistRelations":{"artistId":"ar-1","type":"person","members":[],"groups":[{"id":"ar-2","name":"Cream","musicBrainzId":"mb-2","begin":1966,"end":1968,"roles":["guitar","vocals"],"albumIds":["al-1","al-2"]},{"name":"Blind Faith","musicBrainzId":"mb-3","begin":1969,"roles":[],"albumIds":[]}]}}}"#,
+                )
+            } else {
+                json(
+                    r#"{"subsonic-response":{"status":"ok","version":"1.16.1","artistCovers":{"album":[{"id":"al-9","name":"Layla Played","artist":"Other","songCount":9,"duration":2000,"created":"2020-01-01T00:00:00Z","coveredSongIds":["s-1","s-2"]}]}}}"#,
+                )
+            }
+        });
+        let client = Client::new(&server, Auth::ApiKey("K".into())).unwrap();
+        let relations = client.get_artist_relations("ar-1").await.unwrap();
+        assert_eq!(relations.artist_id, "ar-1");
+        assert_eq!(relations.kind, ArtistKind::Person);
+        assert!(relations.members.is_empty());
+        let [cream, faith] = &relations.groups[..] else {
+            panic!("two groups")
+        };
+        assert_eq!(cream.id.as_deref(), Some("ar-2"));
+        assert_eq!((cream.begin, cream.end), (Some(1966), Some(1968)));
+        assert_eq!(cream.roles, ["guitar", "vocals"]);
+        assert_eq!(cream.album_ids, ["al-1", "al-2"]);
+        assert_eq!((faith.id.as_deref(), faith.end), (None, None));
+        assert!(faith.roles.is_empty() && faith.album_ids.is_empty());
+        let covers = client.get_artist_covers("ar-1", Some(10)).await.unwrap();
+        assert_eq!(covers.album[0].album.id, "al-9");
+        assert_eq!(covers.album[0].covered_song_ids, ["s-1", "s-2"]);
+        let log = log.lock().unwrap();
+        assert!(log[0].contains("/rest/getArtistRelations") && log[0].contains("id=ar-1"));
+        assert!(log[1].contains("/rest/getArtistCovers") && log[1].contains("count=10"));
+    }
+
+    #[tokio::test]
+    async fn empty_relations_are_asked_again_and_found_ones_kept() {
+        use std::sync::atomic::AtomicU64;
+        static ASKED: AtomicU64 = AtomicU64::new(0);
+        let (server, _log) = serve(|request| {
+            ASKED.fetch_add(1, Relaxed);
+            let groups = if request.contains("id=found") {
+                r#"[{"name":"Cream"}]"#
+            } else {
+                "[]"
+            };
+            json(&format!(
+                r#"{{"subsonic-response":{{"status":"ok","version":"1.16.1","artistRelations":{{"artistId":"x","type":"person","groups":{groups}}}}}}}"#
+            ))
+        });
+        let client = Client::new(&server, Auth::None)
+            .unwrap()
+            .keeping_answers_in(Arc::new(Answers::new(|| 1000)));
+
+        for _ in 0..2 {
+            client.get_artist_relations("empty").await.unwrap();
+        }
+        assert_eq!(ASKED.load(Relaxed), 2, "an empty answer is asked for again");
+        for _ in 0..2 {
+            client.get_artist_relations("found").await.unwrap();
+        }
+        assert_eq!(ASKED.load(Relaxed), 3, "a found one is kept");
+    }
+
+    #[test]
+    fn artist_kinds_and_bare_answers_parse() {
+        let other: ArtistRelations =
+            serde_json::from_str(r#"{"artistId":"a","type":"orchestra"}"#).unwrap();
+        assert_eq!(other.kind, ArtistKind::Other);
+        let group: ArtistRelations = serde_json::from_str(
+            r#"{"artistId":"a","type":"group","members":[{"name":"Ginger Baker","musicBrainzId":"m"}]}"#,
+        )
+        .unwrap();
+        assert_eq!(group.kind, ArtistKind::Group);
+        assert_eq!(group.members[0].begin, None);
+        let none: ArtistCovers = serde_json::from_str("{}").unwrap();
+        assert!(none.album.is_empty());
     }
 
     #[tokio::test]
@@ -1507,6 +1802,79 @@ mod tests {
             "{}",
             log[6]
         );
+    }
+
+    /// Against a stand-in for Fonoteca's server, which has not built the
+    /// extension yet: the shape is the one its issue gives.
+    #[tokio::test]
+    async fn smart_playlists_in_fonotecas_shape() {
+        let (server, log) = serve(|request| {
+            json(if request.contains("getOpenSubsonicExtensions") {
+                r#"{"subsonic-response":{"status":"ok","version":"1.16.1","openSubsonicExtensions":[{"name":"formPost","versions":[1]},{"name":"fonotecaSmartPlaylists","versions":[1]}]}}"#
+            } else if request.contains("createSmartPlaylist") && request.contains("mood") {
+                r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":10,"message":"Rule 1: this server holds no moods, so \"mood\" cannot be asked."}}}"#
+            } else if request.contains("createSmartPlaylist") {
+                r#"{"subsonic-response":{"status":"ok","version":"1.16.1","playlist":{"id":"sp-1","name":"Blues","songCount":1,"duration":304,"created":"2026-01-01T00:00:00Z","changed":"2026-01-01T00:00:00Z","readonly":true,"smart":true,"smartRules":{"match":"all","rules":[{"field":"genre","operator":"is","value":"Blues"}],"limit":500},"entry":[{"id":"tr-1","isDir":false,"title":"Blue"}]}}}"#
+            } else if request.contains("updateSmartPlaylist") && request.contains("zzz") {
+                r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":10,"message":"Rule 1: unknown operator equals for field year."}}}"#
+            } else {
+                r#"{"subsonic-response":{"status":"ok","version":"1.16.1"}}"#
+            })
+        });
+        let client = Client::new(&server, Auth::ApiKey("K".into())).unwrap();
+        client.get_open_subsonic_extensions().await.unwrap();
+        assert!(client.supports_version("fonotecaSmartPlaylists", 1));
+        let rules =
+            r#"{"match":"all","rules":[{"field":"genre","operator":"is","value":"Blues"}]}"#;
+        let made = client.create_smart_playlist("Blues", rules).await.unwrap();
+        assert_eq!(
+            (made.playlist.smart, made.playlist.readonly),
+            (Some(true), Some(true))
+        );
+        assert_eq!(made.playlist.smart_rules.unwrap()["limit"], 500);
+        assert_eq!(made.entry[0].id, "tr-1");
+        client
+            .update_smart_playlist("sp-1", Some("Blues now"), Some(rules))
+            .await
+            .unwrap();
+        client
+            .update_smart_playlist("sp-1", Some("Blues now"), None)
+            .await
+            .unwrap();
+        let no_moods =
+            r#"{"match":"all","rules":[{"field":"mood","operator":"is","value":"calm"}]}"#;
+        match client.create_smart_playlist("Calm", no_moods).await {
+            Err(Error::Api(ApiError {
+                code: 10, message, ..
+            })) => {
+                assert!(message.unwrap().contains("holds no moods"));
+            }
+            other => panic!("the server's refusal is its own error: {other:?}"),
+        }
+        let refused = client
+            .update_smart_playlist("sp-1", None, Some("zzz"))
+            .await;
+        assert!(matches!(
+            refused,
+            Err(Error::Api(ApiError { code: 10, .. }))
+        ));
+        let log = log.lock().unwrap();
+        // The rules can be long, so they go in the form's body, not the URL.
+        let (head, body) = log[1].split_once("\r\n\r\n").unwrap();
+        assert!(
+            head.starts_with("POST ") && !head.contains("rules"),
+            "{head}"
+        );
+        assert!(
+            body.contains("name=Blues&rules=%7B%22match%22%3A%22all%22"),
+            "{body}"
+        );
+        assert!(
+            log[2].contains("playlistId=sp-1&name=Blues+now&rules="),
+            "{}",
+            log[2]
+        );
+        assert!(!log[3].contains("rules"), "{}", log[3]);
     }
 
     #[tokio::test]
@@ -1782,6 +2150,67 @@ mod tests {
             log[4].contains("deleteInternetRadioStation?") && log[4].contains("id=1QTg"),
             "{}",
             log[4]
+        );
+    }
+
+    #[tokio::test]
+    async fn similar_songs_come_from_the_analysis_where_the_server_has_it() {
+        fn song(id: &str) -> String {
+            format!(r#"{{"id":"{id}","title":"T","isDir":false}}"#)
+        }
+        let (server, log) = serve(|request| {
+            let body = if request.contains("getOpenSubsonicExtensions") {
+                r#","openSubsonicExtensions":[{"name":"sonicSimilarity","versions":[1]}]"#.into()
+            } else if request.contains("id=empty") {
+                String::new()
+            } else if request.contains("getSonicSimilarTracks") {
+                format!(
+                    r#","sonicMatch":[{{"entry":{},"similarity":0.9}}]"#,
+                    song("near")
+                )
+            } else if request.contains("findSonicPath") {
+                let ends = [song("a"), song("b")];
+                format!(
+                    r#","sonicMatch":[{{"entry":{},"similarity":1}},{{"entry":{},"similarity":0.5}}]"#,
+                    ends[0], ends[1]
+                )
+            } else {
+                format!(r#","similarSongs":{{"song":[{}]}}"#, song("older"))
+            };
+            json(&format!(
+                r#"{{"subsonic-response":{{"status":"ok","version":"1.16.1"{body}}}}}"#
+            ))
+        });
+        let client = Client::new(&server, Auth::ApiKey("K".into())).unwrap();
+        let ids = |songs: Vec<Child>| songs.into_iter().map(|song| song.id).collect::<Vec<_>>();
+
+        assert_eq!(ids(client.similar_songs("s", 50).await.unwrap()), ["older"]);
+        assert!(client.similar_songs("empty", 50).await.unwrap().is_empty());
+        let artist = client.get_similar_songs2("empty", Some(50)).await.unwrap();
+        assert!(artist.song.is_empty());
+        client.get_open_subsonic_extensions().await.unwrap();
+        assert_eq!(ids(client.similar_songs("s", 50).await.unwrap()), ["near"]);
+        assert!(client.similar_songs("empty", 50).await.unwrap().is_empty());
+        let path = client.find_sonic_path("a", "b", Some(25)).await.unwrap();
+        assert_eq!(
+            ids(path.into_iter().map(|found| found.entry).collect()),
+            ["a", "b"]
+        );
+        let log = log.lock().unwrap();
+        assert!(
+            log[0].contains("getSimilarSongs") && log[0].contains("count=50"),
+            "{}",
+            log[0]
+        );
+        assert!(
+            log[4].contains("getSonicSimilarTracks") && log[4].contains("count=50"),
+            "{}",
+            log[4]
+        );
+        assert!(
+            log[6].contains("startSongId=a") && log[6].contains("endSongId=b"),
+            "{}",
+            log[6]
         );
     }
 }

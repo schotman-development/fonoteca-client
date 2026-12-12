@@ -12,6 +12,8 @@
 //! The browser has no FFmpeg and no sound device for it: there the crate has
 //! only its types and a [`Player`] that plays nothing (`silent.rs`).
 
+#[cfg(target_os = "macos")]
+mod core_audio;
 #[cfg(not(target_family = "wasm"))]
 mod decode;
 #[cfg(not(target_family = "wasm"))]
@@ -19,9 +21,15 @@ mod download;
 #[cfg(not(target_family = "wasm"))]
 mod dsp;
 #[cfg(not(target_family = "wasm"))]
+mod exclusive;
+#[cfg(not(target_family = "wasm"))]
+mod fader;
+#[cfg(not(target_family = "wasm"))]
 mod output;
 #[cfg(not(target_family = "wasm"))]
 mod outputs;
+#[cfg(not(target_family = "wasm"))]
+mod pcm;
 #[cfg(target_os = "linux")]
 mod pipewire_default;
 #[cfg(any(target_family = "wasm", test))]
@@ -30,9 +38,10 @@ mod silent;
 mod switches;
 #[cfg(any(target_os = "macos", test))]
 mod transport;
+mod volume;
 
 #[cfg(not(target_family = "wasm"))]
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 #[cfg(not(target_family = "wasm"))]
 use std::fmt;
 #[cfg(not(target_family = "wasm"))]
@@ -42,7 +51,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
 #[cfg(not(target_family = "wasm"))]
 use std::sync::mpsc::{Receiver, Sender, channel};
 #[cfg(not(target_family = "wasm"))]
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 #[cfg(not(target_family = "wasm"))]
 pub use cpal::SampleFormat;
@@ -51,9 +60,14 @@ pub use download::{Download, Fill, live as live_download, new as download, open 
 #[cfg(not(target_family = "wasm"))]
 pub use dsp::{Band, Crossfeed, Dsp, Equalizer, Filter};
 #[cfg(not(target_family = "wasm"))]
+pub use exclusive::ExclusiveOffer;
+#[cfg(not(target_family = "wasm"))]
 pub use output::{SystemMixer, devices, system_output};
 #[cfg(not(target_family = "wasm"))]
-pub use outputs::{OutputDevice, OutputKind};
+pub use outputs::{NetworkProtocol, OutputDevice, OutputKind};
+#[cfg(not(target_family = "wasm"))]
+pub use pcm::{Pcm, open as open_pcm};
+pub use volume::{Volume, gain_for};
 
 #[cfg(not(target_family = "wasm"))]
 use decode::{Decoding, Stop};
@@ -206,6 +220,10 @@ pub struct Status {
     /// The device asked for, by cpal id: outside Android, once found, the
     /// one found in place of one that wasn't there.
     pub output: Option<String>,
+    /// How loud a device on the network says it is, which also moves by
+    /// its own remote or knob; none for a sound device, whose volume is
+    /// the player's own.
+    pub device_volume: Option<Volume>,
 }
 
 /// Fetches a track from the given seconds into it: starts its download and
@@ -229,6 +247,9 @@ enum Command {
     Dsp(Dsp),
     /// Opens what plays again where it is, for another device.
     Reopen,
+    /// The device wouldn't open the format of what plays: begins it again in
+    /// another, unless a command since took over.
+    Retry,
     Stop,
     Quit,
 }
@@ -249,7 +270,7 @@ const AHEAD: f64 = 5.0;
 
 /// Before this many seconds into a track, Previous goes to the track
 /// before; after, back to its start.
-const RESTART_AFTER: f64 = 3.0;
+pub const RESTART_AFTER: f64 = 3.0;
 
 #[cfg(not(target_family = "wasm"))]
 impl Player {
@@ -278,7 +299,14 @@ impl Player {
             .spawn({
                 let shared = shared.clone();
                 let system = system.clone();
-                move || output::run(shared, system)
+                let wake = commands.clone();
+                let pending = pending.clone();
+                move || {
+                    output::run(shared, system, move || {
+                        pending.fetch_add(1, Relaxed);
+                        let _ = wake.send(Command::Retry);
+                    })
+                }
             })
             .expect("a thread for the sound device");
         let decoder = Decoder {
@@ -399,6 +427,40 @@ impl Player {
         self.send(Command::Reopen);
     }
 
+    /// Sets the volume the samples are scaled to on their way to the device:
+    /// within a few milliseconds while something plays, before the first
+    /// sound otherwise.
+    pub fn set_volume(&self, volume: Volume) {
+        let mut ring = self.shared.ring.lock().unwrap();
+        let audible = ring
+            .sounding_until
+            .is_some_and(|until| until > Instant::now());
+        ring.volume = volume;
+        ring.fader.set(volume, audible);
+    }
+
+    /// Takes the devices, by cpal id, that exclusive mode is on for. Where
+    /// that changes how the device in use plays, it is opened anew.
+    pub fn set_exclusive_devices(&self, devices: BTreeSet<String>) {
+        let changed = {
+            let mut ring = self.shared.ring.lock().unwrap();
+            let in_use = ring.wanted.clone();
+            let was_on = in_use
+                .as_ref()
+                .is_some_and(|id| ring.exclusive_devices.contains(id));
+            let is_on = in_use.as_ref().is_some_and(|id| devices.contains(id));
+            ring.exclusive_devices = devices;
+            if was_on != is_on {
+                ring.find_device_again();
+            }
+            was_on != is_on
+        };
+        if changed {
+            self.shared.changed.notify_all();
+            self.send(Command::Reopen);
+        }
+    }
+
     pub fn status(&self) -> Status {
         let ring = self.shared.ring.lock().unwrap();
         let front = ring.segments.front();
@@ -407,7 +469,7 @@ impl Player {
         // still plays the last one's.
         let open = front.and_then(|front| ring.open.filter(|&open| open == front.format));
         if let (Some(device), Some(open)) = (&ring.device, open) {
-            path.extend(device_steps(device, ring.route, open));
+            path.extend(device_steps(device, ring.route, open, ring.volume));
         }
         let quality = open.and_then(|_| path.iter().map(|step| step.quality).min());
         let heard = ring.heard();
@@ -423,6 +485,7 @@ impl Player {
             stopped: ring.stopped,
             requeues: ring.requeues,
             output: ring.wanted.clone(),
+            device_volume: None,
         }
     }
 }
@@ -430,7 +493,7 @@ impl Player {
 /// The steps from the audio, as the device is opened in `open`, to the
 /// sound: the device, and the system's mixer if it takes it first.
 #[cfg(not(target_family = "wasm"))]
-fn device_steps(device: &output::Device, route: Route, open: Format) -> Vec<Step> {
+fn device_steps(device: &output::Device, route: Route, open: Format, volume: Volume) -> Vec<Step> {
     let (how, quality) = if route == Route::BitPerfect {
         ("Bit-perfect", Quality::Lossless)
     } else if device.exclusive {
@@ -438,10 +501,21 @@ fn device_steps(device: &output::Device, route: Route, open: Format) -> Vec<Step
     } else {
         ("Shared", Quality::High)
     };
+    // The samples are no longer the file's once they are scaled.
+    let (note, quality) = match volume.note() {
+        Some(note) => (format!(" ({note})"), quality.min(Quality::High)),
+        None => (String::new(), quality),
+    };
     let mut steps = vec![Step {
-        text: format!("{how}: {} ({open})", device.name),
+        text: format!("{how}: {} ({open}){note}", device.name),
         quality,
     }];
+    if let Some(note) = &device.exclusive_note {
+        steps.push(Step {
+            text: note.clone(),
+            quality: Quality::High,
+        });
+    }
     if route == Route::Mixed {
         // Which rate it runs the output at isn't something Android says.
         steps.push(Step {
@@ -582,6 +656,12 @@ impl Decoder {
                     self.start(index, position);
                 }
             }
+            Command::Retry => {
+                let retry = self.shared.ring.lock().unwrap().retry;
+                if let Some((index, seconds)) = retry {
+                    self.start(index, seconds);
+                }
+            }
             Command::Stop => self.stop(),
         }
         true
@@ -700,6 +780,7 @@ impl Decoder {
         self.next = None;
         let mut ring = self.shared.ring.lock().unwrap();
         ring.segments.clear();
+        ring.retry = None;
         ring.loading = None;
         ring.idle = true;
         self.shared.changed.notify_all();
@@ -716,6 +797,7 @@ impl Decoder {
         {
             let mut ring = self.shared.ring.lock().unwrap();
             ring.segments.clear();
+            ring.retry = None;
             ring.problem = None;
             ring.skipped = None;
             ring.stopped = None;
@@ -794,6 +876,7 @@ impl Decoder {
                 &bit_perfect_formats,
                 move || pending.load(Relaxed) > 0,
             )?;
+            decoding.note_refused(&self.refused());
             if into_download > 0.0 {
                 decoding.seek(into_download)?;
             }
@@ -856,6 +939,15 @@ impl Decoder {
                 .unwrap()
                 .0;
         }
+    }
+
+    /// The formats the device wouldn't open.
+    fn refused(&self) -> Vec<Format> {
+        let ring = self.shared.ring.lock().unwrap();
+        ring.device
+            .as_ref()
+            .map(|device| device.refused.clone())
+            .unwrap_or_default()
     }
 
     fn push(&self, segment: Segment) {

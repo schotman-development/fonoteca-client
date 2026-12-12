@@ -68,6 +68,8 @@ fn made(id: usize, name: &str, folder: Option<String>) -> Playlist {
         valid_until: None,
         playlist_folder_id: folder,
         playlist_folder_sort_order: None,
+        smart: None,
+        smart_rules: None,
     }
 }
 

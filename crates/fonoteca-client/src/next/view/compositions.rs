@@ -66,7 +66,8 @@ impl State {
         let Some(&column) = self.drawn_columns().get(heading) else {
             return;
         };
-        self.table.sort_on(column, PIECE_COLUMNS[column].is_count);
+        self.table
+            .click(column, PIECE_COLUMNS[column].is_count, false);
     }
 
     /// The compositions that pass the filter, as indexes into `pieces`, in the table's order.

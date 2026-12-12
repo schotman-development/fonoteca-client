@@ -14,22 +14,27 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
+#[cfg(not(target_family = "wasm"))]
+use std::time::Instant;
 
 use opensubsonic::{Child, Client};
-use playback::{Gain, Leveling, Player, Quality, Repeat, Step, Track};
 #[cfg(not(target_family = "wasm"))]
-use playback::{OutputDevice, OutputKind};
+use playback::{ExclusiveOffer, NetworkProtocol, OutputDevice, OutputKind};
+use playback::{Gain, Leveling, Player, Quality, Repeat, Step, Track};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
+mod similar;
+
+use crate::active::Active;
 use crate::queue::{Moved, Plan, Queue, Row, Shape, plan, run_from};
 use crate::radio;
 use crate::rows::QueueEntry;
 use crate::{
-    AppWindow, Name, Page, PathStep, QueueLine, browse, lyrics, offline, prefs, queue_drag,
-    waveform,
+    AppWindow, Name, Page, PathStep, QueueLine, QueueSelection, browse, lyrics, offline, prefs,
+    queue_drag, waveform,
 };
 #[cfg(not(target_family = "wasm"))]
-use crate::{Icons, MenuEntry, quality, scrobble, sound};
+use crate::{Icons, MenuEntry, network_outputs, quality, scrobble, sound, transcode, volume};
 
 /// The settings' volume leveling entries, in their order.
 const LEVELING: [Leveling; 3] = [Leveling::Off, Leveling::Track, Leveling::Album];
@@ -37,6 +42,10 @@ const LEVELING: [Leveling; 3] = [Leveling::Off, Leveling::Track, Leveling::Album
 const REPEAT: [Repeat; 3] = [Repeat::Off, Repeat::All, Repeat::One];
 /// How often the bar catches up with the player.
 const TICK: Duration = Duration::from_millis(250);
+/// How long after the slider moved a device on the network is taken to still
+/// be catching up with it, in which what it says is not the listener's knob.
+#[cfg(not(target_family = "wasm"))]
+const DEVICE_CATCHES_UP: Duration = Duration::from_millis(1500);
 /// How many seconds play between saves of where the queue is, so the next
 /// start picks up close to where this one stopped.
 const SAVE_EVERY: f64 = 15.0;
@@ -48,15 +57,20 @@ const LINE_COVER_SIZE: f32 = 40.0;
 /// playing on.
 // ponytail: a fixed window; page through it once queues that long need reordering.
 pub(crate) const QUEUE_SHOWN: usize = 100;
+/// The extension that names the song playing in a saved queue by its index.
+const INDEX_BASED_QUEUE: &str = "indexBasedQueue";
 /// What the line under a station's name says.
 const LIVE_RADIO: &str = "Live radio";
+/// The width of the cover Control Center is given, in pixels.
+#[cfg(target_os = "macos")]
+const CONTROLS_COVER_PIXELS: u32 = 600;
 
 /// How many rows of the songs played before the one playing the sheet lists.
 pub(crate) const PREVIOUS_SHOWN: usize = 50;
 
 #[derive(Default)]
 pub struct Playing {
-    player: Option<Player>,
+    player: Option<Active>,
     /// The songs queued; the one the bar shows and the steps it shows for
     /// it.
     queue: Queue,
@@ -65,6 +79,8 @@ pub struct Playing {
     /// and no song to love, tag or scrobble.
     station: Option<Tuned>,
     shown: Option<usize>,
+    /// What the radio, or auto play, has queued, once either runs.
+    following: similar::Following,
     path: Vec<Step>,
     /// How many of the queue's changes the player was handed. Until it has
     /// made them all, the track it says plays counts in the queue before.
@@ -91,12 +107,45 @@ pub struct Playing {
     /// to the next.
     #[cfg(not(target_family = "wasm"))]
     device_keys: Vec<String>,
+    /// Whether the menu offers exclusive mode for each of `devices`.
+    #[cfg(not(target_family = "wasm"))]
+    device_exclusive: Vec<ExclusiveOffer>,
+    /// The place in `devices` of the one chosen, which exclusive mode in the
+    /// menu and in the settings is for.
+    #[cfg(not(target_family = "wasm"))]
+    chosen_device: Option<usize>,
+    /// The volume of the output chosen, and the key it is kept under.
+    #[cfg(not(target_family = "wasm"))]
+    volume: playback::Volume,
+    #[cfg(not(target_family = "wasm"))]
+    volume_key: Option<String>,
+    /// What the device on the network last said its volume is, to see it
+    /// move on the device itself.
+    #[cfg(not(target_family = "wasm"))]
+    device_volume: Option<playback::Volume>,
+    /// When the slider or the mute button last changed the volume.
+    #[cfg(not(target_family = "wasm"))]
+    volume_changed_at: Option<std::time::Instant>,
     /// The device the player last said it plays on, by cpal id.
     #[cfg(not(target_family = "wasm"))]
     output: Option<String>,
+    /// The devices on the network found, while the search for them runs, and how often
+    /// to look at what it found.
+    #[cfg(not(target_family = "wasm"))]
+    networks: network_outputs::Finder,
+    #[cfg(not(target_family = "wasm"))]
+    network_watch: Timer,
+    /// The device on the network the queue plays on instead of a sound device, while
+    /// one is chosen. Not kept from one start to the next: a device is only
+    /// there once found.
+    #[cfg(not(target_family = "wasm"))]
+    network_target: Option<network_output::Device>,
     tick: Timer,
     #[cfg(not(target_family = "wasm"))]
     scrobbler: scrobble::Scrobbler,
+    /// What the Mac's media keys and Control Center have been told plays.
+    #[cfg(target_os = "macos")]
+    controls: crate::now_playing::Announcer<crate::desktop_media::SystemControls>,
 }
 
 /// A station playing, and the picture of it that was on its tile.
@@ -144,8 +193,22 @@ pub fn wire(ui: &AppWindow, browser: &browse::Shared) -> Shared {
     // A player left behind would play on beside the next start's.
     ui.on_event_loop_ended({
         let playing = playing.clone();
-        move || playing.borrow_mut().player = None
+        move || {
+            let player = playing.borrow_mut().player.take();
+            player.into_iter().for_each(Active::close);
+            #[cfg(target_os = "macos")]
+            crate::desktop_media::remove_covers();
+        }
     });
+    #[cfg(target_os = "macos")]
+    {
+        let weak = ui.as_weak();
+        crate::desktop_media::listen(move |command| {
+            // Once the app has quit, nobody is left to press for.
+            weak.upgrade_in_event_loop(move |ui| press(&ui, command))
+                .ok();
+        });
+    }
     ui.on_play_tracks({
         let (weak, browser, playing) = (ui.as_weak(), browser.clone(), playing.clone());
         move |row| {
@@ -189,7 +252,7 @@ pub fn wire(ui: &AppWindow, browser: &browse::Shared) -> Shared {
                 return;
             }
             resume(&weak.unwrap(), &browser, &playing, true);
-            playing.borrow().player.iter().for_each(Player::previous)
+            playing.borrow().player.iter().for_each(Active::previous)
         }
     });
     ui.on_next_track({
@@ -199,7 +262,7 @@ pub fn wire(ui: &AppWindow, browser: &browse::Shared) -> Shared {
                 return;
             }
             resume(&weak.unwrap(), &browser, &playing, true);
-            playing.borrow().player.iter().for_each(Player::next)
+            playing.borrow().player.iter().for_each(Active::next)
         }
     });
     ui.on_seek({
@@ -217,6 +280,9 @@ pub fn wire(ui: &AppWindow, browser: &browse::Shared) -> Shared {
             if resume(&weak.unwrap(), &browser, &playing, true) {
                 return;
             }
+            #[cfg(target_os = "macos")]
+            let mut p = playing.borrow_mut();
+            #[cfg(not(target_os = "macos"))]
             let p = playing.borrow();
             let Some(player) = &p.player else { return };
             player.seek(seconds);
@@ -224,6 +290,15 @@ pub fn wire(ui: &AppWindow, browser: &browse::Shared) -> Shared {
             save(&browser, &p, &playing, status.index, seconds);
             #[cfg(target_os = "android")]
             announce(&p, status.index, status.paused || status.ended, seconds);
+            #[cfg(target_os = "macos")]
+            announce_to_controls(
+                &browser,
+                &playing,
+                &mut p,
+                status.index,
+                status.paused || status.ended,
+                seconds,
+            );
         }
     });
     ui.on_toggle_playing_love({
@@ -245,6 +320,30 @@ pub fn wire(ui: &AppWindow, browser: &browse::Shared) -> Shared {
             p.queue.set_loved(&id, loved);
             if shown_song_id(&p).as_deref() == Some(id.as_str()) {
                 weak.unwrap().set_playing_loved(loved);
+            }
+        }
+    });
+    ui.on_rate_playing({
+        let (weak, browser, playing) = (ui.as_weak(), browser.clone(), playing.clone());
+        move |pressed| {
+            let ui = weak.unwrap();
+            // Taken out first: rating calls back into the queue's handler,
+            // which borrows `playing` again.
+            let id = shown_song_id(&playing.borrow());
+            if let Some(id) = id {
+                browse::rate(&ui, &browser, id, ui.get_playing_rating(), pressed);
+            }
+        }
+    });
+    // Whichever way an item is rated, the queue's copy and the sheet's stars
+    // follow.
+    ui.on_song_rated({
+        let (weak, playing) = (ui.as_weak(), playing.clone());
+        move |id, stars| {
+            let mut p = playing.borrow_mut();
+            p.queue.set_rating(&id, stars);
+            if shown_song_id(&p).as_deref() == Some(id.as_str()) {
+                weak.unwrap().set_playing_rating(stars);
             }
         }
     });
@@ -299,24 +398,31 @@ pub fn wire(ui: &AppWindow, browser: &browse::Shared) -> Shared {
     #[cfg(not(target_family = "wasm"))]
     ui.on_list_devices({
         let (weak, playing) = (ui.as_weak(), playing.clone());
-        move || list_devices(&weak.unwrap(), &playing)
+        move || {
+            let ui = weak.unwrap();
+            search_networks(&ui, &playing);
+            list_devices(&ui, &playing);
+        }
     });
     #[cfg(not(target_family = "wasm"))]
     ui.on_choose_output({
+        let (weak, browser, playing) = (ui.as_weak(), browser.clone(), playing.clone());
+        move |index| choose_output(&weak.unwrap(), &browser, &playing, index as usize)
+    });
+    #[cfg(not(target_family = "wasm"))]
+    ui.on_set_volume({
         let (weak, playing) = (ui.as_weak(), playing.clone());
-        move |index| {
-            let p = playing.borrow();
-            let device = p.devices.get(index as usize).cloned().flatten();
-            let ui = weak.unwrap();
-            mark_device(&ui, &p, index as usize);
-            save_output(device.clone());
-            // The device's own processing first, so that none of the old is
-            // heard on it.
-            follow_device(&ui, &p, index as usize);
-            if let Some(player) = &p.player {
-                player.set_device(device);
-            }
-        }
+        move |percent| change_volume(&weak.unwrap(), &playing, |_| volume::moved_to(percent))
+    });
+    #[cfg(not(target_family = "wasm"))]
+    ui.on_toggle_mute({
+        let (weak, playing) = (ui.as_weak(), playing.clone());
+        move || change_volume(&weak.unwrap(), &playing, volume::mute_toggled)
+    });
+    #[cfg(not(target_family = "wasm"))]
+    ui.on_choose_exclusive({
+        let (weak, playing) = (ui.as_weak(), playing.clone());
+        move |on| set_exclusive(&weak.unwrap(), &playing, on)
     });
     ui.on_choose_leveling({
         let playing = playing.clone();
@@ -336,6 +442,15 @@ pub fn wire(ui: &AppWindow, browser: &browse::Shared) -> Shared {
             saved.mobile_quality = chosen;
         } else {
             saved.wifi_quality = chosen;
+        }
+        prefs::save(&saved);
+    });
+    ui.on_choose_stream_level(|mobile, level| {
+        let mut saved = prefs::load();
+        if mobile {
+            saved.mobile_level = Some(level);
+        } else {
+            saved.wifi_level = Some(level);
         }
         prefs::save(&saved);
     });
@@ -360,11 +475,16 @@ fn show_stream_quality(ui: &AppWindow, saved: &prefs::Prefs) {
     let mobile = quality::within_lists(saved.mobile_quality);
     ui.set_mobile_format(mobile.format);
     ui.set_mobile_bitrate(mobile.bitrate);
+    let connections = [quality::Connection::Wifi, quality::Connection::MobileData];
+    let [wifi, mobile] = connections.map(|connection| quality::level(saved, connection).index());
+    ui.set_wifi_level(wifi);
+    ui.set_mobile_level(mobile);
 }
 
 /// Puts songs in the queue from the pages' menus, and has the now playing
 /// page's list of it jump, reorder, take out and clear.
 fn wire_queue(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
+    similar::wire(ui, browser, playing);
     ui.on_queue_tracks({
         let (weak, browser, playing) = (ui.as_weak(), browser.clone(), playing.clone());
         move |row, count, next| {
@@ -388,6 +508,9 @@ fn wire_queue(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
     ui.on_queue_link({
         let (weak, browser, playing) = (ui.as_weak(), browser.clone(), playing.clone());
         move |link, how| {
+            if how == "radio" {
+                return similar::start_radio(&weak.unwrap(), &browser, &playing, link.into());
+            }
             let Some(client) = browse::client(&browser) else {
                 return;
             };
@@ -457,6 +580,15 @@ fn wire_queue(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
             requeued(&weak.unwrap(), &browser, &playing, moved);
         }
     });
+    ui.on_clock(|seconds| browse::duration(seconds.into()).into());
+    ui.on_spoken(|seconds, at_least| {
+        let said = browse::duration_spoken(seconds.into());
+        format!(
+            "{}{said} remaining",
+            if at_least { "at least " } else { "" }
+        )
+        .into()
+    });
     ui.on_drop_slot(|lines, from, at| {
         let from = usize::try_from(from).unwrap_or_default();
         queue_drag::drop_slot(&parts(&lines), from, at).map_or(-1, |slot| slot as i32)
@@ -509,6 +641,200 @@ fn wire_queue(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
             requeued(&weak.unwrap(), &browser, &playing, moved);
         }
     });
+    wire_queue_selection(ui, browser, playing);
+}
+
+/// The songs selected in the queue's list, which the bar over it acts on.
+/// What plays is left out of them.
+fn wire_queue_selection(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
+    let selection = ui.global::<QueueSelection>();
+    selection.on_select({
+        let (weak, browser, playing) = (ui.as_weak(), browser.clone(), playing.clone());
+        move |row, range| {
+            let ui = weak.unwrap();
+            let mut p = playing.borrow_mut();
+            let Some(songs) = listed_songs(&p, row) else {
+                return;
+            };
+            let current = playing_at(&p);
+            if range {
+                p.queue.select_through(songs, current);
+            } else {
+                p.queue.toggle_selected(songs, current);
+            }
+            show_selection(&ui, &p);
+            drop(p);
+            // The pages' bar and this one are not up together.
+            if ui.get_selected_tiles() > 0 && ui.global::<QueueSelection>().get_count() > 0 {
+                browse::clear_selection(&ui, &browser);
+            }
+        }
+    });
+    selection.on_select_all({
+        let (weak, playing) = (ui.as_weak(), playing.clone());
+        move || {
+            let mut p = playing.borrow_mut();
+            let current = playing_at(&p);
+            p.queue.select_all(current);
+            show_selection(&weak.unwrap(), &p);
+        }
+    });
+    selection.on_clear({
+        let (weak, playing) = (ui.as_weak(), playing.clone());
+        move || {
+            let mut p = playing.borrow_mut();
+            p.queue.clear_selection();
+            show_selection(&weak.unwrap(), &p);
+        }
+    });
+    selection.on_remove({
+        let (weak, browser, playing) = (ui.as_weak(), browser.clone(), playing.clone());
+        move || {
+            let ui = weak.unwrap();
+            change_selected(&ui, &browser, &playing, |p, ranges| {
+                Some(p.queue.remove_many(ranges))
+            });
+        }
+    });
+    selection.on_play_next({
+        let (weak, browser, playing) = (ui.as_weak(), browser.clone(), playing.clone());
+        move || {
+            let ui = weak.unwrap();
+            change_selected(&ui, &browser, &playing, |p, ranges| {
+                let current = p.shown?;
+                Some(p.queue.move_many_after(ranges, current))
+            });
+        }
+    });
+    selection.on_move_to_end({
+        let (weak, browser, playing) = (ui.as_weak(), browser.clone(), playing.clone());
+        move || {
+            let ui = weak.unwrap();
+            change_selected(&ui, &browser, &playing, |p, ranges| {
+                Some(p.queue.move_many_to_end(ranges))
+            });
+        }
+    });
+    selection.on_move({
+        let (weak, browser, playing) = (ui.as_weak(), browser.clone(), playing.clone());
+        move |slot| {
+            let ui = weak.unwrap();
+            change_selected(&ui, &browser, &playing, |p, ranges| {
+                let to = slot_position(&p.listed, usize::try_from(slot).ok()?)?;
+                Some(p.queue.move_many_to(ranges, to))
+            });
+        }
+    });
+    selection.on_add_to_playlist({
+        let (weak, browser, playing) = (ui.as_weak(), browser.clone(), playing.clone());
+        move |id| {
+            let ui = weak.unwrap();
+            let links = take_selected_links(&ui, &mut playing.borrow_mut());
+            browse::add_to_playlist(&ui, &browser, id.into(), links);
+        }
+    });
+    selection.on_tag({
+        let (weak, browser, playing) = (ui.as_weak(), browser.clone(), playing.clone());
+        move || {
+            let ui = weak.unwrap();
+            let links = take_selected_links(&ui, &mut playing.borrow_mut());
+            browse::start_tagging(&ui, &browser, links);
+        }
+    });
+}
+
+/// Where what plays is in the queue, which is the first song when none is
+/// shown: the list starts there too.
+fn playing_at(p: &Playing) -> usize {
+    p.shown.unwrap_or(0)
+}
+
+/// Makes `change` to the queue with the runs of songs selected, as one
+/// change, and ends the selection. Nothing happens when nothing is selected
+/// or `change` says nothing.
+fn change_selected(
+    ui: &AppWindow,
+    browser: &browse::Shared,
+    playing: &Shared,
+    change: impl FnOnce(&mut Playing, &[Range<usize>]) -> Option<Moved>,
+) {
+    let mut p = playing.borrow_mut();
+    let ranges = p.queue.selected_ranges(playing_at(&p));
+    if ranges.is_empty() {
+        return;
+    }
+    let Some(moved) = change(&mut p, &ranges) else {
+        return;
+    };
+    p.queue.clear_selection();
+    let emptied = p.queue.is_empty();
+    drop(p);
+    if emptied {
+        clear(ui, browser, playing);
+    } else {
+        requeued(ui, browser, playing, moved);
+    }
+}
+
+/// The queue position of a slot of the sheet's list, the gap above the row
+/// of that number.
+fn slot_position(listed: &[Row], slot: usize) -> Option<usize> {
+    match listed.get(slot) {
+        Some(row) => Some(row.songs.start),
+        None => listed.last().map(|row| row.songs.end),
+    }
+}
+
+/// The links of the songs selected, which then stop being selected.
+fn take_selected_links(ui: &AppWindow, p: &mut Playing) -> Vec<String> {
+    let links = p
+        .queue
+        .selected(playing_at(p))
+        .into_iter()
+        .filter_map(|at| p.queue.get(at))
+        .map(|song| format!("song:{}", song.id))
+        .collect();
+    p.queue.clear_selection();
+    show_selection(ui, p);
+    links
+}
+
+/// Marks which of the `lines` are `selected`, and which of those join the
+/// ones above and below them.
+fn mark_selected(lines: &mut [QueueLine], selected: &[bool]) {
+    for (at, line) in lines.iter_mut().enumerate() {
+        line.selected = selected[at];
+        line.joined_above = selected[at] && at > 0 && selected[at - 1];
+        line.joined_below = selected[at] && selected.get(at + 1) == Some(&true);
+    }
+}
+
+/// Which of the `rows` have all their songs selected.
+fn selected_rows(p: &Playing, rows: &[Row]) -> Vec<bool> {
+    let current = playing_at(p);
+    rows.iter()
+        .map(|row| p.queue.row_selected(row.songs.clone(), current))
+        .collect()
+}
+
+/// Shows the selection on the lists' rows as they are, so that a row keeps
+/// the keys it has, and how many songs it holds.
+fn show_selection(ui: &AppWindow, p: &Playing) {
+    let count = p.queue.selected(playing_at(p)).len();
+    ui.global::<QueueSelection>().set_count(count as i32);
+    for (model, rows) in [
+        (ui.get_queue_lines(), &p.listed),
+        (ui.get_previous_lines(), &p.previous),
+    ] {
+        let before: Vec<QueueLine> = model.iter().collect();
+        let mut marked = before.clone();
+        mark_selected(&mut marked, &selected_rows(p, rows));
+        for (at, line) in marked.into_iter().enumerate() {
+            if line != before[at] {
+                model.set_row_data(at, line);
+            }
+        }
+    }
 }
 
 /// Android follows its own routes, and pauses when one goes as it says it
@@ -540,7 +866,8 @@ fn list_devices(ui: &AppWindow, playing: &Shared) {
             return;
         };
         let Some(ui) = weak.upgrade() else { return };
-        show_devices(&ui, &playing, found, system);
+        let networks = listed_networks(&playing.borrow());
+        show_devices(&ui, &playing, [found, networks].concat(), system);
     })
     .expect("the event loop is running");
 }
@@ -559,16 +886,23 @@ fn show_devices(
     system: Option<String>,
 ) {
     let saved = prefs::load().output_device;
+    let playing_to = playing
+        .borrow()
+        .network_target
+        .as_ref()
+        .map(network_outputs::output_id);
     let mut devices = Vec::new();
     let mut titles = Vec::new();
     let mut keys = Vec::new();
+    let mut offers = Vec::new();
     let mut entries = Vec::new();
-    let (mut saved_at, mut system_at) = (None, None);
+    let (mut saved_at, mut system_at, mut playing_to_at) = (None, None, None);
     if SYSTEM_DEFAULT_LISTED {
         system_at = Some(entries.len());
         devices.push(None);
         titles.push(SharedString::from("System default"));
         keys.push(SYSTEM_DEFAULT_KEY.to_owned());
+        offers.push(ExclusiveOffer::NotOffered);
         entries.push((
             SharedString::from("System default"),
             SharedString::new(),
@@ -585,13 +919,18 @@ fn show_devices(
         if system.as_ref() == Some(&device.id) {
             system_at = Some(entries.len());
         }
+        if playing_to.as_ref() == Some(&device.id) {
+            playing_to_at = Some(entries.len());
+        }
         entries.push((device.name.into(), device.detail.into(), device.kind));
         titles.push(device.title.into());
         keys.push(device.key);
+        offers.push(device.exclusive);
         devices.push(Some(device.id));
     }
-    let chosen = saved_at.or(system_at);
+    let chosen = playing_to_at.or(saved_at).or(system_at);
     if saved_at.is_none()
+        && playing_to_at.is_none()
         && let Some(Some(device)) = chosen.and_then(|at| devices.get(at))
     {
         save_output(Some(device.clone()));
@@ -618,18 +957,200 @@ fn show_devices(
             .cloned()
             .unwrap_or_default(),
     );
-    let names = titles.iter().zip(&keys).map(|(title, key)| Name {
-        label: title.clone(),
-        link: key.into(),
-    });
+    // A device on the network gets the file as it is: no sound preset to keep for it.
+    let names = (titles.iter().zip(&keys))
+        .filter(|(_, key)| !network_outputs::is_network(key))
+        .map(|(title, key)| Name {
+            label: title.clone(),
+            link: key.into(),
+        });
     sound::show_devices(ui, names.collect());
     let mut p = playing.borrow_mut();
     p.devices = devices;
     p.device_titles = titles;
     p.device_keys = keys;
-    if let Some(chosen) = chosen {
+    p.device_exclusive = offers;
+    p.chosen_device = chosen;
+    show_exclusive(ui, &p);
+    if let Some(chosen) = chosen.filter(|_| playing_to_at.is_none()) {
         follow_device(ui, &p, chosen);
+        follow_volume(ui, &mut p, chosen);
+        apply_volume(&p);
     }
+}
+
+/// How often what the search for devices on the network found is looked at.
+#[cfg(not(target_family = "wasm"))]
+const NETWORK_LOOK_EVERY: Duration = Duration::from_secs(2);
+
+/// Looks for devices on the network, or goes on looking, and has the menu follow
+/// those that come and go. The search ends by itself once the menu has not
+/// been opened for a while and no device is played to.
+#[cfg(not(target_family = "wasm"))]
+fn search_networks(ui: &AppWindow, playing: &Shared) {
+    let mut p = playing.borrow_mut();
+    p.networks.keep_searching(Instant::now());
+    let (weak, shared) = (ui.as_weak(), playing.clone());
+    p.network_watch
+        .start(TimerMode::Repeated, NETWORK_LOOK_EVERY, move || {
+            if let Some(ui) = weak.upgrade() {
+                look_at_networks(&ui, &shared);
+            }
+        });
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn look_at_networks(ui: &AppWindow, playing: &Shared) {
+    let looked = {
+        let mut p = playing.borrow_mut();
+        let playing_to = p.network_target.is_some();
+        p.networks.look(Instant::now(), playing_to)
+    };
+    match looked {
+        network_outputs::Search::Quiet => {}
+        network_outputs::Search::Changed => list_devices(ui, playing),
+        network_outputs::Search::Ended => {
+            playing.borrow().network_watch.stop();
+            list_devices(ui, playing);
+        }
+    }
+}
+
+/// The devices on the network found as outputs, and the one played to even when it
+/// is no longer found, so the choice stays where it is.
+#[cfg(not(target_family = "wasm"))]
+fn listed_networks(playing: &Playing) -> Vec<OutputDevice> {
+    let mut found = playing.networks.devices();
+    let played_to = playing.network_target.as_ref();
+    if let Some(target) = played_to.filter(|target| found.iter().all(|d| d.id != target.id)) {
+        found.push(target.clone());
+    }
+    found.iter().map(network_outputs::output_device).collect()
+}
+
+/// Plays on the output at `index` of the menu: a sound device is kept as the
+/// choice, a device on the network is only played to for as long as it is there. Moving
+/// to or from a device on the network is another player, which carries on from where
+/// the last was heard; between sound devices the one player moves.
+#[cfg(not(target_family = "wasm"))]
+fn choose_output(ui: &AppWindow, browser: &browse::Shared, playing: &Shared, index: usize) {
+    let mut p = playing.borrow_mut();
+    if index == p.devices.len() {
+        drop(p);
+        return set_exclusive(ui, playing, !exclusive_is_on(&playing.borrow()));
+    }
+    let device = p.devices.get(index).cloned().flatten();
+    let was_remote = p.player.as_ref().is_some_and(Active::is_network);
+    let network = device
+        .as_deref()
+        .filter(|id| network_outputs::is_network(id));
+    let found = network.and_then(|id| {
+        let known = p
+            .networks
+            .devices()
+            .into_iter()
+            .chain(p.network_target.clone());
+        known
+            .into_iter()
+            .find(|d| network_outputs::output_id(d) == id)
+    });
+    if network.is_some() && found.is_none() {
+        // It went away since the menu was filled.
+        drop(p);
+        return list_devices(ui, playing);
+    }
+    p.network_target = found;
+    p.chosen_device = Some(index);
+    mark_device(ui, &p, index);
+    if network.is_none() {
+        save_output(device.clone());
+        // The device's own processing first, so that none of the old is
+        // heard on it.
+        follow_device(ui, &p, index);
+    }
+    let changes_player = (was_remote || p.network_target.is_some()) && p.station.is_none();
+    // The device's own volume first, so that the first sound on it is at
+    // its level. A new player is given it once it exists, in `begin`.
+    follow_volume(ui, &mut p, index);
+    let Some(player) = &p.player else { return };
+    if !changes_player {
+        player.set_volume(p.volume);
+        return player.set_device(device);
+    }
+    let heard = player.status();
+    player.stop();
+    let queue = std::mem::take(&mut p.queue);
+    drop(p);
+    let at = (heard.index.unwrap_or(0), heard.position);
+    begin(ui, browser, playing, queue, at, heard.paused || heard.ended);
+}
+
+/// Shows the volume the `chosen` output was left at, and has it be the one
+/// the controls change.
+#[cfg(not(target_family = "wasm"))]
+fn follow_volume(ui: &AppWindow, playing: &mut Playing, chosen: usize) {
+    let Some(key) = playing.device_keys.get(chosen).cloned() else {
+        return;
+    };
+    playing.volume = volume::of_output(&prefs::load(), &key);
+    ui.set_output_remote(network_outputs::is_network(&key));
+    playing.volume_key = Some(key);
+    show_volume(ui, playing.volume);
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn show_volume(ui: &AppWindow, volume: playback::Volume) {
+    ui.set_volume_percent(i32::from(volume.percent()));
+    ui.set_volume_muted(volume.muted);
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn apply_volume(playing: &Playing) {
+    if let Some(player) = &playing.player {
+        player.set_volume(playing.volume);
+    }
+}
+
+/// Changes the volume of the output chosen as `change` says, shows it, keeps
+/// it for that output and has the player use it.
+#[cfg(not(target_family = "wasm"))]
+fn change_volume(
+    ui: &AppWindow,
+    playing: &Shared,
+    change: impl FnOnce(playback::Volume) -> playback::Volume,
+) {
+    let mut p = playing.borrow_mut();
+    p.volume = change(p.volume);
+    p.volume_changed_at = Some(std::time::Instant::now());
+    show_volume(ui, p.volume);
+    keep_volume(&p);
+    apply_volume(&p);
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn keep_volume(playing: &Playing) {
+    if let Some(key) = &playing.volume_key {
+        let mut saved = prefs::load();
+        volume::keep(&mut saved, key, playing.volume);
+        prefs::save(&saved);
+    }
+}
+
+/// Has the slider follow a device on the network whose volume was moved on
+/// the device, by its remote or its knob, and keeps what it says.
+#[cfg(not(target_family = "wasm"))]
+fn follow_device_volume(ui: &AppWindow, playing: &mut Playing, heard: Option<playback::Volume>) {
+    let Some(heard) = heard else { return };
+    let before = playing.device_volume.replace(heard);
+    let catching_up = playing
+        .volume_changed_at
+        .is_some_and(|at| at.elapsed() < DEVICE_CATCHES_UP);
+    if catching_up || !volume::moved_on_device(before, heard, playing.volume) {
+        return;
+    }
+    playing.volume = heard;
+    show_volume(ui, heard);
+    keep_volume(playing);
 }
 
 /// Has the sound processing follow the `chosen` device as it becomes the
@@ -663,6 +1184,77 @@ fn mark_device(ui: &AppWindow, playing: &Playing, chosen: usize) {
     if let Some(title) = playing.device_titles.get(chosen) {
         ui.set_output_name(title.clone());
     }
+    show_exclusive(ui, playing);
+}
+
+/// Whether exclusive mode is on for the device chosen.
+#[cfg(not(target_family = "wasm"))]
+fn exclusive_is_on(playing: &Playing) -> bool {
+    chosen_id(playing).is_some_and(|id| prefs::load().exclusive_devices.contains(&id))
+}
+
+#[cfg(not(target_family = "wasm"))]
+fn chosen_id(playing: &Playing) -> Option<String> {
+    let chosen = playing.chosen_device?;
+    playing.devices.get(chosen).cloned().flatten()
+}
+
+/// Shows exclusive mode for the device chosen: as the last entry of the
+/// menu of outputs, whose id is one past the devices' so that choosing it
+/// is not choosing a device, and as the switch in the settings. Neither
+/// shows for a device it isn't offered for.
+#[cfg(not(target_family = "wasm"))]
+fn show_exclusive(ui: &AppWindow, playing: &Playing) {
+    let offer = (playing.chosen_device)
+        .and_then(|chosen| playing.device_exclusive.get(chosen))
+        .copied()
+        .unwrap_or_default();
+    let on = exclusive_is_on(playing);
+    ui.set_exclusive_offered(offer != ExclusiveOffer::NotOffered);
+    ui.set_exclusive_mode(on);
+    let mut menu: Vec<MenuEntry> = ui
+        .get_output_devices()
+        .iter()
+        .take(playing.devices.len())
+        .collect();
+    menu.extend(exclusive_entry(offer, on, playing.devices.len()));
+    ui.set_output_devices(ModelRc::new(VecModel::from(menu)));
+}
+
+/// The menu's entry for exclusive mode, with `at` as its id, none where it
+/// isn't offered.
+#[cfg(not(target_family = "wasm"))]
+fn exclusive_entry(offer: ExclusiveOffer, on: bool, at: usize) -> Option<MenuEntry> {
+    let detail = match offer {
+        ExclusiveOffer::NotOffered => return None,
+        ExclusiveOffer::Offered => "",
+        ExclusiveOffer::InUseByAnotherApp => "In use by another app",
+    };
+    Some(MenuEntry {
+        id: at.to_string().into(),
+        label: "Exclusive mode".into(),
+        detail: detail.into(),
+        checked: on,
+        ..Default::default()
+    })
+}
+
+/// Turns exclusive mode on or off for the device chosen, and keeps it.
+#[cfg(not(target_family = "wasm"))]
+fn set_exclusive(ui: &AppWindow, playing: &Shared, on: bool) {
+    let p = playing.borrow();
+    let Some(id) = chosen_id(&p) else { return };
+    let mut saved = prefs::load();
+    if on {
+        saved.exclusive_devices.insert(id);
+    } else {
+        saved.exclusive_devices.remove(&id);
+    }
+    prefs::save(&saved);
+    if let Some(player) = &p.player {
+        player.set_exclusive_devices(saved.exclusive_devices);
+    }
+    show_exclusive(ui, &p);
 }
 
 /// Puts the kind of the device `chosen` from the menu on the button that
@@ -688,6 +1280,8 @@ fn kind_icon(icons: &Icons, kind: OutputKind) -> SharedString {
         OutputKind::Bluetooth => icons.get_bluetooth(),
         OutputKind::Usb => icons.get_usb(),
         OutputKind::Hdmi => icons.get_display(),
+        OutputKind::Network(NetworkProtocol::Cast) => icons.get_cast(),
+        OutputKind::Network(NetworkProtocol::AirPlay) => icons.get_airplay(),
     }
 }
 
@@ -844,7 +1438,13 @@ fn begin(
     // lets the device go first, since a device played on directly can only
     // be open once.
     playing.borrow_mut().player = None;
-    let player = song_player(client, browser);
+    let player = song_output(ui, browser, playing, client);
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let mut p = playing.borrow_mut();
+        p.device_volume = None;
+        player.set_volume(p.volume);
+    }
     player.set_leveling(LEVELING[ui.get_leveling().clamp(0, 2) as usize]);
     player.set_repeat(REPEAT[ui.get_repeat().clamp(0, 2) as usize]);
     player.play(tracks(&queue), start, seconds);
@@ -862,7 +1462,14 @@ fn tune(
     cover: Image,
 ) {
     playing.borrow_mut().player = None;
-    let player = station_player(&station);
+    #[cfg(not(target_family = "wasm"))]
+    if let Some(device) = &playing.borrow().network_target {
+        // A live stream is played as it arrives, which a file served to a
+        // device is not.
+        let text = format!("Radio plays on this device, not on {}.", device.name);
+        browse::notify(ui, browser, text);
+    }
+    let player = Active::Local(station_player(&station));
     player.play(vec![radio::track(&station)], 0, 0.0);
     adopt(
         ui,
@@ -872,6 +1479,40 @@ fn tune(
         Queue::default(),
         Some(Tuned { station, cover }),
     );
+}
+
+/// The player for songs from `client`: on the device on the network chosen, or if none
+/// is or it can't be played to, on this device's sound output.
+#[cfg(not(target_family = "wasm"))]
+fn song_output(
+    ui: &AppWindow,
+    browser: &browse::Shared,
+    playing: &Shared,
+    client: Arc<Client>,
+) -> Active {
+    let target = playing.borrow().network_target.clone();
+    let Some(device) = target else {
+        return Active::Local(song_player(client, browser));
+    };
+    let fetch = fetch(client.clone(), browse::downloads(browser));
+    match network_outputs::player(&device, fetch, cache()) {
+        Ok(player) => Active::Network(player),
+        Err(problem) => {
+            let text = format!("{} can't be played to: {problem}", device.name);
+            browse::notify(ui, browser, text);
+            Active::Local(song_player(client, browser))
+        }
+    }
+}
+
+#[cfg(target_family = "wasm")]
+fn song_output(
+    _ui: &AppWindow,
+    browser: &browse::Shared,
+    _playing: &Shared,
+    client: Arc<Client>,
+) -> Active {
+    Active::Local(song_player(client, browser))
 }
 
 /// A player for songs from `client`, or from their downloads, on the sound
@@ -912,7 +1553,7 @@ fn adopt(
     ui: &AppWindow,
     browser: &browse::Shared,
     playing: &Shared,
-    player: Player,
+    player: Active,
     queue: Queue,
     station: Option<Tuned>,
 ) {
@@ -920,6 +1561,7 @@ fn adopt(
     p.player = Some(player);
     p.queue = queue;
     p.station = station;
+    p.following = similar::Following::default();
     p.requeued = 0;
     p.resume = None;
     p.saved = None;
@@ -934,6 +1576,7 @@ fn adopt(
     p.tick.start(TimerMode::Repeated, TICK, move || {
         if let Some(ui) = weak.upgrade() {
             show(&ui, &pages, &ticked);
+            similar::keep_going(&ui, &pages, &ticked);
         }
     });
     drop(p);
@@ -957,16 +1600,35 @@ fn enqueue(
         [song] => song.title.clone(),
         songs => format!("{} tracks", songs.len()),
     };
-    let mut p = playing.borrow_mut();
-    if p.queue.is_empty() {
-        drop(p);
+    if playing.borrow().queue.is_empty() {
         return play(ui, browser, playing, songs, 0);
     }
+    insert(ui, browser, playing, songs, next, shuffle_seed);
+    let text = if next {
+        format!("Playing {what} next.")
+    } else {
+        format!("Added {what} to the queue.")
+    };
+    browse::notify(ui, browser, text);
+}
+
+/// Puts `songs` in the queue after the song playing, or at its end, and
+/// plays on from them when all of the queue was played.
+fn insert(
+    ui: &AppWindow,
+    browser: &browse::Shared,
+    playing: &Shared,
+    songs: Vec<Child>,
+    next: bool,
+    shuffle_seed: Option<u64>,
+) {
+    let mut p = playing.borrow_mut();
     let at = match p.shown {
         Some(current) if next => current + 1,
         _ => p.queue.len(),
     };
     let moved = p.queue.insert(at, songs, shuffle_seed);
+    p.following.reopen();
     let ended = p
         .player
         .as_ref()
@@ -980,12 +1642,6 @@ fn enqueue(
             .iter()
             .for_each(|player| player.jump(at));
     }
-    let text = if next {
-        format!("Playing {what} next.")
-    } else {
-        format!("Added {what} to the queue.")
-    };
-    browse::notify(ui, browser, text);
 }
 
 /// Has the player, the bar and the queue's list follow a change to the
@@ -1031,10 +1687,13 @@ fn clear(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
     #[cfg(target_os = "android")]
     crate::media::hide();
     let mut p = playing.borrow_mut();
+    #[cfg(target_os = "macos")]
+    hide_from_controls(&mut p);
     p.player = None;
     p.tick.stop();
     p.queue = Queue::default();
     p.station = None;
+    p.following = similar::Following::default();
     p.resume = None;
     p.shown = None;
     p.saved = None;
@@ -1128,6 +1787,8 @@ fn show(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
         ui.set_playing(false);
         #[cfg(target_os = "android")]
         crate::media::hide();
+        #[cfg(target_os = "macos")]
+        hide_from_controls(&mut p);
         return;
     }
     let Some(player) = &p.player else { return };
@@ -1148,6 +1809,8 @@ fn show(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
             state.1,
         );
     }
+    #[cfg(not(target_family = "wasm"))]
+    follow_device_volume(ui, &mut p, status.device_volume);
     let last = p.saved;
     #[cfg(target_os = "android")]
     if last.map(|(index, paused, _)| (index, paused)) != Some(state) {
@@ -1156,6 +1819,12 @@ fn show(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
     let due = last.is_none_or(|(index, paused, at)| {
         (index, paused) != state || !paused && (status.position - at).abs() >= SAVE_EVERY
     });
+    // The save's cadence also corrects the position Control Center counts
+    // on its own.
+    #[cfg(target_os = "macos")]
+    if due {
+        announce_to_controls(browser, playing, &mut p, state.0, state.1, status.position);
+    }
     if due {
         save(browser, &p, playing, status.index, status.position);
         p.saved = Some((state.0, state.1, status.position));
@@ -1173,6 +1842,7 @@ fn show(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
     ui.set_playing(true);
     ui.set_playing_paused(status.paused || status.ended);
     ui.set_playing_position(status.position as f32);
+    lyrics::follow(ui);
     let problem = match (status.problem, &status.skipped) {
         (Some(problem), _) => problem,
         (None, Some((index, why))) => match p.queue.get(*index) {
@@ -1218,6 +1888,18 @@ pub(crate) fn quality_name(quality: Quality) -> &'static str {
     }
 }
 
+/// Fetches the waveform of the song the bar shows, for a seek bar the
+/// settings just switched back from the simple one.
+pub fn show_waveform(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
+    let Some(id) = shown_song_id(&playing.borrow()) else {
+        return;
+    };
+    let (still_playing, shown) = (playing.clone(), id.clone());
+    waveform::show(ui, browse::client(browser), id, move || {
+        shown_song_id(&still_playing.borrow()).is_some_and(|id| id == shown)
+    });
+}
+
 /// The id of the song the bar shows.
 fn shown_song_id(p: &Playing) -> Option<String> {
     p.shown
@@ -1240,6 +1922,7 @@ fn show_station(ui: &AppWindow, browser: &browse::Shared, tuned: &Tuned) {
     ui.set_playing_names(ModelRc::new(VecModel::from(vec![line])));
     ui.set_playing_album(Name::default());
     ui.set_playing_loved(false);
+    ui.set_playing_rating(0);
     ui.set_playing_shown(ui.get_playing_shown() + 1);
     ui.set_playing_duration(0.0);
     ui.set_playing_waveform(ModelRc::default());
@@ -1292,6 +1975,7 @@ fn show_song(
             .map_or_else(SharedString::new, |id| format!("album:{id}").into()),
     });
     ui.set_playing_loved(song.starred.is_some());
+    ui.set_playing_rating(browse::stars_of(song.user_rating));
     ui.set_queue_holds_works(p.queue.songs().any(|song| !song.works.is_empty()));
     ui.set_playing_shown(ui.get_playing_shown() + 1);
     ui.set_playing_duration(song.duration.unwrap_or_default() as f32);
@@ -1376,6 +2060,27 @@ fn listed_songs(p: &Playing, row: i32) -> Option<Range<usize>> {
     row.map(|row| row.songs.clone())
 }
 
+/// The seconds of the songs after the `playing`th over the whole queue, and
+/// whether the time left is a least: some of them have no length, or the
+/// one playing has none, so the rest of it is not known. With nothing after
+/// the song playing, the seek bar's countdown is all there is to say.
+fn seconds_after(queue: &Queue, playing: usize) -> (i32, bool) {
+    let durations: Vec<Option<i64>> = queue
+        .songs()
+        .skip(playing + 1)
+        .map(|song| song.duration)
+        .collect();
+    let seconds = durations.iter().flatten().sum::<i64>();
+    let playing_length_unknown = !durations.is_empty()
+        && queue
+            .get(playing)
+            .is_some_and(|song| song.duration.is_none());
+    (
+        seconds as i32,
+        playing_length_unknown || durations.contains(&None),
+    )
+}
+
 /// Lists the queue on the now playing sheet from the work or song playing
 /// on, and above it the songs played before, with the covers it has shown
 /// before and the others once they come.
@@ -1383,10 +2088,17 @@ fn list_queue(ui: &AppWindow, browser: &browse::Shared, p: &mut Playing, playing
     p.listed = p.queue.rows(p.shown, QUEUE_SHOWN);
     let (previous, earlier) = p.queue.previous_rows(p.shown, PREVIOUS_SHOWN);
     p.previous = previous;
-    let lines: Vec<QueueLine> = p.listed.iter().map(|row| queue_line(p, row)).collect();
-    let before: Vec<QueueLine> = p.previous.iter().map(|row| queue_line(p, row)).collect();
+    let mut lines: Vec<QueueLine> = p.listed.iter().map(|row| queue_line(p, row)).collect();
+    let mut before: Vec<QueueLine> = p.previous.iter().map(|row| queue_line(p, row)).collect();
+    mark_selected(&mut lines, &selected_rows(p, &p.listed));
+    mark_selected(&mut before, &selected_rows(p, &p.previous));
+    ui.global::<QueueSelection>()
+        .set_count(p.queue.selected(playing_at(p)).len() as i32);
     let listed_to = p.listed.last().map_or(0, |row| row.songs.end);
     ui.set_queue_more((p.queue.len() - listed_to) as i32);
+    let (after_seconds, after_partial) = seconds_after(&p.queue, playing_at(p));
+    ui.set_queue_after_seconds(after_seconds);
+    ui.set_queue_after_partial(after_partial);
     ui.set_queue_earlier(earlier as i32);
     ui.set_shuffled(p.queue.shuffled());
     let model = Rc::new(VecModel::from(lines));
@@ -1468,6 +2180,7 @@ fn queue_line(p: &Playing, row: &Row) -> QueueLine {
         work: entry.work,
         expanded: entry.expanded,
         part: entry.part,
+        ..QueueLine::default()
     }
 }
 
@@ -1567,11 +2280,134 @@ fn announce(p: &Playing, index: Option<usize>, paused: bool, seconds: f64) {
     crate::media::show(&song.title, artists, !paused, duration, seconds);
 }
 
+/// What the media controls show of what plays, with the id of its cover.
+#[cfg(target_os = "macos")]
+fn controls_track(
+    p: &Playing,
+    index: Option<usize>,
+) -> Option<(String, crate::now_playing::Track, Option<String>)> {
+    use crate::now_playing::Track;
+    if let Some(tuned) = &p.station {
+        let track = Track {
+            title: tuned.station.name.clone(),
+            artist: LIVE_RADIO.into(),
+            album: String::new(),
+            duration: 0.0,
+            cover: None,
+            live: true,
+        };
+        return Some((format!("radio:{}", tuned.station.name), track, None));
+    }
+    let song = index.and_then(|index| p.queue.get(index))?;
+    let track = Track {
+        title: song.title.clone(),
+        artist: song.artist.clone().unwrap_or_default(),
+        album: song.album.clone().unwrap_or_default(),
+        duration: song.duration.unwrap_or_default() as f64,
+        cover: None,
+        live: false,
+    };
+    Some((song.id.clone(), track, song.cover_art.clone()))
+}
+
+/// Tells the Mac's media keys and Control Center what plays, the title and
+/// artist at once and the cover when it has come.
+#[cfg(target_os = "macos")]
+fn announce_to_controls(
+    browser: &browse::Shared,
+    playing: &Shared,
+    p: &mut Playing,
+    index: Option<usize>,
+    paused: bool,
+    seconds: f64,
+) {
+    let Some((id, track, cover)) = controls_track(p, index) else {
+        return hide_from_controls(p);
+    };
+    if !p.controls.announce(&id, &track, !paused, seconds) {
+        return;
+    }
+    if let Some(cover) = cover {
+        show_cover_on_controls(browser, playing, id, cover, track);
+    }
+}
+
+/// Fetches the cover `cover` of the track `id`, for the controls to show
+/// from a file: they are never given the server's address, which carries
+/// the account's credentials.
+#[cfg(target_os = "macos")]
+fn show_cover_on_controls(
+    browser: &browse::Shared,
+    playing: &Shared,
+    id: String,
+    cover: String,
+    track: crate::now_playing::Track,
+) {
+    let (browser, playing) = (browser.clone(), playing.clone());
+    slint::spawn_local(async move {
+        let Some(client) = browse::client(&browser) else {
+            return;
+        };
+        let bytes = match client
+            .get_cover_art(&cover, Some(CONTROLS_COVER_PIXELS))
+            .await
+        {
+            Ok(bytes) => bytes,
+            Err(problem) => return eprintln!("The cover for the media controls: {problem}"),
+        };
+        // A cover that comes after the controls were cleared or moved on
+        // would only leave a file behind.
+        if !playing.borrow().controls.shows(&id) {
+            return;
+        }
+        let path = match crate::desktop_media::store_cover(&cover, &bytes) {
+            Ok(path) => path,
+            Err(problem) => return eprintln!("The cover for the media controls: {problem}"),
+        };
+        let mut p = playing.borrow_mut();
+        let Some(status) = p.player.as_ref().map(Active::status) else {
+            return;
+        };
+        let track = crate::now_playing::Track {
+            cover: Some(path),
+            ..track
+        };
+        let playing = !(status.paused || status.ended);
+        p.controls
+            .cover_ready(&id, &track, playing, status.position);
+    })
+    .expect("the event loop is running");
+}
+
+/// Takes what was told to the media controls down, with the covers kept
+/// for them, and lets the keys go back to whichever app played last.
+#[cfg(target_os = "macos")]
+fn hide_from_controls(p: &mut Playing) {
+    p.controls.clear();
+    crate::desktop_media::remove_covers();
+}
+
+/// What a media key or Control Center's button asked for, done as the bar's
+/// own controls do it.
+#[cfg(target_os = "macos")]
+fn press(ui: &AppWindow, command: crate::now_playing::Command) {
+    use crate::now_playing::{Action, action};
+    match action(command, ui.get_playing_paused()) {
+        Some(Action::TogglePause) => ui.invoke_toggle_pause(),
+        Some(Action::Next) => ui.invoke_next_track(),
+        Some(Action::Previous) => ui.invoke_previous_track(),
+        Some(Action::Seek(seconds)) => ui.invoke_seek(seconds as f32),
+        None => {}
+    }
+}
+
 /// Takes up the queue saved on the server, paused on the bar where it left
 /// off, in place of anything from the account signed in before.
 fn restore(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
     #[cfg(target_os = "android")]
     crate::media::hide();
+    #[cfg(target_os = "macos")]
+    hide_from_controls(&mut playing.borrow_mut());
     #[cfg(not(target_family = "wasm"))]
     if let Some(server) = server(browser) {
         let sending = playing.borrow_mut().scrobbler.send_waiting(server);
@@ -1597,7 +2433,7 @@ fn restore(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
     };
     let (weak, browser, playing) = (ui.as_weak(), browser.clone(), playing.clone());
     slint::spawn_local(async move {
-        let saved = client.get_play_queue().await;
+        let saved = load_saved_queue(&client).await;
         let Some(ui) = weak.upgrade() else { return };
         let mut p = playing.borrow_mut();
         // Something played meanwhile, or another account signed in.
@@ -1613,10 +2449,7 @@ fn restore(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
             }
             _ => return,
         };
-        let index = queue
-            .current
-            .and_then(|id| queue.entry.iter().position(|song| song.id == id))
-            .unwrap_or(0);
+        let index = queue.current.unwrap_or(0).min(queue.entry.len() - 1);
         let seconds = queue.position.unwrap_or(0) as f64 / 1000.0;
         p.queue = Queue::new(queue.entry);
         p.queue.expand_works(&prefs::load().expanded_works);
@@ -1625,6 +2458,7 @@ fn restore(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
         ui.set_playing(true);
         ui.set_playing_paused(true);
         ui.set_playing_position(seconds as f32);
+        lyrics::follow(&ui);
         ui.set_playing_problem("".into());
         ui.set_playing_quality("".into());
         ui.set_playing_level(-1);
@@ -1633,6 +2467,40 @@ fn restore(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
         list_queue(&ui, &browser, &mut p, &playing);
     })
     .expect("the event loop is running");
+}
+
+/// A queue saved on the server, whichever way it names the song playing.
+struct SavedQueue {
+    entry: Vec<opensubsonic::Child>,
+    /// Where in `entry` the song playing is, if the server says.
+    current: Option<usize>,
+    /// Milliseconds into that song.
+    position: Option<i64>,
+}
+
+/// The queue saved on the server, by index where the server can, so a song
+/// queued twice resumes at the right one.
+async fn load_saved_queue(
+    client: &opensubsonic::Client,
+) -> opensubsonic::Result<Option<SavedQueue>> {
+    if client.supports(INDEX_BASED_QUEUE) {
+        let queue = client.get_play_queue_by_index().await?;
+        return Ok(queue.map(|queue| SavedQueue {
+            entry: queue.entry,
+            current: queue
+                .current_index
+                .and_then(|index| usize::try_from(index).ok()),
+            position: queue.position,
+        }));
+    }
+    let queue = client.get_play_queue().await?;
+    Ok(queue.map(|queue| SavedQueue {
+        current: queue
+            .current
+            .and_then(|id| queue.entry.iter().position(|song| song.id == id)),
+        entry: queue.entry,
+        position: queue.position,
+    }))
 }
 
 /// Saves the queue and where it is on the server, for any app to carry on
@@ -1652,7 +2520,7 @@ fn save(
         return;
     };
     let current = match index.and_then(|index| p.queue.get(index)) {
-        Some(song) => Some(song.id.clone()),
+        Some(song) => Some((index.expect("a song is at it"), song.id.clone())),
         None if p.queue.is_empty() => None,
         // Nothing playing, as without a device, would lose where it was.
         None => return,
@@ -1669,9 +2537,13 @@ fn save(
     let playing = playing.clone();
     slint::spawn_local(async move {
         let ids: Vec<&str> = ids.iter().map(String::as_str).collect();
-        let saved = client
-            .save_play_queue(&ids, current.as_deref(), position)
-            .await;
+        let saved = if client.supports(INDEX_BASED_QUEUE) {
+            let index = current.map(|(index, _)| index);
+            client.save_play_queue_by_index(&ids, index, position).await
+        } else {
+            let id = current.as_ref().map(|(_, id)| id.as_str());
+            client.save_play_queue(&ids, id, position).await
+        };
         // One lost on the way is made again with the next change. Only
         // OpenSubsonic's servers clear a queue, so turning that down says
         // nothing of saving one.
@@ -1824,7 +2696,9 @@ fn new_player(device: Option<String>, fetch: playback::Fetch) -> Player {
 
 #[cfg(not(any(target_os = "android", target_family = "wasm")))]
 fn new_player(device: Option<String>, fetch: playback::Fetch) -> Player {
-    Player::new(device, fetch)
+    let player = Player::new(device, fetch);
+    player.set_exclusive_devices(prefs::load().exclusive_devices);
+    player
 }
 
 /// The OpenSubsonic extension with which a server converts a song from
@@ -1844,21 +2718,35 @@ const TRANSCODE_OFFSET: &str = "transcodeOffset";
 pub(crate) fn fetch(client: Arc<Client>, downloads: offline::Downloads) -> playback::Fetch {
     let runtime = tokio::runtime::Handle::current();
     let folder = cache();
+    let decisions = transcode::Decisions::default();
     Box::new(move |track: &Track, seconds: f64| {
-        let (format, max_bit_rate) = quality::request(&prefs::load(), quality::connection());
+        let wanted = transcode::wanted(
+            &prefs::load(),
+            quality::connection(),
+            client.supports(quality::TRANSCODING),
+        );
         // A file that went missing since is streamed instead.
-        if let Some(path) = downloads.playable(&track.id, (format, max_bit_rate))
+        if let Some(path) = downloads.playable(&track.id, wanted.as_request())
             && let Ok(download) = playback::open_file(&path)
         {
             return Ok(download);
         }
-        let start = quality::stream_start(format, client.supports(TRANSCODE_OFFSET), seconds);
-        // A song played from its start is asked for as before, so its
-        // conversion keeps what makes it gapless.
-        let time_offset = start.filter(|&start| start > 0.0);
-        let mut stream = runtime
-            .block_on(client.stream(&track.id, format, max_bit_rate, time_offset))
-            .map_err(|e| format!("The track couldn't be fetched: {e}"))?;
+        let (mut stream, start) = match wanted {
+            transcode::Wanted::Asked(format, max_bit_rate) => {
+                let start =
+                    quality::stream_start(format, client.supports(TRANSCODE_OFFSET), seconds);
+                // A song played from its start is asked for as before, so its
+                // conversion keeps what makes it gapless.
+                let time_offset = start.filter(|&start| start > 0.0);
+                let stream = runtime
+                    .block_on(client.stream(&track.id, format, max_bit_rate, time_offset))
+                    .map_err(|e| format!("The track couldn't be fetched: {e}"))?;
+                (stream, start)
+            }
+            transcode::Wanted::Decided(level) => runtime.block_on(transcode::open(
+                &client, &decisions, &track.id, level, seconds,
+            ))?,
+        };
         let (download, mut fill) = playback::download(&folder, stream.size())
             .map_err(|e| format!("The track couldn't be saved to disk: {e}"))?;
         runtime.spawn(async move {
@@ -1928,6 +2816,13 @@ pub(crate) mod testing {
         super::show_devices(ui, &playing, found, system);
     }
 
+    /// Has the device found by the search for devices on the network, as
+    /// one would be once found.
+    pub(crate) fn find_network_device(device: network_output::Device) {
+        let (_, playing) = handles();
+        playing.borrow_mut().network_target = Some(device);
+    }
+
     /// Queues `songs` and shows the `index`th, as when the player moves on.
     pub(crate) fn show_song(ui: &AppWindow, songs: Vec<Child>, index: usize) {
         let (browser, playing) = handles();
@@ -1982,6 +2877,13 @@ pub(crate) mod testing {
         p.queue.songs().map(|song| song.starred.is_some()).collect()
     }
 
+    /// The stars each song queued is rated, in order.
+    pub(crate) fn rated_ids() -> Vec<Option<i64>> {
+        let (_, playing) = handles();
+        let p = playing.borrow();
+        p.queue.songs().map(|song| song.user_rating).collect()
+    }
+
     /// What is kept on this device, as the first window has it.
     pub(crate) fn downloads() -> offline::Downloads {
         browse::downloads(&handles().0)
@@ -2018,10 +2920,31 @@ pub(crate) mod testing {
         super::save(&browser, &playing.borrow(), &playing, Some(index), seconds);
     }
 
+    /// Asks the server for its extensions again, as a sign in does.
+    pub(crate) async fn ask_extensions() {
+        let (browser, _) = handles();
+        let client = browse::client(&browser).expect("signed in");
+        client.get_open_subsonic_extensions().await.expect("listed");
+    }
+
+    /// Asks the server for its extensions again and shows what they offer,
+    /// as a sign in does.
+    pub(crate) async fn offer_again(ui: &AppWindow) {
+        ask_extensions().await;
+        let (browser, _) = handles();
+        browse::signed_in(ui, &browser);
+    }
+
+    /// The song and second a restored queue waits to play from.
+    pub(crate) fn resume_point() -> Option<(usize, f64)> {
+        let (_, playing) = handles();
+        playing.borrow().resume
+    }
+
     /// What the player says, while there is one.
     pub(crate) fn player_status() -> Option<playback::Status> {
         let (_, playing) = handles();
-        playing.borrow().player.as_ref().map(Player::status)
+        playing.borrow().player.as_ref().map(Active::status)
     }
 
     /// Fetches the song `id` from `seconds` into it as the player does, once
@@ -2114,5 +3037,79 @@ mod tests {
         };
         assert_eq!(queue_entry(&queue, Some(0), &row), expected);
         assert!(!queue_entry(&queue, None, &row).current);
+    }
+
+    fn song(id: &str, duration: Option<i64>) -> Child {
+        serde_json::from_value(
+            serde_json::json!({ "id": id, "isDir": false, "title": id, "duration": duration }),
+        )
+        .unwrap()
+    }
+
+    fn queue(durations: &[Option<i64>]) -> Queue {
+        let songs = durations.iter().enumerate();
+        Queue::new(songs.map(|(i, d)| song(&i.to_string(), *d)).collect())
+    }
+
+    #[test]
+    fn exclusive_mode_is_an_entry_one_past_the_devices_where_it_is_offered() {
+        assert!(exclusive_entry(ExclusiveOffer::NotOffered, true, 3).is_none());
+        let offered = exclusive_entry(ExclusiveOffer::Offered, true, 3).unwrap();
+        assert_eq!(
+            (
+                offered.id.as_str(),
+                offered.label.as_str(),
+                offered.detail.as_str()
+            ),
+            ("3", "Exclusive mode", "")
+        );
+        assert!(offered.checked);
+        let in_use = exclusive_entry(ExclusiveOffer::InUseByAnotherApp, false, 3).unwrap();
+        assert_eq!(in_use.detail.as_str(), "In use by another app");
+        assert!(!in_use.checked);
+    }
+
+    #[test]
+    fn the_time_after_the_song_playing_sums_the_whole_queue() {
+        let mut q = queue(&[Some(10), Some(20), Some(30), Some(40)]);
+        assert_eq!(seconds_after(&q, 0), (90, false));
+        assert_eq!(seconds_after(&q, 3), (0, false), "nothing follows the last");
+        q.remove(2..3);
+        assert_eq!(seconds_after(&q, 0), (60, false), "a removal after it");
+        q.remove(0..1);
+        assert_eq!(seconds_after(&q, 0), (40, false), "a removal before it");
+        let mut q = queue(&[Some(10), Some(20), Some(30), Some(40)]);
+        q.move_to(3..4, 1);
+        assert_eq!(seconds_after(&q, 0), (90, false), "a move after it");
+        q.move_to(0..1, 4);
+        assert_eq!(
+            seconds_after(&q, 0),
+            (60, false),
+            "the one at the top moved last"
+        );
+        assert_eq!(seconds_after(&q, 2), (10, false), "a song change");
+    }
+
+    #[test]
+    fn a_song_without_a_length_makes_the_time_a_least() {
+        let q = queue(&[Some(10), None, Some(30)]);
+        assert_eq!(seconds_after(&q, 0), (30, true));
+        assert_eq!(seconds_after(&q, 2), (0, false), "past it, nothing follows");
+        assert_eq!(
+            seconds_after(&queue(&[Some(10), Some(20), Some(30)]), 1),
+            (30, false)
+        );
+    }
+
+    #[test]
+    fn the_song_playing_without_a_length_makes_the_time_a_least_when_songs_follow() {
+        let q = queue(&[Some(10), None, Some(600)]);
+        assert_eq!(
+            seconds_after(&q, 1),
+            (600, true),
+            "the rest of it is not known"
+        );
+        let last = queue(&[Some(10), None]);
+        assert_eq!(seconds_after(&last, 1), (0, false), "nothing follows it");
     }
 }

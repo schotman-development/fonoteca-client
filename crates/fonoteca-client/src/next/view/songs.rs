@@ -55,7 +55,7 @@ impl SongTable {
     /// Sorts by the heading at `heading`, or turns the order around when it already is.
     pub fn sort_by_heading(&mut self, heading: usize) {
         if let Some(&column) = self.drawn().get(heading) {
-            self.table.sort_on(column, COLUMNS[column].is_count);
+            self.table.click(column, COLUMNS[column].is_count, false);
         }
     }
 

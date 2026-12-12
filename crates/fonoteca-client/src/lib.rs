@@ -1,6 +1,8 @@
 slint::include_modules!();
 
+mod active;
 mod answers;
+mod appearance;
 #[cfg(any(target_os = "android", test))]
 mod back;
 #[cfg(target_os = "android")]
@@ -9,12 +11,15 @@ mod browse;
 #[cfg(target_family = "wasm")]
 mod browser_clock;
 mod catalogue;
+#[cfg(target_os = "macos")]
+mod desktop_media;
 #[cfg(not(target_family = "wasm"))]
 mod download_job;
 #[cfg(not(target_family = "wasm"))]
 mod downloads;
 #[cfg(not(target_family = "wasm"))]
 mod eq_graph;
+mod focus;
 #[cfg(target_family = "wasm")]
 mod fonts;
 #[cfg(not(target_family = "wasm"))]
@@ -22,12 +27,20 @@ mod headphones;
 mod logo_ink;
 mod loves;
 mod lyrics;
+#[cfg(target_os = "macos")]
+mod macos_colors;
 #[cfg(target_os = "android")]
 mod media;
 #[cfg(target_os = "android")]
 mod network;
+#[cfg(not(target_family = "wasm"))]
+mod network_outputs;
+#[cfg(not(target_family = "wasm"))]
+mod network_player;
 #[cfg(feature = "next")]
 mod next;
+#[cfg(any(target_os = "macos", test))]
+mod now_playing;
 mod offline;
 #[cfg(not(target_family = "wasm"))]
 mod opra;
@@ -42,13 +55,19 @@ mod queue;
 mod queue_drag;
 mod radio;
 mod rows;
+mod rules;
 #[cfg(not(target_family = "wasm"))]
 mod scrobble;
+mod smart;
 #[cfg(not(target_family = "wasm"))]
 mod sound;
 #[cfg(not(target_family = "wasm"))]
 mod sound_presets;
 mod store;
+#[cfg(not(target_family = "wasm"))]
+mod transcode;
+#[cfg(not(target_family = "wasm"))]
+mod volume;
 mod waveform;
 mod zone;
 
@@ -58,6 +77,7 @@ use std::sync::Arc;
 
 use opensubsonic::{Auth, Client, SignIn};
 use serde::{Deserialize, Serialize};
+use store::StoreError;
 
 /// How a seek bar draws its waveform, which the workbench's need too.
 pub use waveform::path as waveform_path;
@@ -169,6 +189,10 @@ fn resume(ui: &AppWindow, browser: &browse::Shared) {
             );
         }
         let Some(account) = account else {
+            // Said at the first step, not after a token has been typed.
+            if !store::is_available().await {
+                ui.set_secret_store_note(store::UNAVAILABLE_NOTE.into());
+            }
             ask_for_login(&ui, store::load_server().await);
             return;
         };
@@ -330,7 +354,7 @@ fn ask_for_login(ui: &AppWindow, server: Option<String>) {
 /// already there, and saves the account without them. The token goes
 /// first, so that a failure in between leaves it in both places and the
 /// next start tries again.
-async fn split_legacy_account(account: &mut Account) -> Result<(), String> {
+async fn split_legacy_account(account: &mut Account) -> Result<(), StoreError> {
     let legacy_token = account.legacy_listenbrainz.take();
     let server_is_apart = store::load_server().await.is_some();
     if legacy_token.is_none() && server_is_apart {
@@ -345,28 +369,41 @@ async fn split_legacy_account(account: &mut Account) -> Result<(), String> {
 }
 
 /// Asks ListenBrainz whether it accepts `token` and, when it does, keeps it.
-async fn connect_listenbrainz(token: String) -> Result<ListenBrainz, String> {
+/// Says whether it will be there at the next start: where no Secret Service
+/// runs it is kept for this session only.
+async fn connect_listenbrainz(token: String) -> Result<(ListenBrainz, bool), String> {
     let client = listenbrainz::Client::new(token.clone()).map_err(|e| e.to_string())?;
     let Some(user) = client.validate_token().await.map_err(|e| e.to_string())? else {
         return Err("ListenBrainz doesn't accept this token.".into());
     };
     let listenbrainz = ListenBrainz { token, user };
-    store::save_listenbrainz(listenbrainz.clone())
-        .await
-        .map_err(|e| {
-            format!(
-                "ListenBrainz accepts this token, but it couldn't be saved in {}: {e}",
-                store::PLACE
-            )
-        })?;
-    Ok(listenbrainz)
+    let remembered = token_is_saved(store::save_listenbrainz(listenbrainz.clone()).await)?;
+    if !remembered {
+        store::keep_listenbrainz_for_the_session(listenbrainz.clone());
+    }
+    Ok((listenbrainz, remembered))
+}
+
+/// Says whether the token is saved, from how saving it went. Where there is
+/// no secret store, a token that ListenBrainz accepted still connects, for
+/// this session. Any other failure refuses it, as the store may answer next
+/// time.
+fn token_is_saved(saved: Result<(), StoreError>) -> Result<bool, String> {
+    match saved {
+        Ok(()) => Ok(true),
+        Err(StoreError::Unavailable) => Ok(false),
+        Err(e) => Err(format!(
+            "ListenBrainz accepts this token, but it couldn't be saved in {}: {e}",
+            store::PLACE
+        )),
+    }
 }
 
 /// Runs `task` while the screen shows it is busy, then hands its result to
 /// `done`, or shows its error.
-fn run<T: 'static>(
+fn run<T: 'static, E: ToString>(
     ui: &AppWindow,
-    task: impl Future<Output = Result<T, String>> + 'static,
+    task: impl Future<Output = Result<T, E>> + 'static,
     done: impl FnOnce(&AppWindow, T) + 'static,
 ) {
     ui.set_busy(true);
@@ -378,7 +415,7 @@ fn run<T: 'static>(
         ui.set_busy(false);
         match result {
             Ok(value) => done(&ui, value),
-            Err(e) => ui.set_problem(e.into()),
+            Err(e) => ui.set_problem(e.to_string().into()),
         }
     })
     .expect("the event loop is running");
@@ -473,7 +510,7 @@ fn leave(
     let (browser, playing) = (browser.clone(), playing.clone());
     let task = async {
         last_send.await;
-        Ok(())
+        Ok::<_, String>(())
     };
     run(ui, task, move |ui, ()| {
         shows(ui, slint::SharedString::new());
@@ -518,8 +555,11 @@ fn finish(ui: &AppWindow, browser: &browse::Shared, account: Account, client: Cl
     ui.set_saved_note("Saving…".into());
     run(
         ui,
-        async move { Ok(store::save(account).await) },
+        async move { Ok::<_, String>(store::save(account).await) },
         |ui, saved| {
+            if saved == Err(StoreError::Unavailable) {
+                ui.set_secret_store_note(store::UNAVAILABLE_NOTE.into());
+            }
             let note = match saved {
                 Ok(()) => format!("Saved in {}.", store::PLACE),
                 Err(e) => format!("Not saved, so the next start asks again: {e}"),
@@ -541,6 +581,16 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     browser_clock::install();
 
     let ui = start()?;
+    // Desktop environments match the window to its .desktop file by this; it
+    // needs the window system, so only once the window exists.
+    #[cfg(target_os = "linux")]
+    slint::set_xdg_app_id("io.github.schotman_development.fonoteca")?;
+    // The window has to exist to be tagged, and run() would not return before it closes.
+    #[cfg(target_os = "macos")]
+    {
+        ui.show()?;
+        macos_colors::tag_windows_srgb();
+    }
     ui.run()?;
     #[cfg(not(target_family = "wasm"))]
     ui.invoke_event_loop_ended();
@@ -613,7 +663,9 @@ fn start() -> Result<AppWindow, slint::PlatformError> {
     let browser = browse::Shared::default();
     browse::wire(&ui, &browser);
     let playing = play::wire(&ui, &browser);
+    appearance::wire(&ui, &browser, &playing);
     waveform::wire(&ui);
+    lyrics::wire(&ui);
     #[cfg(not(target_family = "wasm"))]
     downloads::wire(&ui, &browser);
     #[cfg(target_os = "android")]
@@ -697,7 +749,7 @@ fn start() -> Result<AppWindow, slint::PlatformError> {
                     login,
                     legacy_listenbrainz: None,
                 };
-                Ok((name, account, client))
+                Ok::<_, String>((name, account, client))
             };
             run(&ui, task, move |ui, (name, account, client)| {
                 ui.set_server_name(name.into());
@@ -720,13 +772,20 @@ fn start() -> Result<AppWindow, slint::PlatformError> {
             let ui = weak.unwrap();
             let token = ui.get_listenbrainz_token().trim().to_owned();
             let (pending, browser) = (pending.clone(), browser.clone());
-            run(&ui, connect_listenbrainz(token), move |ui, listenbrainz| {
-                ui.set_listenbrainz_user(listenbrainz.user.into());
-                ui.set_listenbrainz_token("".into());
-                if let Some((account, client)) = pending.take() {
-                    finish(ui, &browser, account, client);
-                }
-            });
+            run(
+                &ui,
+                connect_listenbrainz(token),
+                move |ui, (listenbrainz, remembered)| {
+                    if !remembered {
+                        ui.set_secret_store_note(store::UNAVAILABLE_NOTE.into());
+                    }
+                    ui.set_listenbrainz_user(listenbrainz.user.into());
+                    ui.set_listenbrainz_token("".into());
+                    if let Some((account, client)) = pending.take() {
+                        finish(ui, &browser, account, client);
+                    }
+                },
+            );
         }
     });
 
@@ -843,7 +902,7 @@ mod tests {
     use std::io::{BufRead, BufReader, Write};
     use std::pin::Pin;
     use std::sync::Mutex;
-    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
+    use std::sync::atomic::{AtomicBool, AtomicU16, AtomicUsize, Ordering::Relaxed};
     use std::task::{Context, Poll};
     use std::time::{Duration, Instant};
 
@@ -912,6 +971,18 @@ mod tests {
         0, 0, 0, 181, 28, 12, 2, 0, 0, 0, 11, 73, 68, 65, 84, 120, 218, 99, 100, 96, 0, 0, 0, 6, 0,
         2, 48, 129, 208, 47, 0, 0, 0, 0, 73, 69, 78, 68, 174, 66, 96, 130,
     ];
+
+    /// How big a booklet page the mock draws: larger than the test's window,
+    /// and portrait, so a viewer that shows it at its own size is caught.
+    const PAGE_SIZE: (u32, u32) = (1400, 2000);
+
+    fn tall_page() -> Vec<u8> {
+        let mut png = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::new_rgba8(PAGE_SIZE.0, PAGE_SIZE.1)
+            .write_to(&mut png, image::ImageFormat::Png)
+            .expect("a blank picture encodes");
+        png.into_inner()
+    }
 
     const OK: &str = r#"{"subsonic-response":{"status":"ok","version":"1.16.1","type":"navidrome","serverVersion":"0.64.0","openSubsonic":true}}"#;
     const WRONG_PASSWORD: &str = r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":40,"message":"Wrong username or password"}}}"#;
@@ -988,6 +1059,9 @@ mod tests {
 
     /// The ids the server was asked to star.
     static STARRED: Mutex<Vec<String>> = Mutex::new(Vec::new());
+    /// What the server was asked to rate, as "id=stars". It refuses the song s1,
+    /// as an account without the comment role is.
+    static RATED: Mutex<Vec<String>> = Mutex::new(Vec::new());
     /// The songs of the playlist `WORKS`: the classical album's four
     /// movements of Symphony No. 5 together, its overture, then its second
     /// and third movements alone, numbered as Fonoteca numbers them.
@@ -1062,6 +1136,10 @@ mod tests {
     /// of the classical album a minute into the work's second movement, and
     /// no motion covers; and how many it was asked for.
     static QUEUED: AtomicBool = AtomicBool::new(false);
+    static INDEXED: AtomicBool = AtomicBool::new(false);
+    /// While set, the by-index queue lost its first song to the library, so
+    /// it is served without it and the index a place lower.
+    static LOST_FIRST: AtomicBool = AtomicBool::new(false);
     /// The play queues the server was asked to save, as `PLAYLIST_WRITES`
     /// has them; while set, it answers the next save as one restarting does,
     /// and every save as one that doesn't let the user.
@@ -1069,6 +1147,8 @@ mod tests {
     static SAVE_DOWN: AtomicBool = AtomicBool::new(false);
     static SAVE_REFUSED: AtomicBool = AtomicBool::new(false);
     static NO_MOTION: AtomicBool = AtomicBool::new(false);
+    /// While set, the server has analysed no song, so none sounds like another.
+    static NOTHING_SIMILAR: AtomicBool = AtomicBool::new(false);
     /// While set, the classical album's motion cover takes a while to come.
     static SLOW_MOTION: AtomicBool = AtomicBool::new(false);
     static MOTIONS_ASKED: AtomicUsize = AtomicUsize::new(0);
@@ -1086,6 +1166,8 @@ mod tests {
     /// While set, the server's genres are Fonoteca's first version, with no
     /// descriptions.
     static OLD_GENRES: AtomicBool = AtomicBool::new(false);
+    /// While set, the next ask for the first scan fails.
+    static SCAN_FAILS_ONCE: AtomicBool = AtomicBool::new(false);
     static SLOW_WAVEFORM: AtomicBool = AtomicBool::new(false);
     static WAVEFORMS_ASKED: AtomicUsize = AtomicUsize::new(0);
     /// How many scans were asked for; the server refuses the first. Whether
@@ -1118,6 +1200,10 @@ mod tests {
     /// Whether Road Trip has been edited on the server since: changed later,
     /// and Rope and Anchor in place of Fugue.
     static ROAD_TRIP_EDITED: AtomicBool = AtomicBool::new(false);
+    /// Whether the server has the smart playlist "Fugues" the editor made.
+    static SMART_MADE: AtomicBool = AtomicBool::new(false);
+    /// Whether the server lists Fonoteca's smart playlists among its extensions.
+    static SMART_OFFERED: AtomicBool = AtomicBool::new(false);
     /// The albums deleted on the server since, by id.
     static GONE_ALBUMS: Mutex<Vec<String>> = Mutex::new(Vec::new());
     /// Whether a playlist named Later Jams for joe was made elsewhere.
@@ -1174,6 +1260,16 @@ mod tests {
             .count()
     }
 
+    /// How often a page of the booklet `id` was asked for.
+    fn times_asked_for_page(id: &str) -> usize {
+        let id = format!("id={id}&");
+        let asked = ASKED.lock().unwrap();
+        asked
+            .iter()
+            .filter(|request| request.contains("getBookletPage") && request.contains(&id))
+            .count()
+    }
+
     /// Whether the server was asked for `method` after the last `write`.
     fn asked_after(write: &str, method: &str) -> bool {
         let (write, method) = (format!("{write} "), format!("{method} "));
@@ -1181,6 +1277,12 @@ mod tests {
         let last = |call: &str| asked.iter().rposition(|asked| asked.starts_with(call));
         last(&method) > last(&write)
     }
+
+    /// The smart playlist of the songs by Anna Bach, as the server keeps it,
+    /// and the one song it has.
+    const FUGUES: &str = r#""id":"p7","name":"Fugues","songCount":1,"duration":218,"created":"2024-03-01T00:00:00Z","changed":"2024-03-01T00:00:00Z","readonly":true,"smart":true,"smartRules":{"match":"all","rules":[{"field":"artist","operator":"is","value":"Anna Bach"}],"sort":{"by":"added","descending":true},"limit":500}"#;
+    const FUGUE: &str =
+        r#"{"id":"s9","isDir":false,"title":"Fugue","duration":218,"artist":"Anna Bach"}"#;
 
     /// A request's method and its arguments but the credentials.
     fn write_of(request: &str) -> String {
@@ -1204,6 +1306,11 @@ mod tests {
     /// When each of those was asked.
     static LISTENBRAINZ_AT: Mutex<Vec<Instant>> = Mutex::new(Vec::new());
     static LISTENBRAINZ_DOWN: AtomicBool = AtomicBool::new(false);
+    /// The status ListenBrainz refuses every call with, 401 for a token it
+    /// rejects or 429 for its rate limit; 0 for none.
+    static LISTENBRAINZ_REFUSES: AtomicU16 = AtomicU16::new(0);
+    /// The playlists the stand-in's list leaves out.
+    static PLAYLISTS_GONE: Mutex<Vec<&str>> = Mutex::new(Vec::new());
     /// Whether the stand-in answers for the playlist "later" after a pause, and
     /// whether it has answered, to show a tile's banner before the last's tracks.
     static LATER_SLOW: AtomicBool = AtomicBool::new(false);
@@ -1310,6 +1417,13 @@ mod tests {
         if LISTENBRAINZ_DOWN.load(Relaxed) {
             return reply("503 Service Unavailable", "text/plain", b"down");
         }
+        match LISTENBRAINZ_REFUSES.load(Relaxed) {
+            0 => {}
+            status => {
+                let status = format!("{status} Refused");
+                return reply(&status, "application/json", br#"{"error":"refused"}"#);
+            }
+        }
         let playlist = |title: &str, id: &str, patch: &str, tracks: &str| {
             // The weekly ones a week apart, the newest first.
             let date = match id {
@@ -1373,7 +1487,9 @@ mod tests {
         ];
         let target = line.split_whitespace().nth(1).unwrap_or_default();
         let body = if target == "/1/user/joe/playlists/createdfor" {
+            let gone = PLAYLISTS_GONE.lock().unwrap().clone();
             let all: Vec<String> = (lists.iter())
+                .filter(|(_, id, ..)| !gone.contains(id))
                 .map(|(title, id, patch, _)| playlist(title, id, patch, ""))
                 .collect();
             format!(
@@ -1504,6 +1620,24 @@ mod tests {
     /// of the Netherlands, one of Dutch jazz, two named News, the countries'
     /// names, three languages, one without a code, and a picture of each
     /// station.
+    static LRCLIB_ASKED: AtomicUsize = AtomicUsize::new(0);
+
+    /// LRCLIB with words for "Moonlit" only; its other songs are a 404.
+    fn lyrics_service(request: &str) -> Vec<u8> {
+        LRCLIB_ASKED.fetch_add(1, Relaxed);
+        if request.contains("track_name=Moonlit") && request.contains("duration=200") {
+            json(
+                r#"{"id":1,"instrumental":false,"plainLyrics":"Moon on the water\nUnder the stars","syncedLyrics":"[ar:Mara Lind]\n[00:01.00] Moon on the water\n[00:05.00] Under the stars"}"#,
+            )
+        } else {
+            reply(
+                "404 Not Found",
+                "application/json",
+                br#"{"message":"Failed to find specified track","name":"TrackNotFound","statusCode":404}"#,
+            )
+        }
+    }
+
     fn radio_directory(request: &str) -> Vec<u8> {
         let target = request.split_whitespace().nth(1).unwrap_or_default();
         let host = request
@@ -1694,6 +1828,11 @@ mod tests {
             } else {
                 ""
             };
+            let smart = if SMART_OFFERED.load(Relaxed) {
+                r#",{"name":"fonotecaSmartPlaylists","versions":[1]}"#
+            } else {
+                ""
+            };
             let motion = if NO_MOTION.load(Relaxed) {
                 ""
             } else {
@@ -1720,13 +1859,18 @@ mod tests {
                 r#"{"name":"fonotecaArtistBanner","versions":[1]},"#
             };
             let genre_versions = if OLD_GENRES.load(Relaxed) { "1" } else { "1,2" };
+            let indexed = if INDEXED.load(Relaxed) {
+                r#",{"name":"indexBasedQueue","versions":[1]}"#
+            } else {
+                ""
+            };
             let offset = if TRANSCODE_OFFSET.load(Relaxed) {
                 r#",{"name":"transcodeOffset","versions":[1]}"#
             } else {
                 ""
             };
             ok(&format!(
-                r#""openSubsonicExtensions":[{{"name":"songLyrics","versions":[1]}},{motion}{waveform}{compositions}{{"name":"fonotecaGenres","versions":[{genre_versions}]}},{banner}{{"name":"fonotecaRadioCatalogue","versions":[1,2]}}{by_id}{organized}{offset}]"#
+                r#""openSubsonicExtensions":[{{"name":"songLyrics","versions":[1]}},{motion}{waveform}{compositions}{{"name":"fonotecaGenres","versions":[{genre_versions}]}},{banner}{{"name":"fonotecaRadioCatalogue","versions":[1,2]}}{by_id}{organized}{offset}{indexed}{smart},{{"name":"sonicSimilarity","versions":[1]}},{{"name":"fonotecaBooklets","versions":[1]}},{{"name":"fonotecaArtistRelations","versions":[1]}}]"#
             ))
         } else if !["u=joe&", "u=eve&"]
             .iter()
@@ -1846,12 +1990,38 @@ mod tests {
                     r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":70,"message":"No such waveform."}}}"#,
                 )
             }
+        } else if request.contains("/rest/getAlbumBooklets") {
+            // Night Harbour comes with a three-page libretto and two scans.
+            ok(if id == Some("a1") {
+                r#""albumBooklets":{"albumId":"a1","item":[{"id":"bk-1","name":"Libretto","kind":"libretto","contentType":"application/pdf","size":1000,"pages":3},{"id":"bk-2","name":"Back cover","kind":"artwork","contentType":"image/jpeg","size":500},{"id":"bk-3","name":"Inlay","kind":"artwork","contentType":"image/png","size":500}]}"#
+            } else {
+                r#""albumBooklets":{"albumId":"x"}"#
+            })
+        } else if request.contains("/rest/getBookletPage") {
+            // The server can't draw the libretto's last page.
+            if id == Some("bk-2") && SCAN_FAILS_ONCE.swap(false, Relaxed) {
+                reply("500 Internal Server Error", "text/plain", b"")
+            } else if param("page") == Some("3") {
+                json(
+                    r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":0,"message":"The page could not be drawn."}}}"#,
+                )
+            } else {
+                reply("200 OK", "image/png", &tall_page())
+            }
         } else if request.contains("/rest/getAlbumInfo2") {
             let notes = r#""albumInfo":{"notes":"Recorded at sea &amp; on land.<br/><a href=\"https://example.org\">Read more</a>"}"#;
             match ALBUM_RENAMED.load(Relaxed) {
                 true => ok(&notes.replace("Recorded", "Remastered")),
                 false => ok(notes),
             }
+        } else if request.contains("/rest/getArtistRelations") {
+            ok(
+                r#""artistRelations":{"artistId":"r1","type":"person","members":[],"groups":[{"id":"r2","name":"Harbour Band","musicBrainzId":"mb-hb","begin":1963,"end":1965,"roles":["vocals","guitar"],"albumIds":["a1","gone"]},{"name":"Nobody Here","musicBrainzId":"mb-nh","begin":1992,"roles":[],"albumIds":[]}]}"#,
+            )
+        } else if request.contains("/rest/getArtistCovers") {
+            ok(
+                r#""artistCovers":{"album":[{"id":"cv1","name":"Mara, Sung by Ove","artist":"Ove Strand","artistId":"r2","songCount":1,"duration":200,"created":"2022-01-01T00:00:00Z","coveredSongIds":["s1"]}]}"#,
+            )
         } else if request.contains("/rest/getArtistInfo2") {
             ok(
                 r#""artistInfo2":{"biography":"<p>Mara Lind sings.</p>","similarArtist":[{"id":"r2","name":"Ove Strand"},{"id":"","name":"Nobody Here"}]}"#,
@@ -1895,6 +2065,14 @@ mod tests {
             ok(&format!(r#""album":{{{},"song":{songs}}}"#, album_now()))
         } else if request.contains("/rest/getSong") && id == Some("t1") {
             ok(&format!(r#""song":{HARBOUR_LIGHTS}"#))
+        } else if request.contains("/rest/getSonicSimilarTracks") {
+            ok(if NOTHING_SIMILAR.load(Relaxed) {
+                r#""sonicMatch":[]"#
+            } else {
+                r#""sonicMatch":[{"entry":{"id":"sim1","isDir":false,"title":"Alike","albumId":"z1","album":"Tide Tables","artist":"Mara Lind","duration":100},"similarity":0.9}]"#
+            })
+        } else if request.contains("/rest/getSong") && id == Some("s1") {
+            ok(r#""song":{"id":"s1","isDir":false,"title":"Harbour Lights","duration":252}"#)
         } else if request.contains("/rest/getSong") && id == Some("t2") {
             ok(
                 r#""song":{"id":"t2","parent":"d2","isDir":false,"title":"Rope and Anchor","duration":218}"#,
@@ -2012,8 +2190,12 @@ mod tests {
                 }
                 false => "",
             };
+            let smart = match SMART_MADE.load(Relaxed) {
+                true => format!(",{{{FUGUES}}}"),
+                false => String::new(),
+            };
             ok(&format!(
-                r#""playlists":{{"playlist":[{{{road_trip}}},{{"id":"p2","name":"Empty","songCount":0,"duration":0,"created":"2024-01-01T00:00:00Z","changed":"2024-01-01T00:00:00Z","readonly":true}}{later_jams}]}}"#
+                r#""playlists":{{"playlist":[{{{road_trip}}},{{"id":"p2","name":"Empty","songCount":0,"duration":0,"created":"2024-01-01T00:00:00Z","changed":"2024-01-01T00:00:00Z","readonly":true}}{later_jams}{smart}]}}"#
             ))
         } else if request.contains("/rest/getPlaylist") && id == Some("p2") {
             ok(
@@ -2062,6 +2244,12 @@ mod tests {
         } else if request.contains("/rest/changePassword") {
             USER_WRITES.lock().unwrap().push(write_of(request));
             json(OK)
+        } else if request.contains("/rest/createSmartPlaylist") {
+            PLAYLIST_WRITES.lock().unwrap().push(write_of(request));
+            SMART_MADE.store(true, Relaxed);
+            ok(&format!(r#""playlist":{{{FUGUES},"entry":[{FUGUE}]}}"#))
+        } else if request.contains("/rest/getPlaylist") && id == Some("p7") {
+            ok(&format!(r#""playlist":{{{FUGUES},"entry":[{FUGUE}]}}"#))
         } else if ["create", "update", "delete"]
             .iter()
             .any(|change| request.contains(&format!("/rest/{change}Playlist")))
@@ -2160,6 +2348,18 @@ mod tests {
                 false => SCROBBLES.lock().unwrap().push(told),
             }
             json(OK)
+        } else if request.contains("/rest/getPlayQueueByIndex") {
+            // The same song twice: the id alone can't say which is playing.
+            let song = |id: &str| {
+                format!(r#"{{"id":"{id}","isDir":false,"title":"Song {id}","duration":200}}"#)
+            };
+            let (entries, index) = match LOST_FIRST.load(Relaxed) {
+                true => ([song("d2"), song("d1")].join(","), 1),
+                false => ([song("d1"), song("d2"), song("d1")].join(","), 2),
+            };
+            ok(&format!(
+                r#""playQueueByIndex":{{"currentIndex":{index},"position":7000,"username":"joe","changed":"2024-01-01T00:00:00Z","changedBy":"test","entry":[{entries}]}}"#
+            ))
         } else if request.contains("/rest/savePlayQueue") {
             SAVES.lock().unwrap().push(write_of(request));
             if SAVE_DOWN.swap(false, Relaxed) {
@@ -2195,6 +2395,18 @@ mod tests {
                 FIRST_COVERS.lock().unwrap().extend(id.map(str::to_owned));
             }
             reply("200 OK", "image/png", PNG)
+        } else if request.contains("/rest/setRating") {
+            let stars = param("rating").unwrap_or_default();
+            RATED
+                .lock()
+                .unwrap()
+                .push(format!("{}={stars}", id.unwrap_or_default()));
+            if id == Some("s1") {
+                return json(
+                    r#"{"subsonic-response":{"status":"failed","version":"1.16.1","error":{"code":50,"message":"Not allowed"}}}"#,
+                );
+            }
+            json(OK)
         } else if request.contains("/rest/unstar")
             || (request.contains("/rest/star") && id == Some("w5"))
         {
@@ -2258,6 +2470,48 @@ mod tests {
         assert_eq!(name("joe"), Ok("navidrome 0.64.0".to_owned()));
         let wrong = name("ann").unwrap_err();
         assert!(wrong.contains("40"), "{wrong}");
+    }
+
+    #[test]
+    fn a_token_without_a_secret_service_connects_for_the_session() {
+        assert_eq!(token_is_saved(Ok(())), Ok(true));
+        assert_eq!(token_is_saved(Err(StoreError::Unavailable)), Ok(false));
+    }
+
+    #[test]
+    fn a_token_is_refused_when_the_store_failed_for_another_reason() {
+        let refused = token_is_saved(Err(StoreError::Failed("the prompt was dismissed".into())));
+        let refused = refused.unwrap_err();
+        assert!(refused.contains("couldn't be saved"), "{refused}");
+        assert!(!refused.contains("Secret Service"), "{refused}");
+    }
+
+    #[test]
+    fn the_note_shows_on_each_step_that_takes_a_secret_and_in_settings() {
+        i_slint_backend_testing::init_no_event_loop();
+        let ui = AppWindow::new().unwrap();
+        let shows_note = |ui: &AppWindow| {
+            let note = store::UNAVAILABLE_NOTE;
+            let found = ui
+                .root_element()
+                .query_descendants()
+                .match_accessible_role(AccessibleRole::Text)
+                .match_predicate(move |text| text.accessible_label().is_some_and(|l| l == note))
+                .find_first();
+            found.is_some()
+        };
+        for step in [Step::Server, Step::SignIn, Step::Listenbrainz] {
+            ui.set_step(step);
+            assert!(!shows_note(&ui), "{step:?} shows it without a cause");
+            ui.set_secret_store_note(store::UNAVAILABLE_NOTE.into());
+            assert!(shows_note(&ui), "{step:?} lacks the note");
+            ui.set_secret_store_note("".into());
+        }
+        ui.set_step(Step::Done);
+        ui.set_page(Page::Setting);
+        ui.set_shown_id("listenbrainz".into());
+        ui.set_secret_store_note(store::UNAVAILABLE_NOTE.into());
+        assert!(shows_note(&ui), "Settings lacks the note");
     }
 
     /// Ready on its second poll, so the event loop runs other tasks in between.
@@ -2525,6 +2779,18 @@ mod tests {
         button(ui, label).invoke_accessible_default_action();
     }
 
+    /// Picks the tab of a tab bar named `label`, which gives the bar the keys.
+    fn pick_tab(ui: &AppWindow, label: &str) {
+        let label = label.to_owned();
+        ui.root_element()
+            .query_descendants()
+            .match_accessible_role(AccessibleRole::Tab)
+            .match_predicate(move |tab| tab.accessible_label().is_some_and(|l| l == label))
+            .find_first()
+            .expect("no such tab")
+            .invoke_accessible_default_action();
+    }
+
     /// Opens the page's Sort menu, moves its choice one entry along with
     /// `key`, as the arrow keys do, and closes it.
     async fn move_sort_choice(ui: &AppWindow, key: slint::platform::Key) {
@@ -2651,6 +2917,7 @@ mod tests {
         let _runtime = runtime.enter();
         let server = serve(flaky);
         *browse::DIRECTORY_ROOT.lock().unwrap() = format!("{}/json/", serve(radio_directory));
+        *lyrics::LRCLIB_ROOT.lock().unwrap() = format!("{}/api/", serve(lyrics_service));
         let statistics = serve(listenbrainz_statistics);
         *browse::LISTENBRAINZ_ROOTS.lock().unwrap() =
             (format!("{statistics}/1/"), format!("{statistics}/"));
@@ -2874,6 +3141,75 @@ mod tests {
             wait_for("all albums", || ui.get_tiles().row_count() == 100).await;
             assert_eq!(links(&ui)[0], "album:a1");
             assert_eq!(LISTS.load(Relaxed), lists);
+
+            // The Add filter menu puts the field picked in the group it was
+            // opened in, at the root and inside a group of its own.
+            let focus = ui.global::<FocusState>();
+            // Only what is in the window can be pressed, and the panel is tall.
+            ui.window().set_size(slint::LogicalSize::new(1100.0, 2400.0));
+            click(&ui, "Focus");
+            let rows = || -> Vec<(i32, i32, String)> {
+                let mut found = Vec::new();
+                for band in focus.get_bands().iter() {
+                    for row in band.rows.iter() {
+                        found.push((row.depth, row.kind, row.title.to_string()));
+                    }
+                }
+                found
+            };
+            let pick = |menu: &str, field: &'static str| {
+                click(&ui, menu);
+                ui.root_element()
+                    .query_descendants()
+                    .match_predicate(move |row| row.accessible_label().is_some_and(|l| l == field))
+                    .find_first()
+                    .unwrap_or_else(|| panic!("{field} is not in the menu"))
+                    .invoke_accessible_default_action();
+            };
+            let before = rows();
+            pick("Add filter", "Compilation");
+            let root_added = rows();
+            assert_eq!(root_added.len(), before.len() + 1);
+            assert_eq!(root_added[..before.len()], before);
+            let compilation = root_added.last().unwrap().clone();
+            assert_eq!((compilation.1, compilation.2.as_str()), (4, "Compilation"));
+            click(&ui, "Add group");
+            // The group's own button is drawn once the panel has been.
+            idle(Duration::from_millis(50)).await;
+            pick("Add filter to this group", "Version");
+            let nested = rows();
+            assert_eq!(nested.len(), root_added.len() + 2);
+            assert_eq!(nested[..root_added.len()], root_added);
+            let (group, version) = (&nested[nested.len() - 2], &nested[nested.len() - 1]);
+            assert_eq!(group.1, 0, "the group comes before what it holds");
+            assert_eq!((version.1, version.2.as_str()), (2, "Version"));
+            assert!(version.0 > compilation.0, "Version is in the group, not at the root");
+
+            // A saved set is the one picked in the Saved filters menu, not the
+            // first nor the last: the menu closes with its rows, and a pick
+            // read after that is the first one.
+            focus.invoke_saved_saved("First".into());
+            pick("Add filter", "Explicit");
+            focus.invoke_saved_saved("Second".into());
+            let second = rows();
+            pick("Add filter", "Title");
+            focus.invoke_saved_saved("Third".into());
+            let third = rows();
+            focus.invoke_defaults_restored();
+            assert_ne!(rows(), second);
+            pick("Saved filters", "Second");
+            assert_eq!(rows(), second);
+            assert_ne!(rows(), third);
+            focus.invoke_defaults_restored();
+
+            // The closed bar lists the saved sets too.
+            click(&ui, "Focus");
+            assert!(!focus.get_open());
+            focus.invoke_saved_saved("Closed".into());
+            assert!(focus.get_saved().iter().any(|name| name == "Closed"));
+            pick("Saved filters", "Closed");
+            focus.invoke_defaults_restored();
+            ui.window().set_size(slint::LogicalSize::new(1100.0, 760.0));
 
             // Once a tile is selected, a click selects another, or lets a
             // selected one go, instead of opening it.
@@ -3342,6 +3678,7 @@ mod tests {
                     title: format!("{name} ({pcm})"),
                     kind: playback::OutputKind::Unknown,
                     same_as: Vec::new(),
+                    exclusive: playback::ExclusiveOffer::NotOffered,
                 }
             };
             let (speakers, dac) = (device("alsa:hw:CARD=PCH,DEV=0", "Speakers"), device("alsa:hw:CARD=DAC,DEV=0", "USB DAC"));
@@ -3402,6 +3739,22 @@ mod tests {
             click(&ui, "Delete preset");
             assert!(prefs::load().sound_presets.is_empty());
             assert!(prefs::load().device_presets.is_empty());
+            // Each output keeps its own volume and mute, and has them back
+            // when it is chosen again; a device first used starts at full.
+            ui.invoke_choose_output(0);
+            ui.invoke_set_volume(40);
+            assert_eq!((ui.get_volume_percent(), ui.get_volume_muted()), (40, false));
+            ui.invoke_choose_output(1);
+            assert_eq!(ui.get_volume_percent(), 100, "the DAC was never turned down");
+            ui.invoke_set_volume(70);
+            ui.invoke_toggle_mute();
+            assert_eq!((ui.get_volume_percent(), ui.get_volume_muted()), (70, true));
+            ui.invoke_choose_output(0);
+            assert_eq!((ui.get_volume_percent(), ui.get_volume_muted()), (40, false));
+            ui.invoke_choose_output(1);
+            assert_eq!((ui.get_volume_percent(), ui.get_volume_muted()), (70, true));
+            assert_eq!(prefs::load().volumes.len(), 2);
+            ui.invoke_choose_output(0);
             ui.invoke_back();
             assert_eq!(ui.get_page(), Page::Settings);
             click(&ui, "Library");
@@ -3798,7 +4151,7 @@ mod tests {
             ui.invoke_clear_selection();
             click(&ui, "Mara Lind");
             wait_for("her page", || {
-                ui.get_page() == Page::Artist && ui.get_tiles().row_count() == 1
+                ui.get_page() == Page::Artist && ui.get_artist_albums().row_count() == 1
             })
             .await;
             // What the server says about her, her top songs by her id, and
@@ -3811,10 +4164,14 @@ mod tests {
             wait_for("her biography", || ui.get_about() != "").await;
             assert_eq!(ui.get_about(), "Mara Lind sings.");
             assert_eq!(ui.get_about_short(), "Mara Lind sings.");
+            wait_for("her similar artists", || ui.get_similar_artists().row_count() == 2).await;
+            // The Overview asks for no relations, so shows none.
+            assert_eq!(ui.get_artist_groups().row_count(), 0);
+            assert_eq!(ui.get_artist_covers().row_count(), 0);
             let similar: Vec<(String, String)> = ui
-                .get_similar()
+                .get_similar_artists()
                 .iter()
-                .map(|name| (name.label.into(), name.link.into()))
+                .map(|tile| (tile.title.into(), tile.link.into()))
                 .collect();
             assert_eq!(
                 similar,
@@ -3823,6 +4180,82 @@ mod tests {
                     ("Nobody Here".to_owned(), String::new())
                 ]
             );
+            assert_eq!(ui.get_artist_tab(), 0);
+            // The tab bar keeps the keys across the page's reload on each
+            // tab it picks, so the arrow keys, Home and End go on moving.
+            pick_tab(&ui, "Overview");
+            for (key, tab) in [
+                (slint::platform::Key::RightArrow, 1),
+                (slint::platform::Key::RightArrow, 2),
+                (slint::platform::Key::LeftArrow, 1),
+                (slint::platform::Key::End, 2),
+                (slint::platform::Key::Home, 0),
+            ] {
+                press(&ui, key);
+                wait_for("the tab the key moved to", || ui.get_artist_tab() == tab).await;
+            }
+            wait_for("her top songs again", || ui.get_tracks().row_count() == 2).await;
+            // The About tab has her biography and nothing the Overview has;
+            // the Releases tab her albums, grouped. Each is a link of its
+            // own, which back and forward step through.
+            ui.invoke_artist_tab_picked(1);
+            wait_for("the About tab", || ui.get_artist_tab() == 1 && ui.get_about() != "").await;
+            assert_eq!(ui.get_about(), "Mara Lind sings.");
+            assert_eq!(ui.get_header_title(), "Mara Lind");
+            assert_eq!(ui.get_tracks().row_count(), 0);
+            assert_eq!(ui.get_similar_artists().row_count(), 0);
+            // Her groups come in the background, the years and roles under
+            // the name, a link only where the library has the group.
+            wait_for("her groups", || ui.get_artist_groups().row_count() == 2).await;
+            let groups: Vec<(String, String, Vec<String>)> = ui
+                .get_artist_groups()
+                .iter()
+                .map(|tile| {
+                    let lines = tile.names.iter().map(|name| name.label.into()).collect();
+                    (tile.title.into(), tile.link.into(), lines)
+                })
+                .collect();
+            assert_eq!(
+                groups,
+                [
+                    (
+                        "Harbour Band".to_owned(),
+                        "artist:r2".to_owned(),
+                        vec!["1963-65 \u{b7} vocals, guitar".to_owned()]
+                    ),
+                    (
+                        "Nobody Here".to_owned(),
+                        String::new(),
+                        vec!["since 1992".to_owned()]
+                    )
+                ]
+            );
+            assert_eq!(ui.get_artist_members().row_count(), 0);
+            assert_eq!(ui.get_artist_group_grids().row_count(), 0);
+            ui.invoke_artist_tab_picked(2);
+            wait_for("the Releases tab", || ui.get_artist_albums().row_count() == 1).await;
+            assert_eq!(ui.get_artist_tab(), 2);
+            // A grid for the group in the library, with the albums of hers
+            // the library has, and the albums that cover her songs.
+            wait_for("her group's grid", || ui.get_artist_group_grids().row_count() == 1).await;
+            let grid = ui.get_artist_group_grids().row_data(0).unwrap();
+            assert_eq!(grid.title, "With Harbour Band");
+            assert_eq!(grid.tiles.row_count(), 1);
+            assert_eq!(grid.tiles.row_data(0).unwrap().link, "album:a1");
+            wait_for("her covers", || ui.get_artist_covers().row_count() == 1).await;
+            assert_eq!(ui.get_artist_covers_title(), "Covers of Mara Lind\u{2019}s songs");
+            assert_eq!(ui.get_artist_covers().row_data(0).unwrap().link, "album:cv1");
+            assert_eq!(ui.get_artist_groups().row_count(), 0);
+            assert_eq!(ui.get_artist_singles().row_count(), 0);
+            assert!(!ui.get_artist_no_releases());
+            assert_eq!(ui.get_tracks().row_count(), 0);
+            ui.invoke_back();
+            wait_for("the About tab again", || ui.get_artist_tab() == 1).await;
+            ui.invoke_back();
+            wait_for("the Overview again", || {
+                ui.get_artist_tab() == 0 && ui.get_tracks().row_count() == 2
+            })
+            .await;
             click(&ui, "Albums");
             assert_eq!(ui.get_tiles().row_count(), 100);
 
@@ -4117,22 +4550,26 @@ mod tests {
             assert_eq!((found.title.as_str(), found.link.as_str()), ("Road Trip", "playlist:p1"));
             ui.invoke_back();
             ui.invoke_show_section(11);
-            wait_for("the playlist", || ui.get_tracks().row_count() == 2).await;
+            wait_for("the playlist", || ui.get_track_lines().row_count() == 2).await;
             assert_eq!(ui.get_page(), Page::Playlist);
             assert_eq!(ui.get_section(), 11);
             assert_eq!(ui.get_header_title(), "Road Trip");
             assert_eq!(ui.get_header_facts(), "For the car · 2 tracks, 8 minutes");
-            // Each track with its artists, then its album.
-            let tracks: Vec<Track> = ui.get_tracks().iter().collect();
-            let links = |track: &Track| -> Vec<String> {
-                track.names.iter().map(|name| name.link.into()).collect()
+            // A row of the table for each song, with its artists and album
+            // linked where the server gives their ids, and its place on the
+            // playlist.
+            let lines: Vec<TrackLine> = ui.get_track_lines().iter().collect();
+            let artists = |line: &TrackLine| -> Vec<String> {
+                line.artists.iter().map(|name| name.link.into()).collect()
             };
-            assert_eq!(tracks[0].title, "Harbour Lights");
-            assert_eq!(links(&tracks[0]), ["artist:r1", "album:a1"]);
-            assert_eq!(tracks[0].split, 1);
-            assert!(tracks[0].loved);
-            assert_eq!(links(&tracks[1]), [""]);
-            assert!(!tracks[1].loved);
+            assert_eq!(lines[0].title, "Harbour Lights");
+            assert_eq!(artists(&lines[0]), ["artist:r1"]);
+            assert_eq!(lines[0].album.link, "album:a1");
+            assert!(lines[0].loved);
+            assert!(artists(&lines[1]).is_empty());
+            assert_eq!(lines[1].album.link, "");
+            assert!(!lines[1].loved);
+            assert_eq!((lines[0].position, lines[1].position), (0, 1));
             // Songs go in the playlists the server doesn't call read-only.
             let targets: Vec<(String, String)> = ui
                 .get_playlist_targets()
@@ -4145,21 +4582,21 @@ mod tests {
             // asked for again.
             let writes = || PLAYLIST_WRITES.lock().unwrap().clone();
             PLAYLIST_WRITES.lock().unwrap().clear();
-            ui.invoke_select_track(0, false);
-            ui.invoke_select_track(1, false);
+            ui.invoke_select_line(0, false);
+            ui.invoke_select_line(1, false);
             assert_eq!(ui.get_selected_tiles(), 2);
             let playlists_asked = times_asked("getPlaylist");
             ui.invoke_remove_from_playlist(0);
             assert_eq!(ui.get_selected_tiles(), 1, "the song taken off is no longer picked");
-            assert_eq!(ui.get_tracks().row_count(), 1);
-            assert_eq!(ui.get_tracks().row_data(0).unwrap().title, "Fugue");
-            assert!(ui.get_tracks().row_data(0).unwrap().selected);
+            assert_eq!(ui.get_track_lines().row_count(), 1);
+            assert_eq!(ui.get_track_lines().row_data(0).unwrap().title, "Fugue");
+            assert!(ui.get_track_lines().row_data(0).unwrap().selected);
             ui.invoke_clear_selection();
             wait_for("the track taken off", || {
                 writes() == ["updatePlaylist playlistId=p1&songIndexToRemove=0"]
             })
             .await;
-            wait_for("the playlist again", || ui.get_tracks().row_count() == 2).await;
+            wait_for("the playlist again", || ui.get_track_lines().row_count() == 2).await;
             assert!(times_asked("getPlaylist") > playlists_asked, "not the one kept from before");
             // Changed elsewhere within the hour, the playlist shows as kept,
             // and a track taken off there by its place is looked for in the
@@ -4168,14 +4605,14 @@ mod tests {
             ROAD_TRIP_EDITED.store(true, Relaxed);
             let playlists_asked = times_asked("getPlaylist");
             ui.invoke_open("playlist:p1".into());
-            wait_for("the playlist kept", || ui.get_tracks().row_count() == 2).await;
+            wait_for("the playlist kept", || ui.get_track_lines().row_count() == 2).await;
             assert_eq!(times_asked("getPlaylist"), playlists_asked, "kept within the hour");
-            assert_eq!(ui.get_tracks().row_data(1).unwrap().title, "Fugue");
+            assert_eq!(ui.get_track_lines().row_data(1).unwrap().title, "Fugue");
             PLAYLIST_WRITES.lock().unwrap().clear();
             ui.invoke_remove_from_playlist(1);
-            assert_eq!(ui.get_tracks().row_count(), 1);
+            assert_eq!(ui.get_track_lines().row_count(), 1);
             wait_for("the playlist as the server has it", || {
-                (ui.get_tracks().row_data(1)).is_some_and(|track| track.title == "Rope and Anchor")
+                (ui.get_track_lines().row_data(1)).is_some_and(|line| line.title == "Rope and Anchor")
             })
             .await;
             assert!(writes().is_empty(), "nothing taken off");
@@ -4200,7 +4637,7 @@ mod tests {
             play_selection(&ui, || ui.invoke_select_tile(0, false), &["s1", "s9"]).await;
             ui.invoke_open("playlist:p1".into());
             wait_for("Road Trip as the server has it", || {
-                (ui.get_tracks().row_data(1)).is_some_and(|track| track.title == "Fugue")
+                (ui.get_track_lines().row_data(1)).is_some_and(|line| line.title == "Fugue")
             })
             .await;
             // A new name shows at once; one the server refuses goes back.
@@ -4233,7 +4670,7 @@ mod tests {
             MOVED.store(false, Relaxed);
             ui.invoke_open("playlist:p1".into());
             wait_for("Road Trip again", || {
-                ui.get_tracks().row_count() == 2
+                ui.get_track_lines().row_count() == 2
                     && ui
                         .get_playlist_targets()
                         .iter()
@@ -4241,7 +4678,7 @@ mod tests {
             })
             .await;
             // A song of the playlist on screen added to it.
-            ui.invoke_add_track_to_playlist(1, "p1".into());
+            ui.invoke_add_line_to_playlist(1, "p1".into());
             wait_for("the song added", || {
                 writes().last().map(String::as_str)
                     == Some("updatePlaylist playlistId=p1&songIdToAdd=s9")
@@ -4250,35 +4687,64 @@ mod tests {
             wait_for("the notice", || ui.get_notice() != "").await;
             assert_eq!(ui.get_notice(), "Added 1 track to Road Trip.");
             ui.set_notice("".into());
-            // Movements of a whole work are its row and their rows; the
-            // second and third of four, and the overture, stay songs.
+            // Every song is a row of its own, in the playlist's order until a
+            // heading is clicked. A sorted table keeps each row's place on
+            // the playlist, which taking a song off goes by, and a click on
+            // the sorted heading twice more goes back to the playlist's order.
             ui.invoke_open("playlist:p5".into());
-            wait_for("the playlist of works", || ui.get_tracks().row_count() == 7).await;
-            let rows: Vec<(String, i32, bool)> = ui
-                .get_tracks()
-                .iter()
-                .map(|track| (track.work.to_string(), track.work_tracks, track.part))
+            wait_for("the playlist of works", || ui.get_track_lines().row_count() == 7).await;
+            let shown = || -> Vec<(String, i32)> {
+                (ui.get_track_lines().iter())
+                    .map(|line| (line.title.to_string(), line.position))
+                    .collect()
+            };
+            let in_order = shown();
+            assert_eq!(in_order.iter().map(|(_, at)| *at).collect::<Vec<_>>(), [0, 1, 2, 3, 4, 5, 6]);
+            let title = (ui.get_track_columns().iter())
+                .position(|column| column.title == "Title")
+                .unwrap();
+            ui.invoke_sort_tracks(title as i32);
+            let sorted = shown();
+            let mut by_title: Vec<String> = in_order.iter().map(|(name, _)| name.to_lowercase()).collect();
+            by_title.sort();
+            let sorted_titles = |rows: &[(String, i32)]| -> Vec<String> {
+                rows.iter().map(|(name, _)| name.to_lowercase()).collect()
+            };
+            assert_eq!(sorted_titles(&sorted), by_title);
+            for (name, at) in &sorted {
+                assert_eq!(*name, in_order[*at as usize].0, "a row keeps its song's place");
+            }
+            assert_eq!(crate::prefs::load().playlist_sort.as_deref(), Some("Title"));
+            assert_ne!(sorted, in_order);
+            // The songs play in the order shown.
+            let to_play = play::testing::page_song_ids(&ui);
+            assert_eq!(to_play.len(), 7);
+            assert_eq!(to_play, ["c3", "c1", "c2", "c2", "c7", "c7", "c5"]);
+            // The same song twice stays two rows, told apart by place.
+            let twice: Vec<i32> = (sorted.iter())
+                .filter(|(name, _)| name.contains("II. Andante"))
+                .map(|(_, at)| *at)
                 .collect();
-            let row = |work: &str, tracks: i32, part: bool| (work.to_owned(), tracks, part);
-            assert_eq!(
-                rows,
-                [
-                    row("Symphony No. 5", 4, true),
-                    row("", 0, true),
-                    row("", 0, true),
-                    row("", 0, true),
-                    row("", 0, false),
-                    row("", 0, false),
-                    row("", 0, false)
-                ]
-            );
-            // A song inside the work leaves the playlist by its own place.
+            assert_eq!(twice, [1, 5]);
+            ui.invoke_sort_tracks(title as i32);
+            assert_eq!(shown()[0].0, "Symphony No. 5: IV. Allegro", "turned around");
+            ui.invoke_sort_tracks(title as i32);
+            assert_eq!(shown(), in_order, "back to the playlist's order");
+            assert_eq!(crate::prefs::load().playlist_sort, None);
+            // A song leaves the playlist by its own place, whatever row it
+            // is on.
+            ui.invoke_sort_tracks(title as i32);
+            let (_, first_at) = shown()[0].clone();
+            assert_eq!(first_at, 4, "the overture");
             PLAYLIST_WRITES.lock().unwrap().clear();
-            ui.invoke_remove_from_playlist(2);
-            wait_for("the movement removed", || {
-                writes() == ["updatePlaylist playlistId=p5&songIndexToRemove=2"]
+            ui.invoke_remove_from_playlist(first_at);
+            wait_for("the song removed", || {
+                writes() == [format!("updatePlaylist playlistId=p5&songIndexToRemove={first_at}")]
             })
             .await;
+            ui.invoke_sort_tracks(title as i32);
+            ui.invoke_sort_tracks(title as i32);
+            assert_eq!(crate::prefs::load().playlist_sort, None);
             // A selected album goes in a playlist song by song, and the
             // selection is let go.
             ui.invoke_open("albums".into());
@@ -4338,7 +4804,7 @@ mod tests {
             ui.invoke_create_playlist("  ".into());
             ui.invoke_create_playlist("Mix".into());
             wait_for("the new playlist", || {
-                ui.get_page() == Page::Playlist && ui.get_tracks().row_count() == 2
+                ui.get_page() == Page::Playlist && ui.get_track_lines().row_count() == 2
             })
             .await;
             assert_eq!(writes()[sent..], ["createPlaylist name=Mix"]);
@@ -4349,8 +4815,62 @@ mod tests {
                 writes().last().map(String::as_str),
                 Some("deletePlaylist id=p3")
             );
+            // A smart playlist is made in the editor from the rules typed, whose
+            // songs it shows as they are typed; it is a tile of its own kind
+            // and its page has no songs to change.
+            ui.invoke_open("playlists".into());
+            let buttons = |label: &str| -> Vec<ElementHandle> {
+                let label = label.to_owned();
+                (ui.root_element().query_descendants())
+                    .match_accessible_role(AccessibleRole::Button)
+                    .match_predicate(move |button| button.accessible_label().is_some_and(|l| l == label))
+                    .find_all()
+            };
+            let open_playlists_menus = || buttons("Playlists").iter().for_each(|menu| menu.invoke_accessible_default_action());
+            assert!(!ui.get_smart_offered(), "the server doesn't say it has them");
+            open_playlists_menus();
+            assert!(buttons("New smart playlist").is_empty());
+            press(&ui, slint::platform::Key::Escape);
+            SMART_OFFERED.store(true, Relaxed);
+            play::testing::offer_again(&ui).await;
+            assert!(ui.get_smart_offered());
+            ui.invoke_open("playlists".into());
+            open_playlists_menus();
+            buttons("New smart playlist").last().expect("the menu offers it").invoke_accessible_default_action();
+            wait_for("the editor", || ui.get_page() == Page::Smart).await;
+            SMART_OFFERED.store(false, Relaxed);
+            assert_eq!(ui.get_smart_count(), "Add a rule to see its songs.");
+            assert!(!ui.get_smart_can_save());
+            ui.invoke_smart_field_picked(0, 1);
+            ui.invoke_smart_value_edited(0, "Anna Bach".into());
+            ui.invoke_smart_name_edited("Fugues".into());
+            wait_for("the songs the rules pick", || ui.get_smart_count() == "1 song, 3 minutes 38 seconds").await;
+            assert_eq!(ui.get_smart_preview().row_data(0).unwrap(), "Fugue - Anna Bach");
+            assert!(ui.get_smart_can_save());
+            let sent = writes().len();
+            ui.invoke_smart_save();
+            wait_for("the smart playlist", || {
+                ui.get_page() == Page::Playlist && ui.get_smart_playlist()
+            })
+            .await;
+            let made = &writes()[sent..];
+            assert!(made[0].starts_with("createSmartPlaylist name=Fugues&rules="), "{made:?}");
+            assert_eq!(ui.get_header_title(), "Fugues");
+            assert!(ui.get_header_facts().contains("Artist is Anna Bach"));
+            assert!(!ui.get_playlist_editable());
+            wait_for("its song", || ui.get_track_lines().row_count() == 1).await;
+            ui.invoke_open("playlists".into());
+            wait_for("its tile", || ui.get_tiles().iter().any(|tile| tile.smart)).await;
+            ui.invoke_open("playlist:p7".into());
+            wait_for("the smart playlist again", || ui.get_smart_playlist()).await;
+            SMART_MADE.store(false, Relaxed);
+            ui.invoke_delete_playlist();
+            wait_for("the playlists", || ui.get_page() == Page::Playlists).await;
+            assert_eq!(writes().last().map(String::as_str), Some("deletePlaylist id=p7"));
+            play::testing::offer_again(&ui).await;
+            assert!(!ui.get_smart_offered());
             ui.invoke_open("playlist:p1".into());
-            wait_for("the playlist", || ui.get_tracks().row_count() == 2).await;
+            wait_for("the playlist", || ui.get_track_lines().row_count() == 2).await;
             click(&ui, "Account");
             assert_eq!(ui.get_section(), -1);
             // Shown again at once, while they are asked for again.
@@ -4360,6 +4880,7 @@ mod tests {
             click(&ui, "Albums");
             assert_eq!(ui.get_tiles().row_count(), 100);
 
+            SCAN_FAILS_ONCE.store(true, Relaxed);
             click(&ui, "Night Harbour");
             wait_for("the album", || ui.get_tracks().row_count() == 2).await;
             assert_eq!(ui.get_page(), Page::Album);
@@ -4367,7 +4888,97 @@ mod tests {
             wait_for("the notes", || ui.get_about() != "").await;
             assert_eq!(ui.get_about(), "Recorded at sea & on land.\nRead more");
             assert_eq!(ui.get_about_short(), "Recorded at sea & on land.");
-            let at = usize::try_from(ui.get_section()).unwrap();
+            // The credits come with the tracks: the one artist the songs
+            // name, on the song that names them, numbered by disc and track.
+            // The server gave them no id, so the tile opens nothing.
+            let credits = ui.get_credits();
+            assert_eq!(credits.row_count(), 1);
+            let artist = credits.row_data(0).unwrap();
+            let lines: Vec<String> = artist.names.iter().map(|name| name.label.to_string()).collect();
+            assert_eq!((artist.title.as_str(), artist.link.as_str()), ("Mara Lind", ""));
+            assert_eq!(lines, ["Artist · Track 2.1"]);
+            // The albums that sound like its songs, from the server's matches.
+            wait_for("the similar albums", || ui.get_similar_albums().row_count() == 1).await;
+            let similar = ui.get_similar_albums().row_data(0).unwrap();
+            assert_eq!((similar.title.as_str(), similar.link.as_str()), ("Tide Tables", "album:z1"));
+            // Its booklets, each with its first page, and a viewer that turns
+            // the pages, stops at the ends and says when one can't be drawn.
+            wait_for("the booklets", || ui.get_booklets().row_count() == 2).await;
+            let libretto = ui.get_booklets().row_data(0).unwrap();
+            assert_eq!(libretto.names.row_data(0).unwrap().label, "Libretto · 3 pages");
+            let scans = ui.get_booklets().row_data(1).unwrap();
+            assert_eq!(scans.title, "Scans");
+            assert_eq!(scans.names.row_data(0).unwrap().label, "2 pages");
+            // The scans' tile asks again after its first page failed, and the
+            // second scan waits until it is paged to.
+            wait_for("the first pages", || {
+                // Nothing is drawn in a test, and the shelf is only built,
+                // and says what it shows, once something looks for it.
+                let _ = ui.root_element().query_descendants().find_all();
+                ui.get_booklets().iter().all(|tile| tile.cover.size().width > 0)
+            })
+            .await;
+            assert!(!SCAN_FAILS_ONCE.load(Relaxed));
+            assert!(times_asked_for_page("bk-2") >= 2);
+            assert_eq!(times_asked_for_page("bk-3"), 0);
+            ui.invoke_open_booklet("booklet:0".into());
+            wait_for("the first page", || ui.get_booklet_page().size().width > 0).await;
+            assert_eq!(ui.get_booklet_position(), "1 of 3");
+            assert!(!ui.get_booklet_can_go_back() && ui.get_booklet_can_go_on());
+            // The whole page is in view: the picture is the viewer's area, in
+            // the window and above the player bar, though the page itself is
+            // larger than the window.
+            let page = ui.get_booklet_page().size();
+            assert_eq!((page.width, page.height), PAGE_SIZE);
+            let shown = ui
+                .root_element()
+                .query_descendants()
+                .match_accessible_role(AccessibleRole::Image)
+                .match_predicate(|image| {
+                    image.accessible_label().is_some_and(|l| l.starts_with("Libretto"))
+                })
+                .find_first()
+                .expect("no page in the viewer");
+            let (shown_at, shown_size) = (shown.absolute_position(), shown.size());
+            let window = ui.window().size().to_logical(ui.window().scale_factor());
+            assert!(
+                shown_size.width > 300.0 && shown_size.width <= window.width,
+                "the page is {} wide in a window {} wide",
+                shown_size.width,
+                window.width
+            );
+            assert!(
+                shown_size.height > 300.0 && shown_at.y + shown_size.height <= window.height,
+                "the page ends at {} in a window {} high",
+                shown_at.y + shown_size.height,
+                window.height
+            );
+            press(&ui, slint::platform::Key::LeftArrow);
+            assert_eq!(ui.get_booklet_position(), "1 of 3", "the first page is the start");
+            press(&ui, slint::platform::Key::RightArrow);
+            press(&ui, slint::platform::Key::RightArrow);
+            wait_for("the notice", || ui.get_booklet_notice() != "").await;
+            assert_eq!(ui.get_booklet_position(), "3 of 3");
+            assert_eq!(ui.get_booklet_notice(), "The server could not draw this page");
+            assert!(ui.get_booklet_can_go_back() && !ui.get_booklet_can_go_on());
+            press(&ui, slint::platform::Key::LeftArrow);
+            wait_for("the page back", || ui.get_booklet_notice() == "" && ui.get_booklet_page().size().width > 0).await;
+            assert_eq!(ui.get_booklet_position(), "2 of 3");
+            press(&ui, slint::platform::Key::Escape);
+            assert!(!ui.get_booklet_open());
+            ui.invoke_open_booklet("booklet:0".into());
+            assert_eq!(ui.get_booklet_position(), "2 of 3", "opened again where it was left");
+            press(&ui, slint::platform::Key::Escape);
+            ui.invoke_open_booklet("booklet:1".into());
+            wait_for("the first scan", || ui.get_booklet_page().size().width > 0).await;
+            assert_eq!(ui.get_booklet_position(), "1 of 2");
+            press(&ui, slint::platform::Key::RightArrow);
+            wait_for("the second scan", || !ui.get_booklet_loading()).await;
+            assert_eq!(ui.get_booklet_position(), "2 of 2");
+            assert_eq!(ui.get_booklet_notice(), "");
+            assert!(times_asked_for_page("bk-3") > 0);
+            press(&ui, slint::platform::Key::Escape);
+            let at =usize::try_from(ui.get_section()).unwrap();
             assert_eq!(ui.get_sections().row_data(at).unwrap(), "Albums", "an album is among the albums");
             assert_eq!(ui.get_header_title(), "Night Harbour");
             assert_eq!(ui.get_header_facts(), "2021 · Folk · 2 tracks, 8 minutes");
@@ -4388,14 +4999,53 @@ mod tests {
             wait_for("the refused unstar", || ui.get_page_problem() != "").await;
             assert!(ui.get_tracks().iter().all(|track| track.loved));
 
+            // A rating shows at once and is sent, a press on the rating takes
+            // it back, and the album's own goes by its id. A server that
+            // refuses it, as for an account without the comment role, gets the
+            // stars put back and the controls taken away.
+            assert!(ui.get_may_rate());
+            let problem_before = ui.get_page_problem();
+            ui.invoke_rate_track(1, 4);
+            assert_eq!(ui.get_tracks().row_data(1).unwrap().rating, 4);
+            wait_for("the rating sent", || *RATED.lock().unwrap() == ["s2=4"]).await;
+            ui.invoke_rate_track(1, 4);
+            assert_eq!(ui.get_tracks().row_data(1).unwrap().rating, 0);
+            wait_for("the rating taken back", || RATED.lock().unwrap().len() == 2).await;
+            assert_eq!(RATED.lock().unwrap()[1], "s2=0");
+            ui.invoke_rate_header(3);
+            assert_eq!(ui.get_header_rating(), 3);
+            wait_for("the album's rating sent", || RATED.lock().unwrap().len() == 3).await;
+            assert_eq!(RATED.lock().unwrap()[2], "a1=3");
+            // On a phone all five stars are in sight, each at the full
+            // touch size.
+            ui.window().set_size(slint::LogicalSize::new(412.0, 915.0));
+            idle(Duration::from_millis(400)).await;
+            for stars in ["1 star", "2 stars", "3 stars", "4 stars", "5 stars"] {
+                let label = format!("Rate Night Harbour {stars}");
+                let star = find(&ui, &label).unwrap_or_else(|| panic!("{label} in sight"));
+                assert!(star.size().height >= 48.0, "{label} is {:?}", star.size());
+            }
+            ui.window().set_size(slint::LogicalSize::new(1100.0, 760.0));
+            idle(Duration::from_millis(400)).await;
+            assert!(ui.get_may_rate());
+            ui.invoke_rate_track(0, 2);
+            assert_eq!(ui.get_tracks().row_data(0).unwrap().rating, 2);
+            wait_for("the refused rating", || !ui.get_may_rate()).await;
+            assert_eq!(ui.get_tracks().row_data(0).unwrap().rating, 0, "put back");
+            assert_eq!(
+                ui.get_page_problem(),
+                problem_before,
+                "no problem for an account that may not rate"
+            );
+
             click(&ui, "Mara Lind");
             wait_for("the artist", || {
-                ui.get_page() == Page::Artist && ui.get_tiles().row_count() == 1
+                ui.get_page() == Page::Artist && ui.get_artist_albums().row_count() == 1
             })
             .await;
             assert_eq!(ui.get_header_title(), "Mara Lind");
             assert_eq!(
-                ui.get_tiles()
+                ui.get_artist_albums()
                     .row_data(0)
                     .unwrap()
                     .names
@@ -4415,7 +5065,7 @@ mod tests {
             assert_eq!(times_asked("getAlbum"), albums + 1);
             assert!(ui.get_tracks().row_data(1).unwrap().loved);
             click(&ui, "Forward");
-            wait_for("the artist again", || ui.get_tiles().row_count() == 1).await;
+            wait_for("the artist again", || ui.get_artist_albums().row_count() == 1).await;
             assert_eq!(ui.get_page(), Page::Artist);
             assert!(!ui.get_can_go_forward());
             ui.invoke_forward();
@@ -4435,7 +5085,7 @@ mod tests {
             ALBUM_RENAMED.store(true, Relaxed);
             SLOW_ALBUM.store(true, Relaxed);
             let only_tile = |title: &str| {
-                let tiles = ui.get_tiles();
+                let tiles = ui.get_artist_albums();
                 tiles.row_count() == 1 && tiles.row_data(0).unwrap().title == title
             };
             click(&ui, "Forward");
@@ -4773,6 +5423,7 @@ mod tests {
                                 title: "Speakers (hw:CARD=PCH,DEV=0)".into(),
                                 kind: playback::OutputKind::Speaker,
                                 same_as: Vec::new(),
+                                exclusive: playback::ExclusiveOffer::NotOffered,
                             },
                             playback::OutputDevice {
                                 id: dac.into(),
@@ -4782,6 +5433,7 @@ mod tests {
                                 title: "USB DAC (hw:CARD=DAC,DEV=0)".into(),
                                 kind: playback::OutputKind::Usb,
                                 same_as: vec![merged_away.into()],
+                                exclusive: playback::ExclusiveOffer::NotOffered,
                             },
                         ],
                         system.map(str::to_owned),
@@ -4858,6 +5510,61 @@ mod tests {
                     assert_eq!(marked(), [true, false], "{width}px");
                     wait_for("the devices listed again", || !listed().contains(&"USB DAC".to_owned())).await;
                 }
+                // A device on the network is listed beside the sound devices
+                // with its own icon and says what does not apply to it. Played
+                // to, it is the one marked, but never the choice kept: the
+                // sound device chosen before stays the one saved.
+                choose_saved(Some(speakers));
+                let kitchen = playback::OutputDevice {
+                    id: "network:cast:9f8e".into(),
+                    key: "network:cast:9f8e".into(),
+                    name: "Kitchen".into(),
+                    detail: "No sound processing, leveling or bit-perfect".into(),
+                    title: "Kitchen".into(),
+                    kind: playback::OutputKind::Network(playback::NetworkProtocol::Cast),
+                    same_as: Vec::new(),
+                    exclusive: playback::ExclusiveOffer::NotOffered,
+                };
+                let list_with_kitchen = || {
+                    play::testing::show_devices(
+                        &ui,
+                        vec![
+                            playback::OutputDevice {
+                                id: speakers.into(),
+                                key: speakers.into(),
+                                name: "Speakers".into(),
+                                detail: String::new(),
+                                title: "Speakers".into(),
+                                kind: playback::OutputKind::Speaker,
+                                same_as: Vec::new(),
+                                exclusive: playback::ExclusiveOffer::NotOffered,
+                            },
+                            kitchen.clone(),
+                        ],
+                        Some(speakers.to_owned()),
+                    );
+                };
+                list_with_kitchen();
+                assert_eq!(listed(), ["Speakers", "Kitchen"]);
+                assert_eq!(ui.get_output_devices().row_data(1).unwrap().icon, icons.get_cast());
+                assert_eq!(marked(), [true, false]);
+                play::testing::find_network_device(network_output::Device {
+                    protocol: network_output::Protocol::Cast,
+                    id: "9f8e".into(),
+                    name: "Kitchen".into(),
+                    model: None,
+                    address: std::net::Ipv4Addr::LOCALHOST,
+                    port: 8009,
+                });
+                ui.invoke_choose_output(1);
+                assert_eq!(marked(), [false, true]);
+                assert_eq!(ui.get_output_icon(), icons.get_cast());
+                assert_eq!(crate::prefs::load().output_device.as_deref(), Some(speakers));
+                list_with_kitchen();
+                assert_eq!(marked(), [false, true], "listed again, the one played to stays marked");
+                ui.invoke_choose_output(0);
+                assert_eq!(marked(), [true, false]);
+                assert_eq!(ui.get_output_icon(), icons.get_loudspeaker());
                 // A choice saved as a route that was folded into another is
                 // that other.
                 choose_saved(Some(merged_away));
@@ -5037,10 +5744,11 @@ mod tests {
                     "4:31".to_owned(),
                 ];
                 let title_menu = format!("More for {}", long("A song title"));
-                let bar_labels: Vec<String> = [&labels[..1], &labels[2..]]
-                    .concat()
-                    .into_iter()
-                    .chain(["Sound device", "Sound processing", "Lyrics", "Queue", title_menu.as_str()].map(String::from))
+                let heart = format!("Love {}", long("A song title"));
+                let bar_labels: Vec<String> = labels
+                    .iter()
+                    .cloned()
+                    .chain(["Sound device", "Sound processing", "Lyrics", "Queue", heart.as_str(), title_menu.as_str()].map(String::from))
                     .collect();
                 for (width, height) in [(412.0, 915.0), (800.0, 1280.0), (900.0, 760.0), (1100.0, 760.0), (1600.0, 900.0)] {
                     ui.window().set_size(slint::LogicalSize::new(width, height));
@@ -5054,7 +5762,7 @@ mod tests {
                         });
                         idle(Duration::from_millis(100)).await;
                     }
-                    let mut boxes: Vec<_> = if docked { &bar_labels[..] } else { &labels[..] }
+                    let boxes: Vec<_> = if docked { &bar_labels[..] } else { &labels[..] }
                         .iter()
                         .map(|label| {
                             let element = ui
@@ -5069,15 +5777,6 @@ mod tests {
                             (label, element.absolute_position(), element.size())
                         })
                         .collect();
-                    if docked {
-                        let row = ui
-                            .root_element()
-                            .query_descendants()
-                            .match_inherits("NameChips")
-                            .find_first()
-                            .unwrap_or_else(|| panic!("no artists at {width}"));
-                        boxes.push((&long_names[0], row.absolute_position(), row.size()));
-                    }
                     for (i, (one, at, size)) in boxes.iter().enumerate() {
                         for (other, other_at, other_size) in &boxes[i + 1..] {
                             let apart = at.x + size.width <= other_at.x
@@ -5330,7 +6029,8 @@ mod tests {
             assert_eq!(work(6), none());
             assert_eq!(row(6), ("IV. Allegro", to(&[]), 0, true, false));
             // On a phone the rows wrap, and the page still scrolls to the end
-            // of the last one, above the bottom bar.
+            // of its last shelf, above the bottom bar.
+            wait_for("the similar albums", || ui.get_similar_albums().row_count() == 1).await;
             let bottom_bar = 64.0;
             let window = ui.window();
             window.set_size(slint::LogicalSize::new(360.0, 640.0));
@@ -5339,11 +6039,11 @@ mod tests {
                 delta_x: 0.0,
                 delta_y: -100000.0,
             });
-            let last = button(&ui, "IV. Allegro");
+            let last = button(&ui, "Tide Tables");
             let bottom = last.absolute_position().y + last.size().height;
             assert!(
                 (600.0 - bottom_bar..=640.0 - bottom_bar).contains(&bottom),
-                "the last row ends at {bottom}"
+                "the last shelf ends at {bottom}"
             );
             window.set_size(slint::LogicalSize::new(1100.0, 760.0));
             // Red or blue, as far as encoding lets them be.
@@ -5860,7 +6560,7 @@ mod tests {
             assert!(loved(&ui, 0));
             assert!(!loved(&ui, 1));
             ui.invoke_open("playlist:p1".into());
-            wait_for("the playlist", || ui.get_tracks().row_count() == 2).await;
+            wait_for("the playlist", || ui.get_track_lines().row_count() == 2).await;
             click_heart(&ui, false);
             wait_for("the star", || {
                 STARRED.lock().unwrap().contains(&"s9".to_owned())
@@ -6049,15 +6749,15 @@ mod tests {
             assert!(loved(&ui, 0) && loved(&ui, 1));
             // ...nor a playlist song's on the unloved symphony.
             ui.invoke_open("playlist:p1".into());
-            wait_for("the playlist", || ui.get_tracks().row_count() == 2).await;
+            wait_for("the playlist", || ui.get_track_lines().row_count() == 2).await;
             let fugue = ui
-                .get_tracks()
+                .get_track_lines()
                 .iter()
                 .position(|song| song.title == "Fugue")
                 .unwrap() as i32;
             let refused = REFUSED.load(Relaxed);
-            ui.invoke_toggle_love(fugue);
-            ui.invoke_toggle_love(fugue);
+            ui.invoke_toggle_line_love(fugue);
+            ui.invoke_toggle_line_love(fugue);
             click(&ui, "Compositions");
             wait_for("the song's refused unstar", || {
                 REFUSED.load(Relaxed) > refused
@@ -6183,8 +6883,37 @@ mod tests {
             assert_eq!(track_picks(&ui), [false, true]);
             ui.invoke_clear_selection();
             assert_eq!(track_picks(&ui), [false, false]);
+            // A track row's menu starts a radio: its song, then the songs
+            // that sound like it, in place of the queue; and says so when
+            // none has been analysed, leaving the queue as it is.
+            let song_menu = format!("More for {top}");
+            let queued = opensubsonic::Child {
+                id: "q1".into(),
+                title: "Song".into(),
+                ..Default::default()
+            };
+            play::testing::show_song(&ui, vec![queued], 0);
+            NOTHING_SIMILAR.store(true, Relaxed);
+            click(&ui, &song_menu);
+            click(&ui, "Start radio");
+            assert!(!ui.get_working().is_empty(), "a spinner while it looks");
+            wait_for("the nothing yet notice", || ui.get_notice() == "Nothing to compare yet.").await;
+            assert!(ui.get_working().is_empty());
+            assert_eq!(play::testing::queued_ids().0, ["q1"]);
+            NOTHING_SIMILAR.store(false, Relaxed);
+            click(&ui, &song_menu);
+            click(&ui, "Start radio");
+            wait_for("the radio queued", || play::testing::queued_ids().0 == ["s1", "sim1"]).await;
+            // An album's radio plays the album, then songs like it.
+            ui.invoke_queue_link("album:a1".into(), "radio".into());
+            wait_for("the album's radio queued", || {
+                play::testing::queued_ids().0 == ["s1", "s2", "sim1"]
+            })
+            .await;
+            play::testing::clear(&ui);
             // A finger held on a name under the title picks the row too. The
-            // page's header names the artists as well, above the rows.
+            // page's header names the artists as well, above the rows, and
+            // the credits and similar albums below them.
             let artist = ui.get_tracks().row_data(1).unwrap().names.row_data(0).unwrap().label;
             let names = ui
                 .root_element()
@@ -6193,7 +6922,7 @@ mod tests {
                 .match_predicate(move |link| link.accessible_label().is_some_and(|l| l == artist))
                 .find_all();
             ui.global::<Input>().set_touch(true);
-            hold(&ui, middle(names.last().unwrap()), 0.0, 800).await;
+            hold(&ui, middle(&names[2]), 0.0, 800).await;
             ui.global::<Input>().set_touch(false);
             ui.global::<Input>().set_finger(false);
             assert_eq!(track_picks(&ui), [false, true]);
@@ -6700,8 +7429,8 @@ mod tests {
                 scroll_page_at(&again, 200.0, -150.0);
             }
             assert!(sees(night), "the lists come into view");
-            // The dots are under the rows.
-            scroll_page_at(&again, 200.0, -300.0);
+            // The dots are under the rows, and the note on how old they are.
+            scroll_page_at(&again, 200.0, -340.0);
             idle(Duration::from_millis(100)).await;
             let enabled = |label: &str| button(&again, label).accessible_enabled();
             let dots = || ["Top albums", "Top artists", "Top genres"].map(|title| button(&again, title).accessible_item_selected() == Some(true));
@@ -6945,6 +7674,33 @@ mod tests {
             again.set_can_play(true);
             again.set_playing(true);
             again.set_playing_duration(200.0);
+            // The volume slider says its volume, and an arrow's step is five.
+            again.set_has_sound(true);
+            let volumes = Rc::new(RefCell::new(Vec::new()));
+            again.on_set_volume({
+                let volumes = volumes.clone();
+                move |percent| volumes.borrow_mut().push(percent)
+            });
+            again.set_volume_percent(40);
+            let volume_slider = again
+                .root_element()
+                .query_descendants()
+                .match_accessible_role(AccessibleRole::Slider)
+                .match_predicate(|slider| slider.accessible_label().is_some_and(|l| l == "Volume 40 %"))
+                .find_first()
+                .expect("the bar's slider says its volume");
+            volume_slider.invoke_accessible_increment_action();
+            assert_eq!(*volumes.borrow(), [45]);
+            // One wheel event is one percent, whatever its delta: up is
+            // louder, down quieter.
+            for delta_y in [15.0, 120.0, -15.0, -120.0] {
+                again.window().dispatch_event(WindowEvent::PointerScrolled {
+                    position: middle(&volume_slider),
+                    delta_x: 0.0,
+                    delta_y,
+                });
+            }
+            assert_eq!(*volumes.borrow(), [45, 41, 41, 39, 39]);
             let seek_bar = || {
                 again
                     .root_element()
@@ -7351,7 +8107,7 @@ mod tests {
             // banner its tile has, while the last playlist's tracks are still
             // being fetched.
             ui.invoke_open("createdfor:trip".into());
-            wait_for("the playlist's tracks", || ui.get_tracks().row_count() == 1).await;
+            wait_for("the playlist's tracks", || ui.get_track_lines().row_count() == 1).await;
             assert_eq!(ui.get_created_for_kind(), "");
             assert!(mix_banner(&ui).is_none());
             wait_for("its kind", || ui.get_created_for_kind() == "Weekly Jams").await;
@@ -7398,11 +8154,11 @@ mod tests {
             idle(Duration::from_millis(300)).await;
             assert_eq!(covers(), [false, true, false]);
             // The page and the shelf each fetched the trip playlist's tracks, the
-            // shelf the others'; Home showed the shelf as kept within the hour
-            // and asked for nothing.
+            // shelf the others'; each visit to Home asks the list again, and
+            // fetches no playlist the list doesn't say changed.
             let asked = LISTENBRAINZ_ASKED.lock().unwrap().clone();
             let list = "GET /1/user/joe/playlists/createdfor HTTP/1.1 token=true";
-            assert_eq!(asked.iter().filter(|line| *line == list).count(), 1);
+            assert!(asked.iter().any(|line| line == list));
             let mut fetched: Vec<&str> = (asked.iter())
                 .filter_map(|line| line.strip_prefix("GET /1/playlist/"))
                 .collect();
@@ -7456,7 +8212,7 @@ mod tests {
             SEARCHES.store(0, Relaxed);
             let asked = LISTENBRAINZ_ASKED.lock().unwrap().len();
             ui.invoke_open("createdfor:daily".into());
-            wait_for("the playlist", || ui.get_tracks().row_count() == 4).await;
+            wait_for("the playlist", || ui.get_track_lines().row_count() == 4).await;
             assert_eq!(ui.get_header_title(), "Daily Jams for joe, 2026-11-04 Wed");
             assert!(!ui.get_created_for_matching());
             // The page names its kind and tints as its tile does; the tile
@@ -7466,9 +8222,19 @@ mod tests {
             assert_eq!(ui.get_created_for_banner().size().width, 0);
             let banner = mix_banner(&ui).expect("the banner");
             assert_eq!(banner.accessible_label().as_deref(), Some("Daily Jams"));
+            // It runs to the page's right edge, past the column's padding,
+            // with the header a gap under it.
+            assert_eq!(banner.absolute_position().x + banner.size().width, 1100.0);
+            let header = (ui.root_element().query_descendants())
+                .match_inherits("PageHeader")
+                .find_first()
+                .expect("the page header");
+            assert!(
+                header.absolute_position().y >= banner.absolute_position().y + banner.size().height + 16.0
+            );
             assert_eq!(lit(&ui), "Home", "a playlist made for you belongs to Home");
-            let rows: Vec<(String, bool)> = (ui.get_tracks().iter())
-                .map(|track| (track.title.to_string(), track.unavailable))
+            let rows: Vec<(String, bool)> = (ui.get_track_lines().iter())
+                .map(|line| (line.title.to_string(), line.unavailable))
                 .collect();
             assert_eq!(
                 rows,
@@ -7490,15 +8256,13 @@ mod tests {
             assert_eq!(ui.get_header_facts(), "2 of 4 tracks in your library");
 
             // A greyed row can't be selected, by a click or in a range.
-            assert_eq!(button(&ui, "Not Here").accessible_enabled(), Some(false));
-            assert_eq!(button(&ui, "Café del Mar").accessible_enabled(), Some(true));
-            ui.invoke_select_track(0, false);
-            click(&ui, "Not Here");
+            ui.invoke_select_line(0, false);
+            ui.invoke_select_line(2, false);
             assert_eq!(ui.get_selected_tiles(), 1);
-            click(&ui, "Café del Mar");
+            ui.invoke_select_line(1, false);
             assert_eq!(ui.get_selected_tiles(), 2);
-            ui.invoke_select_track(3, true);
-            let picked: Vec<bool> = ui.get_tracks().iter().map(|track| track.selected).collect();
+            ui.invoke_select_line(3, true);
+            let picked: Vec<bool> = ui.get_track_lines().iter().map(|line| line.selected).collect();
             assert_eq!(picked, [true, true, false, false]);
             ui.invoke_clear_selection();
 
@@ -7526,8 +8290,8 @@ mod tests {
             let searched = SEARCHES.load(Relaxed);
             ui.invoke_open("home".into());
             ui.invoke_open("createdfor:daily".into());
-            wait_for("the songs found before", || ui.get_tracks().row_count() == 4).await;
-            let is_not_here_greyed = || ui.get_tracks().row_data(2).unwrap().unavailable;
+            wait_for("the songs found before", || ui.get_track_lines().row_count() == 4).await;
+            let is_not_here_greyed = || ui.get_track_lines().row_data(2).unwrap().unavailable;
             assert!(is_not_here_greyed());
             wait_for("the last track asked for", || SEARCHES.load(Relaxed) == searched + 4).await;
             assert!(is_not_here_greyed(), "not track by track");
@@ -7541,7 +8305,7 @@ mod tests {
             SEARCH_DOWN.store(true, Relaxed);
             ui.invoke_open("home".into());
             ui.invoke_open("createdfor:daily".into());
-            wait_for("the songs found last", || ui.get_tracks().row_count() == 4).await;
+            wait_for("the songs found last", || ui.get_track_lines().row_count() == 4).await;
             assert!(!is_not_here_greyed());
             idle(Duration::from_millis(300)).await;
             assert!(!is_not_here_greyed());
@@ -7551,7 +8315,7 @@ mod tests {
             // A name the server already has is left alone.
             ui.invoke_open("createdfor:trip".into());
             wait_for("the second playlist found", || {
-                ui.get_tracks().row_count() == 1 && !ui.get_created_for_matching()
+                ui.get_track_lines().row_count() == 1 && !ui.get_created_for_matching()
             })
             .await;
             // The page has the banner its tile has, under the same tint.
@@ -7572,7 +8336,7 @@ mod tests {
 
             ui.invoke_open("createdfor:later".into());
             wait_for("the third playlist", || {
-                ui.get_header_title() == "Later Jams for joe" && ui.get_tracks().row_count() == 1
+                ui.get_header_title() == "Later Jams for joe" && ui.get_track_lines().row_count() == 1
             })
             .await;
             assert_eq!(button(&ui, "Save to library").accessible_enabled(), Some(true));
@@ -7630,7 +8394,7 @@ mod tests {
             click(&ui, "Try again");
             wait_for("the looking up resumed", || !ui.get_created_for_matching()).await;
             assert_eq!(ui.get_page_problem(), "");
-            assert!(ui.get_tracks().row_data(0).unwrap().unavailable);
+            assert!(ui.get_track_lines().row_data(0).unwrap().unavailable);
             // None of its tracks are the library's, so it saves nothing.
             click(&ui, "Save to library");
             wait_for("the nothing to save said", || ui.get_notice() != "").await;
@@ -7650,13 +8414,21 @@ mod tests {
             let before = asked().len();
             LISTENBRAINZ_DOWN.store(true, Relaxed);
             ui.invoke_open("home".into());
+            wait_for("the list asked for on a visit", || asked().len() > before).await;
             idle(Duration::from_millis(400)).await;
-            assert_eq!(asked().len(), before);
+            assert_eq!(
+                asked()[before..],
+                ["GET /1/user/joe/playlists/createdfor HTTP/1.1 token=true"]
+            );
             assert_eq!(ui.get_created_for_you().row_count(), 3);
             assert_eq!(ui.get_page_problem(), "");
+            wait_for("the failed ask said", || {
+                ui.get_created_for_note().starts_with("Couldn't update, showing the data from")
+            })
+            .await;
             // An hour on, the list is asked for again; while ListenBrainz is
-            // down the tiles kept stay, with their banners, and nothing is
-            // said.
+            // down the tiles kept stay, with their banners.
+            let before = asked().len();
             answers::LATER.fetch_add(opensubsonic::FRESH_FOR, Relaxed);
             ui.invoke_show_more();
             wait_for("the list asked for again", || asked().len() > before).await;
@@ -7673,6 +8445,10 @@ mod tests {
             idle(Duration::from_millis(400)).await;
             assert_eq!(asked()[before + 1], "GET /1/user/joe/playlists/createdfor HTTP/1.1 token=true");
             assert_eq!(playlist_fetches(), fetched);
+            wait_for("the shelf says when it was updated", || {
+                ui.get_created_for_note().starts_with("Updated ")
+            })
+            .await;
             // One it changed is fetched again with the list, an hour on.
             PLAYLISTS_CHANGED.lock().unwrap().push("daily");
             answers::LATER.fetch_add(opensubsonic::FRESH_FOR, Relaxed);
@@ -7704,6 +8480,30 @@ mod tests {
                 ["GET /1/user/joe/playlists/createdfor HTTP/1.1 token=true"]
             );
             assert_eq!(playlist_fetches(), fetched);
+
+            // A token ListenBrainz rejects, or its rate limit, is said on the
+            // shelf, which keeps its tiles.
+            for (status, said) in [(401, "rejected the token"), (429, "limiting the calls")] {
+                LISTENBRAINZ_REFUSES.store(status, Relaxed);
+                ui.invoke_show_more();
+                wait_for("the refusal said", || ui.get_created_for_note().contains(said)).await;
+                assert!(ui.get_created_for_note().starts_with("Couldn't update, showing the data from"));
+                assert_eq!(ui.get_created_for_you().row_count(), 3);
+            }
+            LISTENBRAINZ_REFUSES.store(0, Relaxed);
+            // A new list, with the Road Trip gone from it, is swapped in for
+            // the one kept at the next visit, and the playlist back with the
+            // one after.
+            PLAYLISTS_GONE.lock().unwrap().push("trip");
+            ui.invoke_show_more();
+            wait_for("the new list swapped in", || ui.get_created_for_you().row_count() == 2).await;
+            assert!(ui.get_created_for_note().starts_with("Updated "));
+            assert_eq!(ui.get_page_problem(), "");
+            PLAYLISTS_GONE.lock().unwrap().clear();
+            ui.invoke_show_more();
+            wait_for("the list back", || ui.get_created_for_you().row_count() == 3).await;
+            idle(Duration::from_millis(400)).await;
+            let fetched = playlist_fetches();
 
             // Removing the token forgets what ListenBrainz answered, on this
             // device too: with a token set again and ListenBrainz down, the
@@ -7742,7 +8542,8 @@ mod tests {
             assert_eq!(ui.get_page_problem(), "");
 
             // After a restart the shelf and its banners show at once from
-            // what is kept on this device: ListenBrainz, down, isn't asked.
+            // what is kept on this device: ListenBrainz, down, fails the list's
+            // ask, which says so beside them, and no playlist is asked.
             idle(Duration::from_millis(400)).await;
             wait_for("ListenBrainz's answers saved", || {
                 std::fs::read_to_string(&joes_listenbrainz)
@@ -7765,7 +8566,7 @@ mod tests {
             wait_for("its banner kept", || restarted_covers()[1]).await;
             assert_eq!(restarted_covers(), [false, true, false]);
             let asked_since = asked()[before..].to_vec();
-            assert!(!asked_since.iter().any(|line| line.contains("/playlist")), "{asked_since:?}");
+            assert!(!asked_since.iter().any(|line| line.contains("GET /1/playlist/")), "{asked_since:?}");
             assert_eq!(restarted.get_page_problem(), "");
             // The library's songs of the playlists are kept too, as Home found
             // them once the token came back: a playlist's rows play them at
@@ -7777,8 +8578,7 @@ mod tests {
             })
             .await;
             assert!(!restarted.get_created_for_matching());
-            assert!(!restarted.get_tracks().row_data(0).unwrap().unavailable);
-            assert_eq!(button(&restarted, "Salt").accessible_enabled(), Some(true));
+            assert!(!restarted.get_track_lines().row_data(0).unwrap().unavailable);
             idle(Duration::from_millis(200)).await;
             assert_eq!(restarted.get_page_problem(), "", "the songs kept stay");
             SEARCH_DOWN.store(false, Relaxed);
@@ -7791,18 +8591,18 @@ mod tests {
             let searched = SEARCHES.load(Relaxed);
             ui.invoke_open("createdfor:daily".into());
             wait_for("the playlist to heart", || {
-                ui.get_tracks().row_count() == 4 && SEARCHES.load(Relaxed) == searched + 6
+                ui.get_track_lines().row_count() == 4 && SEARCHES.load(Relaxed) == searched + 6
             })
             .await;
             idle(Duration::from_millis(300)).await;
-            assert!(!ui.get_tracks().row_data(0).unwrap().loved);
-            ui.invoke_toggle_love(1);
+            assert!(!ui.get_track_lines().row_data(0).unwrap().loved);
+            ui.invoke_toggle_line_love(1);
             wait_for("the loved song starred", || {
                 STARRED.lock().unwrap().iter().any(|id| id == "lb1")
             })
             .await;
-            wait_for("its heart shown", || ui.get_tracks().row_data(0).unwrap().loved).await;
-            assert_eq!(ui.get_tracks().row_count(), 4);
+            wait_for("its heart shown", || ui.get_track_lines().row_data(0).unwrap().loved).await;
+            assert_eq!(ui.get_track_lines().row_count(), 4);
             assert!(
                 LISTENBRAINZ_ASKED
                     .lock()
@@ -8224,8 +9024,11 @@ mod tests {
             };
             assert_eq!(first(&ui), "Sonatas (Deluxe)");
             assert_eq!(ui.get_stat_period(), 2);
+            // This year's genres are not worked out yet, which a visit asks for
+            // again at once rather than an hour on.
             ui.invoke_show_more();
-            assert!(!ui.get_stat_loading());
+            assert!(ui.get_stat_loading());
+            wait_for("the lists asked for again", || !ui.get_stat_loading()).await;
             assert_eq!(token(store::load_listenbrainz().await), Some(kept.token));
             let signed_in_as = store::load().await.expect("saved").login;
             assert!(matches!(signed_in_as, Login::Password { ref username, .. } if username == "eve"));
@@ -8492,6 +9295,24 @@ mod tests {
             wait_for("the refused unstar", || ui.get_playing_loved()).await;
             assert_eq!(play::testing::loved_ids(), [true, true], "refused, so loved again");
 
+            // The sheet's and the bar's stars rate the song that plays, which
+            // the queue's copy follows, and a press on the rating takes it
+            // back.
+            ui.invoke_rate_playing(4);
+            assert_eq!(ui.get_playing_rating(), 4);
+            assert_eq!(play::testing::rated_ids(), [Some(4), None]);
+            wait_for("the playing song's rating sent", || {
+                RATED.lock().unwrap().iter().any(|rated| rated == "h1=4")
+            })
+            .await;
+            ui.invoke_rate_playing(4);
+            assert_eq!(ui.get_playing_rating(), 0);
+            assert_eq!(play::testing::rated_ids(), [None, None]);
+            wait_for("the playing song's rating taken back", || {
+                RATED.lock().unwrap().iter().any(|rated| rated == "h1=0")
+            })
+            .await;
+
             // A desktop's page shows the banner of the artist that plays,
             // the album's cover until it comes, and the song's words; a song
             // without them says so, and one by no artist has the cover.
@@ -8514,6 +9335,43 @@ mod tests {
             assert_eq!(ui.get_playing_banner().size().width, 0, "no artist, no banner");
             wait_for("the note", || ui.get_playing_lyrics_note() == "No lyrics for this song.").await;
             assert!(text_in_sight("No lyrics for this song."));
+
+            // LRCLIB is asked only once the setting allows it, for a song the
+            // server has no words for, and each song only once.
+            let by_mara = |title: &str| -> opensubsonic::Child {
+                serde_json::from_str(&format!(
+                    r#"{{"id":"{title}","isDir":false,"title":"{title}","artist":"Mara Lind","album":"Night Harbour","duration":200}}"#
+                ))
+                .unwrap()
+            };
+            let moonlit = "Moon on the water\nUnder the stars";
+            play::testing::show_song(&ui, vec![by_mara("Moonlit")], 0);
+            wait_for("the note", || ui.get_playing_lyrics_note() == "No lyrics for this song.").await;
+            assert_eq!(LRCLIB_ASKED.load(Relaxed), 0, "off, so nothing is sent");
+            ui.invoke_choose_look_up_lyrics(true);
+            ui.set_playing_position(0.0);
+            play::testing::show_song(&ui, vec![by_mara("Moonlit")], 0);
+            wait_for("LRCLIB's words", || ui.get_playing_lyrics() == moonlit).await;
+            assert_eq!(ui.get_playing_lyric_lines().row_count(), 2, "the synced lines");
+            assert_eq!(ui.get_playing_lyric_current(), -1, "none sung before the first");
+            for (position, sung) in [(1.0, 0), (4.9, 0), (5.0, 1), (0.5, -1)] {
+                ui.set_playing_position(position);
+                lyrics::follow(&ui);
+                assert_eq!(ui.get_playing_lyric_current(), sung, "sung at {position}");
+            }
+            assert!(text_in_sight("Under the stars"), "each timed line is a button of its own");
+            play::testing::show_song(&ui, vec![harbour()], 0);
+            wait_for("the server's words first", || ui.get_playing_lyrics() == words).await;
+            assert_eq!(LRCLIB_ASKED.load(Relaxed), 1, "the server had words");
+            play::testing::show_song(&ui, vec![by_mara("Moonlit")], 0);
+            wait_for("the kept words", || ui.get_playing_lyrics() == moonlit).await;
+            assert_eq!(ui.get_playing_lyric_lines().row_count(), 2, "and their times");
+            play::testing::show_song(&ui, vec![by_mara("Silent")], 0);
+            wait_for("no words found", || ui.get_playing_lyrics_note() == "No lyrics for this song.").await;
+            play::testing::show_song(&ui, vec![by_mara("Silent")], 0);
+            wait_for("no words kept", || ui.get_playing_lyrics_note() == "No lyrics for this song.").await;
+            assert_eq!(LRCLIB_ASKED.load(Relaxed), 2, "one ask per song, even for none");
+            ui.invoke_choose_look_up_lyrics(false);
 
             // On a desktop the bar's cover and album open the album, and an
             // artist's chip the artist's page; so do a phone's page's.
@@ -8629,14 +9487,14 @@ mod tests {
             play::testing::show_song(&ui, vec![harbour()], 0);
             press(&ui, slint::platform::Key::Escape);
             assert!(!ui.get_now_playing_open());
-            // Each artist of what plays has a chip that opens their page, on
-            // a phone and a desktop, for a finger and a mouse: in one row,
-            // which they drag sideways to the chips it has no room for.
+            // Each artist of what plays has a chip that opens their page on a
+            // phone, for a finger and a mouse: in one row, which they drag
+            // sideways to the chips it has no room for.
             play::testing::show_song(&ui, vec![work()], 0);
             let artists: Vec<String> = ui.get_playing_names().iter().map(|name| name.label.to_string()).collect();
             assert_eq!(artists.len(), 4);
             let input = ui.global::<Input>();
-            for (width, height) in [(412.0, 915.0), (1100.0, 760.0)] {
+            for (width, height) in [(412.0, 915.0)] {
                 ui.window().set_size(slint::LogicalSize::new(width, height));
                 idle(Duration::from_millis(400)).await;
                 for finger in [false, true] {
@@ -8714,8 +9572,11 @@ mod tests {
             }
             // Another song's artists start from the first, wherever the row
             // was dragged to.
+            ui.window().set_size(slint::LogicalSize::new(412.0, 915.0));
+            idle(Duration::from_millis(400)).await;
             play::testing::show_song(&ui, vec![harbour()], 0);
-            idle(Duration::from_millis(100)).await;
+            click(&ui, "Now playing");
+            idle(Duration::from_millis(400)).await;
             let row = ui.root_element().query_descendants().match_inherits("NameChips").find_first().unwrap();
             let first = row
                 .query_descendants()
@@ -8723,6 +9584,21 @@ mod tests {
                 .find_first()
                 .expect("Mara Lind's chip in sight");
             assert_eq!(first.absolute_position().x, row.absolute_position().x);
+            // A desktop's bar draws them as links in a line of its own, which
+            // shows the first.
+            press(&ui, slint::platform::Key::Escape);
+            ui.window().set_size(slint::LogicalSize::new(1100.0, 760.0));
+            idle(Duration::from_millis(400)).await;
+            let visit = ui.get_visit();
+            click(&ui, &artists[0]);
+            wait_for("the first artist's page from the bar", || {
+                ui.get_visit() != visit && ui.get_page() == Page::Artist
+            })
+            .await;
+            let opened = ui.get_visit();
+            ui.invoke_back();
+            wait_for("the page before", || ui.get_visit() != opened).await;
+            idle(Duration::from_millis(400)).await;
             // Where the app has no say in how the sound reaches the
             // speakers, as in a browser, neither a desktop's bar nor a
             // phone's page offers to choose it.
@@ -8824,6 +9700,51 @@ mod tests {
             assert_eq!(ui.get_previous_lines().row_count(), 7);
             assert!(played("Track 7"), "back on what plays after the song changed");
             assert!(!played("Track 6"));
+            // The queue says how much music is left, the rest of the song
+            // and the songs after it, and counts down with the position.
+            let timed: Vec<_> = (0..4)
+                .map(|n| -> opensubsonic::Child {
+                    serde_json::from_str(&format!(
+                        r#"{{"id":"Timed {n}","isDir":false,"title":"Timed {n}","duration":2000}}"#
+                    ))
+                    .unwrap()
+                })
+                .collect();
+            play::testing::show_queue(&ui, timed, 0);
+            ui.set_playing_position(0.0);
+            idle(Duration::from_millis(100)).await;
+            assert_eq!(ui.get_queue_left(), "2:13:20 left");
+            assert!(played("Timed 1"), "the songs after it are listed");
+            ui.set_playing_position(10.0);
+            assert_eq!(ui.get_queue_left(), "2:13:10 left", "10 seconds on, 10 seconds less");
+            ui.set_repeat(2);
+            assert_eq!(ui.get_queue_left(), "", "repeat one has no end");
+            ui.set_repeat(0);
+            // The movements of a work playing whole are what follows its
+            // first, though the sheet draws no "Up next" for them.
+            let work: Vec<_> = (0..4)
+                .map(|n| -> opensubsonic::Child {
+                    serde_json::from_str(&format!(
+                        r#"{{"id":"Move {n}","isDir":false,"title":"Symphony: Move {n}","duration":600,"works":[{{"name":"Symphony"}}],"movements":[{{"name":"Move {n}","number":{},"count":4}}]}}"#,
+                        n + 1
+                    ))
+                    .unwrap()
+                })
+                .collect();
+            play::testing::show_queue(&ui, work, 0);
+            ui.set_playing_position(0.0);
+            assert_eq!(ui.get_queue_left(), "40:00 left");
+            play::testing::show_queue(&ui, vec![tracks[0].clone()], 0);
+            assert_eq!(ui.get_queue_left(), "", "nothing follows the only song");
+            let ten_minutes: opensubsonic::Child = serde_json::from_str(
+                r#"{"id":"Ten","isDir":false,"title":"Ten","duration":600}"#,
+            )
+            .unwrap();
+            play::testing::show_queue(&ui, vec![tracks[0].clone(), ten_minutes], 0);
+            ui.set_playing_position(0.0);
+            assert_eq!(ui.get_queue_left(), "10:00+ left", "the song playing has no length");
+            play::testing::show_queue(&ui, tracks.clone(), 7);
+            idle(Duration::from_millis(300)).await;
             // What plays has a heading of its own, and so do the songs after
             // it. Scrolled up from those, the queue stops at what plays, by
             // the wheel and by a finger's drag or fling; only a scroll after
@@ -8947,6 +9868,98 @@ mod tests {
             assert_eq!(ui.get_previous_lines().row_count(), 5);
             assert_eq!(titles(ui.get_previous_lines())[4], "Track 4");
             assert_eq!(titles(ui.get_queue_lines())[0], "Track 7", "what plays plays on");
+
+            // Rows of the queue are selected with a Ctrl or Cmd click, and
+            // from the one picked last with Shift; what plays is left out.
+            // The bar says how many songs, and the selection follows its
+            // songs when others are taken out.
+            let queue_selection = ui.global::<QueueSelection>();
+            let picked = |lines: slint::ModelRc<QueueLine>| -> Vec<String> {
+                lines
+                    .iter()
+                    .filter(|line| line.selected)
+                    .map(|line| line.title.to_string())
+                    .collect()
+            };
+            let bar_says = |count: usize| -> bool {
+                let wanted = format!("{count} selected");
+                ui.root_element()
+                    .query_descendants()
+                    .match_accessible_role(AccessibleRole::Text)
+                    .match_predicate(move |text| text.accessible_label().is_some_and(|l| l == wanted))
+                    .find_first()
+                    .is_some()
+            };
+            queue_selection.invoke_select(0, false);
+            assert_eq!(queue_selection.get_count(), 0, "what plays is left out");
+            queue_selection.invoke_select(2, false);
+            queue_selection.invoke_select(-1, false);
+            assert_eq!(queue_selection.get_count(), 2);
+            assert_eq!(picked(ui.get_queue_lines()), ["Track 8"]);
+            assert_eq!(picked(ui.get_previous_lines()), ["Track 4"]);
+            idle(Duration::from_millis(100)).await;
+            assert!(bar_says(2), "the bar counts the songs");
+            // Shift picks from the row picked last, Track 4, to the row,
+            // past what plays, which stays out.
+            queue_selection.invoke_select(4, true);
+            assert_eq!(queue_selection.get_count(), 5);
+            assert_eq!(
+                picked(ui.get_queue_lines()),
+                ["Track 5", "Track 8", "Track 9", "Track 10"]
+            );
+            let lines = ui.get_queue_lines();
+            assert!(!lines.row_data(0).unwrap().selected);
+            assert!(lines.row_data(1).unwrap().joined_below && !lines.row_data(1).unwrap().joined_above);
+            assert!(lines.row_data(3).unwrap().joined_above && lines.row_data(3).unwrap().joined_below);
+            // A click on a row picked lets it go.
+            queue_selection.invoke_select(3, false);
+            assert_eq!(picked(ui.get_queue_lines()), ["Track 5", "Track 8", "Track 10"]);
+            // A song taken out by its row leaves the others as they were.
+            ui.invoke_remove_queued(3);
+            assert_eq!(queue_selection.get_count(), 4);
+            assert_eq!(picked(ui.get_queue_lines()), ["Track 5", "Track 8", "Track 10"]);
+            assert_eq!(picked(ui.get_previous_lines()), ["Track 4"]);
+            // Escape lets the selection go before it leaves the queue.
+            press(&ui, slint::platform::Key::Escape);
+            assert_eq!(queue_selection.get_count(), 0);
+            assert!(ui.get_queue_open(), "the first Escape only clears the selection");
+            // Ctrl+A takes every row that can be, Delete takes them out, as
+            // one change.
+            let held = |held: bool| {
+                let text = slint::platform::Key::Control.into();
+                let event = if held {
+                    WindowEvent::KeyPressed { text }
+                } else {
+                    WindowEvent::KeyReleased { text }
+                };
+                ui.window().dispatch_event(event);
+            };
+            held(true);
+            press(&ui, "a");
+            held(false);
+            assert_eq!(queue_selection.get_count(), 13, "all but what plays");
+            press(&ui, slint::platform::Key::Delete);
+            assert_eq!(queue_selection.get_count(), 0);
+            assert_eq!(titles(ui.get_queue_lines()), ["Track 7"]);
+            assert_eq!(ui.get_previous_lines().row_count(), 0);
+            // The same on the songs after it: play next keeps their order,
+            // and move to the end puts them last.
+            play::testing::show_queue(&ui, tracks.clone(), 7);
+            idle(Duration::from_millis(100)).await;
+            queue_selection.invoke_select(4, false);
+            queue_selection.invoke_select(2, false);
+            queue_selection.invoke_play_next();
+            assert_eq!(titles(ui.get_queue_lines())[..4], ["Track 7", "Track 9", "Track 11", "Track 8"]);
+            assert_eq!(queue_selection.get_count(), 0, "the action ends the selection");
+            queue_selection.invoke_select(1, false);
+            queue_selection.invoke_move_to_end();
+            assert_eq!(titles(ui.get_queue_lines()).last().unwrap(), "Track 9");
+            // A selected row's grip drags all of them: they land together at
+            // the slot, in their order.
+            queue_selection.invoke_select(1, false);
+            queue_selection.invoke_select(3, false);
+            queue_selection.invoke_move(6);
+            assert_eq!(titles(ui.get_queue_lines())[..7], ["Track 7", "Track 8", "Track 12", "Track 13", "Track 11", "Track 10", "Track 14"]);
 
             // A work played whole is one row of the queue that opens to its
             // movements; played from the middle, its movements are songs.
@@ -9125,6 +10138,15 @@ mod tests {
             // Not above the song playing, and not by its own grip.
             drag(&ui, grip_of("q1"), &[(0, 0.0, -6.0), (20, 0.0, -400.0)], 20).await;
             assert_eq!(titles(), ["q0", "q1", "q4", "q2", "q3"], "the top slot is below the one playing");
+            // At the bottom the row lands last, not second last, though its
+            // copy stays inside the list.
+            let to_the_bottom = async |title: &str, last: &str, delay: u64| {
+                let grip = grip_of(title);
+                let end = grip_of(last).y + row_height;
+                drag(&ui, grip, &[(0, 0.0, 4.0), (delay, 0.0, 14.0), (16, 0.0, end - grip.y)], delay).await;
+            };
+            to_the_bottom("q1", "q3", 20).await;
+            assert_eq!(titles(), ["q0", "q4", "q2", "q3", "q1"], "dragged to the very end");
 
             // A work moves as one unit, collapsed.
             play::testing::play_page(&ui, pieces(), 0);
@@ -9154,6 +10176,9 @@ mod tests {
             drag(&ui, slint::LogicalPosition::new(title_x, title_y), &[(0, 0.0, 6.0), (16, 0.0, 30.0), (16, 0.0, 60.0)], 100).await;
             assert_eq!(titles(), ["q0", "q1", "q3", "q2", "q4"], "a swipe on a row moves nothing");
             assert!(queue_row("q0").absolute_position().y > page_at + 30.0, "it scrolls the page");
+            to_the_end(180.0).await;
+            to_the_bottom("q1", "q4", 120).await;
+            assert_eq!(titles(), ["q0", "q3", "q2", "q4", "q1"], "a finger drags it to the very end");
             input.set_touch(false);
             input.set_finger(false);
             ui.window().set_size(slint::LogicalSize::new(800.0, 760.0));
@@ -9187,6 +10212,71 @@ mod tests {
                 with_alt(slint::platform::Key::UpArrow);
             }
             assert_eq!(titles(), ["q0", "q2", "q1", "q3", "q4"], "up, and not above the song playing");
+
+            // Pointer: Ctrl and a click on a row's cover selects it, Shift a
+            // range, and the grip of a selected row drags all of them.
+            let modifier = |key: slint::platform::Key, down: bool| {
+                let text = key.into();
+                let event = if down {
+                    WindowEvent::KeyPressed { text }
+                } else {
+                    WindowEvent::KeyReleased { text }
+                };
+                ui.window().dispatch_event(event);
+            };
+            let cover_of = |label: &str| {
+                let row = queue_row(label);
+                let (at, size) = (row.absolute_position(), row.size());
+                slint::LogicalPosition::new(at.x + 28.0, at.y + size.height / 2.0)
+            };
+            let queue_selection = ui.global::<QueueSelection>();
+            play::testing::play_page(&ui, singles(), 0);
+            to_the_end(550.0).await;
+            hold(&ui, cover_of("q1"), 0.0, 0).await;
+            assert_eq!(queue_selection.get_count(), 0, "a plain click selects nothing");
+            modifier(slint::platform::Key::Control, true);
+            hold(&ui, cover_of("q1"), 0.0, 0).await;
+            hold(&ui, cover_of("q3"), 0.0, 0).await;
+            modifier(slint::platform::Key::Control, false);
+            assert_eq!(queue_selection.get_count(), 2, "Ctrl and a click selects");
+            drag(&ui, grip_of("q1, selected"), &[(0, 0.0, 6.0), (20, 0.0, 40.0), (20, 0.0, 4.0 * row_height + 20.0)], 20).await;
+            assert_eq!(titles(), ["q0", "q2", "q4", "q1", "q3"], "the selected rows drag as one block, gathered at the slot, here the last");
+            assert_eq!(queue_selection.get_count(), 0);
+            to_the_end(550.0).await;
+            hold(&ui, cover_of("q2"), 0.0, 0).await;
+            assert_eq!(queue_selection.get_count(), 0);
+            modifier(slint::platform::Key::Control, true);
+            hold(&ui, cover_of("q2"), 0.0, 0).await;
+            modifier(slint::platform::Key::Control, false);
+            modifier(slint::platform::Key::Shift, true);
+            hold(&ui, cover_of("q3"), 0.0, 0).await;
+            modifier(slint::platform::Key::Shift, false);
+            assert_eq!(picked(ui.get_queue_lines()), ["q2", "q4", "q1", "q3"], "Shift picks a range from the row picked last");
+
+            // A finger holding a row selects it, and taps then select the
+            // others, at a phone's width; Escape lets them go.
+            queue_selection.invoke_clear();
+            ui.window().set_size(slint::LogicalSize::new(360.0, 640.0));
+            idle(Duration::from_millis(400)).await;
+            let input = ui.global::<Input>();
+            input.set_touch(true);
+            input.set_finger(true);
+            play::testing::play_page(&ui, singles(), 0);
+            to_the_end(180.0).await;
+            hold(&ui, cover_of("q2"), 0.0, 700).await;
+            assert_eq!(picked(ui.get_queue_lines()), ["q2"], "a long press selects");
+            idle(Duration::from_millis(100)).await;
+            assert!(bar_says(1), "the bar is up on the phone's sheet");
+            hold(&ui, cover_of("q3"), 0.0, 0).await;
+            assert_eq!(picked(ui.get_queue_lines()), ["q2", "q3"], "a tap selects while selecting");
+            hold(&ui, cover_of("q2, selected"), 0.0, 0).await;
+            assert_eq!(picked(ui.get_queue_lines()), ["q3"], "and lets go");
+            press(&ui, slint::platform::Key::Escape);
+            assert_eq!(queue_selection.get_count(), 0);
+            input.set_touch(false);
+            input.set_finger(false);
+            ui.window().set_size(slint::LogicalSize::new(800.0, 760.0));
+            idle(Duration::from_millis(400)).await;
 
             // The pointer near the bottom of the sheet scrolls it on, so a row
             // reaches rows that were far below the view.
@@ -9256,6 +10346,42 @@ mod tests {
             click(&ui, "Queue");
             idle(Duration::from_millis(100)).await;
             assert!(ui.get_queue_open() && !ui.get_now_playing_open());
+            // From 1200px wide the panel narrows the page by its width, which
+            // the top bar's right-hand button shows; below that it lies over it.
+            let page_end = || {
+                let account = button(&ui, "Account");
+                account.absolute_position().x + account.size().width
+            };
+            // The player's bar is as wide as the window either way.
+            let bar_span = || {
+                let bar = ui
+                    .root_element()
+                    .query_descendants()
+                    .match_inherits("PlayerBar")
+                    .find_first()
+                    .expect("the player's bar");
+                (bar.absolute_position().x, bar.size().width)
+            };
+            let page_end_with_queue_toggled = async || {
+                let open = page_end();
+                let bar_open = bar_span();
+                click(&ui, "Queue");
+                idle(Duration::from_millis(100)).await;
+                let closed = page_end();
+                assert_eq!(bar_span(), bar_open, "the bar keeps its place as the panel opens");
+                click(&ui, "Queue");
+                idle(Duration::from_millis(100)).await;
+                assert!(ui.get_queue_open(), "the bar's button works beside the page too");
+                closed - open
+            };
+            assert_eq!(page_end_with_queue_toggled().await, 0.0, "over the page below 1200px");
+            ui.window().set_size(slint::LogicalSize::new(1400.0, 760.0));
+            idle(Duration::from_millis(400)).await;
+            assert_eq!(page_end_with_queue_toggled().await, 420.0, "beside the page from 1200px");
+            let (bar_x, bar_width) = bar_span();
+            assert_eq!(bar_x + bar_width, 1400.0, "the bar runs to the window's edge under the panel");
+            ui.window().set_size(slint::LogicalSize::new(1100.0, 760.0));
+            idle(Duration::from_millis(400)).await;
             click(&ui, "Now playing");
             idle(Duration::from_millis(400)).await;
             assert!(ui.get_queue_open() && ui.get_now_playing_open(), "the page opens beside it");
@@ -9394,6 +10520,43 @@ mod tests {
             assert!(play::testing::player_status().is_none());
             play::testing::clear(&ui);
 
+            // A server with indexBasedQueue gives back the song playing by
+            // its place in the queue, so the second of a song queued twice
+            // is the one resumed, and saves it by that place.
+            INDEXED.store(true, Relaxed);
+            play::testing::ask_extensions().await;
+            play::testing::restore(&ui);
+            wait_for("the queue by index", || ui.get_playing()).await;
+            assert_eq!(play::testing::resume_point(), Some((2, 7.0)));
+            SAVES.lock().unwrap().clear();
+            play::testing::save(2, 9.0);
+            wait_for("the save by index", || !SAVES.lock().unwrap().is_empty()).await;
+            assert_eq!(
+                SAVES.lock().unwrap().clone(),
+                ["savePlayQueueByIndex id=d1&id=d2&id=d1&currentIndex=2&position=9000"]
+            );
+
+            // A song the library lost before the playing one is left out and
+            // the index shifts with it, so the one resumed is still the
+            // second d1, now the queue's last.
+            LOST_FIRST.store(true, Relaxed);
+            play::testing::restore(&ui);
+            wait_for("the queue without the lost song", || {
+                play::testing::resume_point() == Some((1, 7.0))
+            })
+            .await;
+            SAVES.lock().unwrap().clear();
+            play::testing::save(1, 9.0);
+            wait_for("the save without it", || !SAVES.lock().unwrap().is_empty()).await;
+            assert_eq!(
+                SAVES.lock().unwrap().clone(),
+                ["savePlayQueueByIndex id=d2&id=d1&currentIndex=1&position=9000"]
+            );
+            LOST_FIRST.store(false, Relaxed);
+            INDEXED.store(false, Relaxed);
+            play::testing::ask_extensions().await;
+            play::testing::clear(&ui);
+
             // A song with a waveform shows it as the seek bar, and one without
             // keeps the plain bar. The last song's waveform goes at once, and
             // one that comes late for a song left behind doesn't show.
@@ -9419,6 +10582,32 @@ mod tests {
             idle(Duration::from_millis(1000)).await;
             assert_eq!(ui.get_playing_waveform().row_count(), 0);
             SLOW_WAVEFORM.store(false, Relaxed);
+
+            // The simple bar asks for no waveform, and drops one that is on
+            // its way; the waveform asks again for the song on the bar.
+            SLOW_WAVEFORM.store(true, Relaxed);
+            play::testing::show_song(&ui, vec![song("w1", "a1")], 0);
+            ui.set_simple_seek_bar(true);
+            ui.invoke_choose_simple_seek_bar(true);
+            idle(Duration::from_millis(1000)).await;
+            assert_eq!(ui.get_playing_waveform().row_count(), 0, "a reply on its way is dropped");
+            assert!(prefs::load().simple_seek_bar);
+            SLOW_WAVEFORM.store(false, Relaxed);
+            let asked = WAVEFORMS_ASKED.load(Relaxed);
+            play::testing::show_song(&ui, vec![song("w1", "a1")], 0);
+            idle(Duration::from_millis(500)).await;
+            assert_eq!(WAVEFORMS_ASKED.load(Relaxed), asked, "none is asked for");
+            ui.set_simple_seek_bar(false);
+            ui.invoke_choose_simple_seek_bar(false);
+            wait_for("the waveform again", || ui.get_playing_waveform().row_count() > 0).await;
+            assert!(!prefs::load().simple_seek_bar);
+
+            // Auto play is on until it is turned off, and the choice stays.
+            assert!(ui.get_auto_play());
+            ui.invoke_choose_auto_play(false);
+            assert!(!prefs::load().auto_play());
+            ui.invoke_choose_auto_play(true);
+            assert!(prefs::load().auto_play());
 
             // A phone's signal path opens in the sheet its menus open in,
             // wholly in sight, and Android's back closes it; a wider window
@@ -9789,6 +10978,9 @@ mod tests {
             assert!(ui.get_can_download());
             assert_eq!(ui.get_download_state(), 0);
             let marked = |ui: &AppWindow| -> Vec<bool> {
+                if ui.get_page() == Page::Playlist {
+                    return ui.get_track_lines().iter().map(|line| line.downloaded).collect();
+                }
                 ui.get_tracks().iter().map(|track| track.downloaded).collect()
             };
             assert_eq!(marked(&ui), [false, false]);
@@ -9933,7 +11125,7 @@ mod tests {
             // and an album from its tile's; a song several want stays until
             // the last of them is let go.
             ui.invoke_open("playlist:p1".into());
-            wait_for("the playlist", || ui.get_tracks().row_count() == 2).await;
+            wait_for("the playlist", || ui.get_track_lines().row_count() == 2).await;
             download_page(&ui);
             wait_for("the playlist's songs", || ui.get_download_state() == 2).await;
             assert_eq!(marked(&ui), [true, true]);
@@ -9965,7 +11157,7 @@ mod tests {
             assert!(tile_marked("album:a1"));
             assert!(!tile_marked("album:b2"));
             ui.invoke_open("playlist:p1".into());
-            wait_for("the playlist again", || ui.get_tracks().row_count() == 2).await;
+            wait_for("the playlist again", || ui.get_track_lines().row_count() == 2).await;
             click(&ui, "Downloaded, remove download");
             click(&ui, "Remove");
             assert_eq!(ui.get_download_state(), 0);
@@ -10047,14 +11239,14 @@ mod tests {
             let an_hour_on = || answers::LATER.fetch_add(opensubsonic::FRESH_FOR, Relaxed);
             ui.invoke_remove_all_downloads();
             ui.invoke_open("playlist:p1".into());
-            wait_for("the playlist", || ui.get_tracks().row_count() == 2).await;
+            wait_for("the playlist", || ui.get_track_lines().row_count() == 2).await;
             download_page(&ui);
             wait_for("the playlist kept", || ui.get_download_state() == 2).await;
             ROAD_TRIP_EDITED.store(true, Relaxed);
             an_hour_on();
             ui.invoke_open("albums".into());
             ui.invoke_open("playlist:p1".into());
-            wait_for("the edited playlist", || ui.get_tracks().row_count() == 2 && ui.get_tracks().row_data(1).is_some_and(|t| t.title == "Rope and Anchor")).await;
+            wait_for("the edited playlist", || ui.get_track_lines().row_count() == 2 && ui.get_track_lines().row_data(1).is_some_and(|t| t.title == "Rope and Anchor")).await;
             wait_for("its new song", || marked(&ui) == [true, true]).await;
             assert_eq!(files(&kept.join("songs")), 2, "Fugue was deleted");
             ui.invoke_remove_all_downloads();
@@ -10062,7 +11254,7 @@ mod tests {
             an_hour_on();
             ui.invoke_open("albums".into());
             ui.invoke_open("playlist:p1".into());
-            wait_for("the playlist as it was", || ui.get_tracks().row_count() == 2 && ui.get_tracks().row_data(1).is_some_and(|t| t.title == "Fugue")).await;
+            wait_for("the playlist as it was", || ui.get_track_lines().row_count() == 2 && ui.get_track_lines().row_data(1).is_some_and(|t| t.title == "Fugue")).await;
             download_page(&ui);
             wait_for("kept as it was", || ui.get_download_state() == 2).await;
             ROAD_TRIP_EDITED.store(true, Relaxed);
@@ -10184,7 +11376,8 @@ mod tests {
             let albums = times_asked("getAlbum");
             ui.invoke_open("album:a1".into());
             wait_for("the album", || ui.get_tracks().row_count() == 2).await;
-            assert_eq!(times_asked("getAlbum"), albums + 1, "asked for anew");
+            // The kept answer shows at once, so the ask may still be on its way.
+            wait_for("the album asked for anew", || times_asked("getAlbum") == albums + 1).await;
             download_page(&ui);
             wait_for("the album kept", || ui.get_download_state() == 2).await;
             ui.invoke_open("account".into());

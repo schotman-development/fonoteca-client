@@ -1,6 +1,7 @@
 //! The answers to the calls pages read to draw themselves, kept so that a
 //! page seen before shows at once. An answer is fresh for an hour and handed
-//! out without asking the server. After that it is aged: handed out only to
+//! out without asking the server. After that, and from the start where it has
+//! a smart playlist in it, it is aged: handed out only to
 //! a page that shows it at once and then asks again. A call that changes the
 //! server forgets the answers it makes out of date, or ages those it changes
 //! only the counts in. Past [`MOST_KEPT`], those shown longest ago are
@@ -34,13 +35,15 @@ const FORMAT: u32 = 1;
 /// the moment the app opens; the Settings page asks the server every time,
 /// with [`crate::Client::asking_the_server`], as a kept answer says nothing
 /// of what it is doing now.
-const KEPT: [&str; 21] = [
+const KEPT: [&str; 23] = [
     "getAlbumList2",
     "getAlbum",
     "getAlbumInfo2",
+    "getAlbumBooklets",
     "getArtists",
     "getArtist",
     "getArtistInfo2",
+    "getArtistRelations",
     "getTopSongs",
     "getSong",
     "getPlaylists",
@@ -116,6 +119,8 @@ pub struct Unsaved {
 pub struct Found {
     pub answer: Map<String, Value>,
     pub aged: bool,
+    /// When it came, by the clock.
+    pub at: u64,
 }
 
 /// A look through the answers, as they were when a call changed the
@@ -245,7 +250,7 @@ impl Answers {
     /// The answer kept for `read`, if one is and it can be read.
     pub fn find(&self, read: &str) -> Option<Found> {
         let now = (self.clock)();
-        let (text, aged) = {
+        let (text, aged, at) = {
             let mut kept = self.lock();
             kept.shown += 1;
             let (shown, searching) = (kept.shown, kept.searches > 0);
@@ -253,11 +258,16 @@ impl Answers {
             // is saved with the next.
             let answer = kept.answers.get_mut(read)?;
             answer.shown = shown;
-            (answer.text.clone(), searching || !is_fresh(answer.at, now))
+            (
+                answer.text.clone(),
+                searching || !is_fresh(answer.at, now),
+                answer.at,
+            )
         };
         Some(Found {
             answer: serde_json::from_str(&text).ok()?,
-            aged,
+            aged: aged || has_smart_playlist(read, &text),
+            at,
         })
     }
 
@@ -317,7 +327,8 @@ impl Answers {
         if kept.answers.len() != before {
             kept.changes += 1;
         }
-        if let Change::Ages(reads) = change {
+        let reads = change.ages();
+        if !reads.is_empty() {
             let an_hour_ago = (self.clock)().saturating_sub(FRESH_FOR);
             let aged = (kept.answers.iter_mut())
                 .filter(|(read, _)| reads.iter().any(|reads| read.starts_with(reads)));
@@ -428,14 +439,36 @@ pub(crate) fn read_key(call: &str, params: &[(&str, String)]) -> Option<String> 
 
 /// Whether the answer says something that stops being true within the hour
 /// it would be kept for: a scan under way, whose count is a partial one and
-/// which nothing would age when it ends.
+/// which nothing would age when it ends, or no relations of an artist, which
+/// the server answers until it has described the artist, as it does for one
+/// that has none.
 pub(crate) fn is_unsettled(call: &str, answer: &Map<String, Value>) -> bool {
-    call == "getScanStatus"
-        && answer
+    match call {
+        "getScanStatus" => answer
             .get("scanStatus")
             .and_then(|status| status.get("scanning"))
             .and_then(Value::as_bool)
-            .unwrap_or(false)
+            .unwrap_or(false),
+        "getArtistRelations" => {
+            let has_any = |list: &str| {
+                (answer.get("artistRelations"))
+                    .and_then(|relations| relations.get(list))
+                    .and_then(Value::as_array)
+                    .is_some_and(|people| !people.is_empty())
+            };
+            !has_any("members") && !has_any("groups")
+        }
+        _ => false,
+    }
+}
+
+/// Whether the answer to `read` that says `text` has a smart playlist in it.
+/// Its songs follow plays and new files, which Fonoteca promises to show
+/// within a minute, and the server may itself give songs that old, so any
+/// time kept here would break that.
+fn has_smart_playlist(read: &str, text: &str) -> bool {
+    // Inside a string the quotes would be escaped, so this is the field.
+    read.starts_with("getPlaylist") && text.contains(r#""smart":true"#)
 }
 
 /// Whether an answer that came at `at` is fresh `now`. One from later than
@@ -458,15 +491,22 @@ enum Change {
     /// None, but the answers to the calls whose names start with one of
     /// these are aged: shown at once and asked for again.
     Ages(&'static [&'static str]),
+    /// Both the answers that name one of the call's ids and these, aged.
+    NamingAndAges(&'static [&'static str]),
 }
 
 impl Change {
     fn of(call: &str, params: &[(&str, String)]) -> Option<Self> {
         match call {
             "startScan" => Some(Self::Everything),
-            "star" | "unstar" | "setRating" => Some(Self::Naming),
+            "star" | "unstar" => Some(Self::Naming),
+            // The lists of the albums rated highest don't name an album
+            // until it is rated.
+            "setRating" => Some(Self::NamingAndAges(&["getAlbumList2"])),
             "createPlaylist"
             | "updatePlaylist"
+            | "createSmartPlaylist"
+            | "updateSmartPlaylist"
             | "deletePlaylist"
             | "movePlaylist"
             | "createPlaylistFolder"
@@ -478,11 +518,13 @@ impl Change {
             | "deleteInternetRadioStation" => Some(Self::Reads("getInternetRadioStations")),
             // Saying what plays now counts no play.
             "scrobble" if is_playing_now(params) => None,
-            // A play raises only the counts in the album lists and in
-            // Fonoteca's composers and compositions, so they still show at
-            // once, and are asked for again.
+            // A play raises the counts in the album lists and in Fonoteca's
+            // composers and compositions, and may change which songs a smart
+            // playlist has, so they and the playlists still show at once, and
+            // are asked for again.
             "scrobble" => Some(Self::Ages(&[
                 "getAlbumList2",
+                "getPlaylist",
                 "getComposers",
                 "getCompositions",
             ])),
@@ -494,7 +536,7 @@ impl Change {
     fn outdates_call(&self, read: &str) -> bool {
         match self {
             Self::Everything => true,
-            Self::Naming | Self::Ages(_) => false,
+            Self::Naming | Self::Ages(_) | Self::NamingAndAges(_) => false,
             Self::Reads(reads) | Self::ReadsAndNaming(reads) => read.starts_with(reads),
         }
     }
@@ -502,7 +544,18 @@ impl Change {
     /// Whether the answers that name one of the call's values are out of
     /// date too.
     fn names(&self) -> bool {
-        matches!(self, Self::Naming | Self::ReadsAndNaming(_))
+        matches!(
+            self,
+            Self::Naming | Self::ReadsAndNaming(_) | Self::NamingAndAges(_)
+        )
+    }
+
+    /// The reads whose answers the call ages.
+    fn ages(&self) -> &'static [&'static str] {
+        match self {
+            Self::Ages(reads) | Self::NamingAndAges(reads) => reads,
+            _ => &[],
+        }
     }
 }
 
@@ -595,11 +648,71 @@ mod tests {
     }
 
     #[test]
+    fn relations_are_unsettled_until_there_is_one() {
+        let unsettled = |body| is_unsettled("getArtistRelations", &answer(body));
+        assert!(unsettled(
+            r#"{"artistRelations":{"artistId":"a","type":"person","members":[],"groups":[]}}"#
+        ));
+        assert!(unsettled(r#"{"artistRelations":{"artistId":"a"}}"#));
+        assert!(unsettled("{}"));
+        assert!(!unsettled(
+            r#"{"artistRelations":{"artistId":"a","groups":[{"name":"Cream"}]}}"#
+        ));
+        assert!(!unsettled(
+            r#"{"artistRelations":{"artistId":"a","members":[{"name":"Ginger"}]}}"#
+        ));
+        assert!(!is_unsettled("getArtist", &answer("{}")));
+    }
+
+    #[test]
     fn an_answer_is_fresh_for_an_hour() {
         assert!(is_fresh(NOW, NOW));
         assert!(is_fresh(NOW, NOW + FRESH_FOR - 1));
         assert!(!is_fresh(NOW, NOW + FRESH_FOR));
         assert!(!is_fresh(NOW + 1, NOW), "from later than now");
+    }
+
+    #[test]
+    fn an_answer_with_a_smart_playlist_is_never_fresh() {
+        let list = key("getPlaylists", &[]);
+        let smart = key("getPlaylist", &[("id", "p1")]);
+        let plain = key("getPlaylist", &[("id", "p2")]);
+        let album = key("getAlbum", &[("id", "a1")]);
+        let normal = key("getPlaylist", &[("id", "p3")]);
+        let answers = kept(&[
+            (&normal, r#"{"playlist":{"id":"p3","smart":false}}"#),
+            (
+                &list,
+                r#"{"playlists":{"playlist":[{"id":"p1","smart":true}]}}"#,
+            ),
+            (&smart, r#"{"playlist":{"id":"p1","smart":true}}"#),
+            (
+                &plain,
+                r#"{"playlist":{"id":"p2","name":"\"smart\":true"}}"#,
+            ),
+            (&album, r#"{"album":{"id":"a1","smart":true}}"#),
+        ]);
+        assert!(answers.find(&list).unwrap().aged);
+        assert!(answers.find(&smart).unwrap().aged);
+        assert!(!answers.find(&normal).unwrap().aged);
+        assert!(
+            !answers.find(&plain).unwrap().aged,
+            "a name isn't the field"
+        );
+        assert!(!answers.find(&album).unwrap().aged, "not a playlist call");
+    }
+
+    #[test]
+    fn a_play_ages_the_playlists_and_keeps_them() {
+        let list = key("getPlaylists", &[]);
+        let playlist = key("getPlaylist", &[("id", "p1")]);
+        let answers = kept(&[(&list, "{}"), (&playlist, "{}")]);
+        let playing_now = params(&[("id", "s1"), ("submission", "false")]);
+        call(&answers, "scrobble", &playing_now);
+        assert!(!answers.find(&list).unwrap().aged, "no play yet");
+        call(&answers, "scrobble", &params(&[("id", "s1")]));
+        assert!(answers.find(&list).unwrap().aged);
+        assert!(answers.find(&playlist).unwrap().aged);
     }
 
     #[test]
@@ -730,6 +843,8 @@ mod tests {
         let changes = [
             "createPlaylist",
             "updatePlaylist",
+            "createSmartPlaylist",
+            "updateSmartPlaylist",
             "deletePlaylist",
             "movePlaylist",
             "createPlaylistFolder",
@@ -799,6 +914,26 @@ mod tests {
             "its page shows no plays"
         );
         assert!(answers.unsaved().is_some(), "saved aged");
+    }
+
+    #[test]
+    fn a_rating_ages_the_album_lists_for_the_albums_they_cannot_name_yet() {
+        let highest = key("getAlbumList2", &[("type", "highest")]);
+        let album = key("getAlbum", &[("id", "a2")]);
+        let answers = kept(&[
+            (&highest, r#"{"albumList2":{"album":[{"id":"a1"}]}}"#),
+            (&album, "{}"),
+        ]);
+        call(
+            &answers,
+            "setRating",
+            &params(&[("id", "a9"), ("rating", "5")]),
+        );
+        assert!(
+            answers.find(&highest).unwrap().aged,
+            "shown, then asked for again"
+        );
+        assert!(!answers.find(&album).unwrap().aged);
     }
 
     #[test]

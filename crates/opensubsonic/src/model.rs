@@ -37,6 +37,12 @@ pub struct Playlist {
     pub playlist_folder_id: Option<String>,
     /// [OS] `playlistFolders`: Position among siblings in the selected user's playlist organization.
     pub playlist_folder_sort_order: Option<i64>,
+    /// Not in the spec: Fonoteca's `fonotecaSmartPlaylists`: whether the
+    /// playlist's songs come from rules, not from what was put in it.
+    pub smart: Option<bool>,
+    /// Not in the spec: the rules of a smart playlist, as `getPlaylist` has
+    /// them, in the shape of the extension's version 1.
+    pub smart_rules: Option<serde_json::Value>,
 }
 
 /// A folder of the user's playlists, from the proposed `playlistFolders`
@@ -157,6 +163,8 @@ pub struct ArtistID3 {
     pub album_count: Option<i64>,
     /// Date the artist was starred. [ISO 8601]
     pub starred: Option<String>,
+    /// The artist's rating by the account [1-5].
+    pub user_rating: Option<i64>,
     /// The artist MusicBrainzID.
     pub music_brainz_id: Option<String>,
     /// The artist sort name.
@@ -354,6 +362,9 @@ pub struct Child {
     pub moods: Vec<String>,
     /// The replay gain data of the song.
     pub replay_gain: Option<ReplayGain>,
+    /// The dynamic range (DR value) in dB, from Fonoteca's `fonotecaAnalysis`
+    /// extension. Absent when the song was not measured.
+    pub dynamic_range: Option<i64>,
     pub explicit_status: Option<ExplicitStatus>,
     /// The list of works associated with the song.
     #[serde(default)]
@@ -434,6 +445,113 @@ pub struct Recorded {
     /// The studios, halls or areas it was recorded at.
     #[serde(default)]
     pub places: Vec<String>,
+}
+
+/// Not in the spec: the booklets of an album, from Fonoteca's
+/// `fonotecaBooklets` extension.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Booklets {
+    pub album_id: String,
+    #[serde(default)]
+    pub item: Vec<Booklet>,
+}
+
+/// Not in the spec: one file that comes with an album, from Fonoteca's
+/// `fonotecaBooklets` extension.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Booklet {
+    pub id: String,
+    /// The file's name without its extension.
+    pub name: String,
+    pub kind: BookletKind,
+    pub content_type: String,
+    /// Bytes.
+    pub size: u64,
+    /// For a PDF the server could count.
+    pub pages: Option<u32>,
+}
+
+/// What sort of file a [`Booklet`] is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum BookletKind {
+    Booklet,
+    Libretto,
+    /// A picture: a back cover, an inlay, a disc.
+    Artwork,
+    /// Any kind a later server adds.
+    #[serde(other)]
+    Other,
+}
+
+/// Not in the spec: the people in a band or the bands a person was in, from
+/// Fonoteca's `fonotecaArtistRelations` extension.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistRelations {
+    pub artist_id: String,
+    #[serde(rename = "type", default)]
+    pub kind: ArtistKind,
+    /// For a group, its members.
+    #[serde(default)]
+    pub members: Vec<ArtistRelation>,
+    /// For a person, the groups they were in.
+    #[serde(default)]
+    pub groups: Vec<ArtistRelation>,
+}
+
+/// What MusicBrainz says an artist is.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum ArtistKind {
+    Person,
+    Group,
+    /// Orchestras, choirs, characters, and any kind a later server adds.
+    #[default]
+    #[serde(other)]
+    Other,
+}
+
+/// Not in the spec: one membership of an [`ArtistRelations`], from Fonoteca's
+/// `fonotecaArtistRelations` extension.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ArtistRelation {
+    /// The library's artist, where there is one.
+    pub id: Option<String>,
+    pub name: String,
+    #[serde(default)]
+    pub music_brainz_id: String,
+    /// The years the membership began and ended; no end while it goes on.
+    pub begin: Option<i64>,
+    pub end: Option<i64>,
+    /// Instruments and vocals, as MusicBrainz gives them.
+    #[serde(default)]
+    pub roles: Vec<String>,
+    /// For a group in the library, its albums on which the artist is credited.
+    #[serde(default)]
+    pub album_ids: Vec<String>,
+}
+
+/// Not in the spec: the albums of other artists that hold a song the artist
+/// composed, from Fonoteca's `fonotecaArtistRelations` extension.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ArtistCovers {
+    /// Most songs first.
+    #[serde(default)]
+    pub album: Vec<CoveredAlbum>,
+}
+
+/// An album with the songs on it that the artist composed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CoveredAlbum {
+    #[serde(flatten)]
+    pub album: AlbumID3,
+    #[serde(default)]
+    pub covered_song_ids: Vec<String>,
 }
 
 /// Not in the spec: a song's level over time, from Fonoteca's
@@ -1144,7 +1262,7 @@ pub struct Songs {
 /// SimilarSongs list.
 ///
 /// <https://opensubsonic.netlify.app/docs/responses/similarsongs/>
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SimilarSongs {
     /// List of songs
@@ -1155,7 +1273,7 @@ pub struct SimilarSongs {
 /// SimilarSongs2 list.
 ///
 /// <https://opensubsonic.netlify.app/docs/responses/similarsongs2/>
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SimilarSongs2 {
     /// List of songs
@@ -1345,6 +1463,29 @@ pub struct PlayQueue {
     pub entry: Vec<Child>,
 }
 
+/// A [`PlayQueue`] that names the song playing by its place in the queue, so
+/// a song queued twice is told apart. From the `indexBasedQueue` extension.
+///
+/// <https://opensubsonic.netlify.app/docs/responses/playqueuebyindex/>
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PlayQueueByIndex {
+    /// 0-based index of the currently playing track; given whenever `entry`
+    /// is not empty
+    pub current_index: Option<i64>,
+    /// Position in milliseconds of currently playing track
+    pub position: Option<i64>,
+    /// The user this queue belongs to
+    pub username: String,
+    /// Date modified [ISO 8601]
+    pub changed: String,
+    /// Name of client app
+    pub changed_by: String,
+    /// The list of songs in the queue
+    #[serde(default)]
+    pub entry: Vec<Child>,
+}
+
 /// Internet radio stations.
 ///
 /// <https://opensubsonic.netlify.app/docs/responses/internetradiostations/>
@@ -1427,4 +1568,119 @@ pub struct ApiError {
     pub message: Option<String>,
     /// [OS] A URL that explains the error, e.g. where to get an API key.
     pub help_url: Option<String>,
+}
+
+/// What a client can play, sent to `getTranscodeDecision`. Bitrates are in
+/// bits per second.
+///
+/// <https://opensubsonic.netlify.app/docs/payloads/clientinfo/>
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientInfo {
+    /// The name of the client device.
+    pub name: String,
+    /// The platform of the client (e.g., Android, iOS).
+    pub platform: String,
+    /// The most the client can handle; zero for no limit.
+    pub max_audio_bitrate: i64,
+    /// The most for transcoded content; zero for no limit.
+    pub max_transcoding_audio_bitrate: i64,
+    pub direct_play_profiles: Vec<DirectPlayProfile>,
+    /// In priority order.
+    pub transcoding_profiles: Vec<TranscodingProfile>,
+    pub codec_profiles: Vec<CodecProfile>,
+}
+
+/// A container and codecs the client plays as the server keeps them.
+///
+/// <https://opensubsonic.netlify.app/docs/payloads/directplayprofile/>
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DirectPlayProfile {
+    /// Empty for any container.
+    pub containers: Vec<String>,
+    /// Empty for any codec.
+    pub audio_codecs: Vec<String>,
+    /// `http` or `hls`.
+    pub protocols: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_audio_channels: Option<i64>,
+}
+
+/// A container and codec the client takes a conversion in.
+///
+/// <https://opensubsonic.netlify.app/docs/payloads/transcodingprofile/>
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscodingProfile {
+    pub container: String,
+    pub audio_codec: String,
+    /// `http` or `hls`.
+    pub protocol: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_audio_channels: Option<i64>,
+}
+
+/// Limits on one codec.
+///
+/// <https://opensubsonic.netlify.app/docs/payloads/codecprofile/>
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CodecProfile {
+    /// Only `AudioCodec`.
+    pub r#type: String,
+    pub name: String,
+    pub limitations: Vec<Limitation>,
+}
+
+/// One limit of a codec profile.
+///
+/// <https://opensubsonic.netlify.app/docs/payloads/limitation/>
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Limitation {
+    /// `audioChannels`, `audioBitrate`, `audioProfile`, `audioSamplerate` or
+    /// `audioBitdepth`.
+    pub name: String,
+    /// `Equals`, `NotEquals`, `LessThanEqual` or `GreaterThanEqual`.
+    pub comparison: String,
+    pub values: Vec<String>,
+    pub required: bool,
+}
+
+/// How a stream is encoded.
+///
+/// <https://opensubsonic.netlify.app/docs/responses/streamdetails/>
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StreamDetails {
+    pub protocol: Option<String>,
+    pub container: Option<String>,
+    pub codec: Option<String>,
+    pub audio_channels: Option<i64>,
+    /// Bits per second.
+    pub audio_bitrate: Option<i64>,
+    pub audio_profile: Option<String>,
+    pub audio_samplerate: Option<i64>,
+    pub audio_bitdepth: Option<i64>,
+}
+
+/// The server's answer to `getTranscodeDecision`.
+///
+/// <https://opensubsonic.netlify.app/docs/responses/transcodedecision/>
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TranscodeDecision {
+    /// Whether the client can play the original as it is.
+    pub can_direct_play: bool,
+    /// Whether the server can convert it to what the client plays.
+    pub can_transcode: bool,
+    #[serde(default)]
+    pub transcode_reason: Vec<String>,
+    /// What went wrong, when neither is possible.
+    pub error_reason: Option<String>,
+    /// Opaque, to hand to `getTranscodeStream` as it is.
+    pub transcode_params: Option<String>,
+    pub source_stream: Option<StreamDetails>,
+    pub transcode_stream: Option<StreamDetails>,
 }

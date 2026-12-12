@@ -10,6 +10,16 @@ use crate::Stream;
 use crate::model::*;
 use crate::{Client, Error, Params, Result, ServerInfo};
 
+/// The extension with `getSonicSimilarTracks` and `findSonicPath`.
+pub const SONIC_SIMILARITY: &str = "sonicSimilarity";
+
+/// Fonoteca's extension with `getAlbumBooklets`, `getBookletFile` and
+/// `getBookletPage`.
+pub const FONOTECA_BOOKLETS: &str = "fonotecaBooklets";
+
+/// Fonoteca's extension with `getArtistRelations` and `getArtistCovers`.
+pub const FONOTECA_ARTIST_RELATIONS: &str = "fonotecaArtistRelations";
+
 /// Which albums `getAlbumList` and `getAlbumList2` return.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AlbumListType {
@@ -394,24 +404,28 @@ impl Client {
     ///
     /// <https://opensubsonic.netlify.app/docs/endpoints/getsimilarsongs/>
     pub async fn get_similar_songs(&self, id: &str, count: Option<u32>) -> Result<SimilarSongs> {
-        self.call(
-            "getSimilarSongs",
-            Params::new().req("id", id).opt("count", count),
-            "similarSongs",
-        )
-        .await
+        let songs: Option<SimilarSongs> = self
+            .call(
+                "getSimilarSongs",
+                Params::new().req("id", id).opt("count", count),
+                "similarSongs",
+            )
+            .await?;
+        Ok(songs.unwrap_or_default())
     }
 
     /// Like [`Client::get_similar_songs`], by ID3 tags. `id` is an artist.
     ///
     /// <https://opensubsonic.netlify.app/docs/endpoints/getsimilarsongs2/>
     pub async fn get_similar_songs2(&self, id: &str, count: Option<u32>) -> Result<SimilarSongs2> {
-        self.call(
-            "getSimilarSongs2",
-            Params::new().req("id", id).opt("count", count),
-            "similarSongs2",
-        )
-        .await
+        let songs: Option<SimilarSongs2> = self
+            .call(
+                "getSimilarSongs2",
+                Params::new().req("id", id).opt("count", count),
+                "similarSongs2",
+            )
+            .await?;
+        Ok(songs.unwrap_or_default())
     }
 
     /// Top songs of the artist with this name. `count` defaults to 50.
@@ -638,6 +652,34 @@ impl Client {
         self.call_unit("updatePlaylist", params).await
     }
 
+    /// Makes a smart playlist: one whose songs the server picks by `rules`,
+    /// the JSON of the extension's version 1. Not in the spec: Fonoteca's
+    /// call, offered where the client [`supports`](Client::supports)
+    /// `fonotecaSmartPlaylists`, as is the call below.
+    pub async fn create_smart_playlist(
+        &self,
+        name: &str,
+        rules: &str,
+    ) -> Result<PlaylistWithSongs> {
+        let params = Params::new().req("name", name).req("rules", rules);
+        self.call("createSmartPlaylist", params, "playlist").await
+    }
+
+    /// Renames a smart playlist or gives it other `rules`, which replace all
+    /// its rules, its sort and its limit.
+    pub async fn update_smart_playlist(
+        &self,
+        playlist_id: &str,
+        name: Option<&str>,
+        rules: Option<&str>,
+    ) -> Result<()> {
+        let params = Params::new()
+            .req("playlistId", playlist_id)
+            .opt("name", name)
+            .opt("rules", rules);
+        self.call_unit("updateSmartPlaylist", params).await
+    }
+
     /// Deletes a playlist.
     ///
     /// <https://opensubsonic.netlify.app/docs/endpoints/deleteplaylist/>
@@ -740,6 +782,44 @@ impl Client {
         self.data("stream", params).await.map(Stream)
     }
 
+    /// The server's decision on whether `song_id` plays as it is, or is
+    /// converted, for a client that plays what `client` says. Where the
+    /// client [`supports`](Client::supports) `transcoding`. Posted as JSON
+    /// with the login in the URL.
+    ///
+    /// <https://opensubsonic.netlify.app/docs/endpoints/gettranscodedecision/>
+    pub async fn get_transcode_decision(
+        &self,
+        song_id: &str,
+        client: &ClientInfo,
+    ) -> Result<TranscodeDecision> {
+        let params = Params::new()
+            .req("mediaId", song_id)
+            .req("mediaType", "song");
+        self.post_json("getTranscodeDecision", params, client, "transcodeDecision")
+            .await
+    }
+
+    /// The conversion a [`TranscodeDecision`] offered for `song_id`, from
+    /// `offset` seconds in when given. `transcode_params` are the decision's,
+    /// as they came.
+    ///
+    /// <https://opensubsonic.netlify.app/docs/endpoints/gettranscodestream/>
+    #[cfg(not(target_family = "wasm"))]
+    pub async fn get_transcode_stream(
+        &self,
+        song_id: &str,
+        transcode_params: &str,
+        offset: Option<f64>,
+    ) -> Result<Stream> {
+        let params = Params::new()
+            .req("mediaId", song_id)
+            .req("mediaType", "song")
+            .escaped("transcodeParams", transcode_params)
+            .opt("offset", offset);
+        self.data("getTranscodeStream", params).await.map(Stream)
+    }
+
     /// A song's original file, never transcoded, to read as it arrives.
     /// Servers refuse it to users without the download role. Not in the
     /// browser build, for the reason `stream` isn't.
@@ -780,6 +860,72 @@ impl Client {
             Params::new().req("id", id).opt("size", size),
         )
         .await
+    }
+
+    /// The booklets, librettos and scans that come with an album, in the
+    /// order of their paths; none gives an empty list. Not in the spec:
+    /// Fonoteca's own call, offered where the client
+    /// [`supports`](Client::supports) [`FONOTECA_BOOKLETS`].
+    pub async fn get_album_booklets(&self, id: &str) -> Result<Booklets> {
+        self.call(
+            "getAlbumBooklets",
+            Params::new().req("id", id),
+            "albumBooklets",
+        )
+        .await
+    }
+
+    /// The members of a group, or the groups a person was in, with the years
+    /// and roles, as the server's enrichment stage stored them. Until it has
+    /// described the artist the lists are empty, as for one with no relations,
+    /// so an empty answer is not kept. Not in the spec: Fonoteca's own call,
+    /// offered where the client
+    /// [`supports`](Client::supports) [`FONOTECA_ARTIST_RELATIONS`].
+    pub async fn get_artist_relations(&self, id: &str) -> Result<ArtistRelations> {
+        self.call(
+            "getArtistRelations",
+            Params::new().req("id", id),
+            "artistRelations",
+        )
+        .await
+    }
+
+    /// The albums of other artists that hold a song the artist composed, most
+    /// songs first; the server gives 50 where `count` is none. Not in the
+    /// spec: see [`get_artist_relations`](Self::get_artist_relations).
+    pub async fn get_artist_covers(&self, id: &str, count: Option<u32>) -> Result<ArtistCovers> {
+        self.call(
+            "getArtistCovers",
+            Params::new().req("id", id).opt("count", count),
+            "artistCovers",
+        )
+        .await
+    }
+
+    /// A booklet's file as it is. Needs the download role. Not in the spec:
+    /// see [`get_album_booklets`](Self::get_album_booklets).
+    pub async fn get_booklet_file(&self, id: &str) -> Result<Vec<u8>> {
+        self.bytes("getBookletFile", Params::new().req("id", id))
+            .await
+    }
+
+    /// One page of a booklet as a JPEG whose longest side is `size` pixels
+    /// (1200 by default, at most 4000). `page` counts from 1 and is ignored
+    /// for a picture, which is scaled to `size`. An unknown booklet or page
+    /// answers error 70; error 0 says the server could not draw the page.
+    /// Not in the spec: see
+    /// [`get_album_booklets`](Self::get_album_booklets).
+    pub async fn get_booklet_page(
+        &self,
+        id: &str,
+        page: u32,
+        size: Option<u32>,
+    ) -> Result<Vec<u8>> {
+        let params = Params::new()
+            .req("id", id)
+            .req("page", page)
+            .opt("size", size);
+        self.bytes("getBookletPage", params).await
     }
 
     /// A song's level over its length, to draw as its waveform. Not in the
@@ -938,8 +1084,9 @@ impl Client {
 
     // Sonic similarity
 
-    /// Songs that sound like this one, by audio analysis. Needs
-    /// `sonicSimilarity`; `count` defaults to 10.
+    /// Songs that sound like this one, by audio analysis, most alike first;
+    /// none until the server has analysed its library. Needs
+    /// [`SONIC_SIMILARITY`]; `count` defaults to 10.
     ///
     /// <https://opensubsonic.netlify.app/docs/endpoints/getsonicsimilartracks/>
     pub async fn get_sonic_similar_tracks(
@@ -947,17 +1094,20 @@ impl Client {
         id: &str,
         count: Option<u32>,
     ) -> Result<Vec<SonicMatch>> {
-        self.call(
-            "getSonicSimilarTracks",
-            Params::new().req("id", id).opt("count", count),
-            "sonicMatch",
-        )
-        .await
+        let matches: Option<Vec<SonicMatch>> = self
+            .call(
+                "getSonicSimilarTracks",
+                Params::new().req("id", id).opt("count", count),
+                "sonicMatch",
+            )
+            .await?;
+        Ok(matches.unwrap_or_default())
     }
 
     /// A path of songs from one song to another through similar sound,
-    /// starting and ending with those two. Needs `sonicSimilarity`; `count`
-    /// defaults to 25.
+    /// starting and ending with those two, though it may be shorter than
+    /// `count`, which defaults to 25 and is at most 25. Needs
+    /// [`SONIC_SIMILARITY`].
     ///
     /// <https://opensubsonic.netlify.app/docs/endpoints/findsonicpath/>
     pub async fn find_sonic_path(
@@ -970,7 +1120,19 @@ impl Client {
             .req("startSongId", start_song_id)
             .req("endSongId", end_song_id)
             .opt("count", count);
-        self.call("findSonicPath", params, "sonicMatch").await
+        let path: Option<Vec<SonicMatch>> =
+            self.call("findSonicPath", params, "sonicMatch").await?;
+        Ok(path.unwrap_or_default())
+    }
+
+    /// Songs that sound like this one, from the audio analysis where the
+    /// server has [`SONIC_SIMILARITY`] and from `getSimilarSongs` where not.
+    pub async fn similar_songs(&self, id: &str, count: u32) -> Result<Vec<Child>> {
+        if !self.supports(SONIC_SIMILARITY) {
+            return Ok(self.get_similar_songs(id, Some(count)).await?.song);
+        }
+        let matches = self.get_sonic_similar_tracks(id, Some(count)).await?;
+        Ok(matches.into_iter().map(|found| found.entry).collect())
     }
 
     // Bookmarks
@@ -997,6 +1159,34 @@ impl Client {
             .opt("current", current)
             .opt("position", position);
         self.call_unit("savePlayQueue", params).await
+    }
+
+    /// The play queue saved for this user, if any, with the playing song
+    /// given by its index. Needs the `indexBasedQueue` extension.
+    ///
+    /// <https://opensubsonic.netlify.app/docs/endpoints/getplayqueuebyindex/>
+    pub async fn get_play_queue_by_index(&self) -> Result<Option<PlayQueueByIndex>> {
+        self.call("getPlayQueueByIndex", Params::new(), "playQueueByIndex")
+            .await
+    }
+
+    /// Saves this user's play queue as [`Client::save_play_queue`] does, with
+    /// the playing song's index in `ids`, which the server answers with error
+    /// 10 when it is out of them. With no songs, clears it. Needs the
+    /// `indexBasedQueue` extension.
+    ///
+    /// <https://opensubsonic.netlify.app/docs/endpoints/saveplayqueuebyindex/>
+    pub async fn save_play_queue_by_index(
+        &self,
+        ids: &[&str],
+        current_index: Option<usize>,
+        position: Option<i64>,
+    ) -> Result<()> {
+        let params = Params::new()
+            .list("id", ids)
+            .opt("currentIndex", current_index)
+            .opt("position", position);
+        self.call_unit("savePlayQueueByIndex", params).await
     }
 
     // Media library scanning

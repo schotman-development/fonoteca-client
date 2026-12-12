@@ -43,7 +43,7 @@ FIXTURE_DIRECTORY = Path(__file__).resolve().parent / "lint-ui-fixtures"
 
 # The old UI, kept until its screens are rewritten. Remove a name here when its screen is
 # rewritten: from then on the screen rules cover it.
-LEGACY_FILE_NAMES = {"app.slint", "components.slint", "workbench.slint"}
+LEGACY_FILE_NAMES = {"app.slint", "components.slint", "tabs.slint", "workbench.slint"}
 
 ROLE_THEME, ROLE_EXCEPTIONS, ROLE_BASE, ROLE_SCREEN = "theme", "exceptions", "base", "screen"
 

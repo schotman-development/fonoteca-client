@@ -39,19 +39,32 @@ use slint::{
 
 use crate::rows::{Credit, Tile, TrackRow};
 use crate::{
-    AlbumTile, AppWindow, ColumnChoice, Detail, Drag, Icons, Name, NavEntry, Page, Stat,
-    StationRow, StationShelf, TagChoice, TagRow, Track, TrackColumn, TrackLine, answers, catalogue,
-    logo_ink, offline, prefs, zone,
+    AlbumTile, AppWindow, ColumnChoice, Detail, Drag, FocusState, Icons, Name, NavEntry, Page,
+    Stat, StationRow, StationShelf, TagChoice, TagRow, Track, TrackColumn, TrackLine, answers,
+    catalogue, logo_ink, offline, prefs, zone,
 };
 
+mod artist_page;
+mod artist_relations;
+mod booklets;
 pub(crate) mod created_for;
+mod credits;
+mod fields;
+mod focus;
+mod freshness;
 pub(crate) mod listens;
 pub(crate) mod played;
+mod ratings;
 pub(crate) mod search;
+mod similar_albums;
+mod smart;
 pub(crate) mod stats;
+mod top_rated;
 #[cfg(test)]
 pub use stats::TEST_ROOTS as LISTENBRAINZ_ROOTS;
 pub(crate) mod matching;
+
+pub(crate) use ratings::{rate, stars_of};
 
 /// The newest albums on the home page, and the albums played last.
 const RECENT: usize = 24;
@@ -156,6 +169,8 @@ const COMPOSITION_PLAYS: i64 = 2;
 const TOP_SONGS_BY_ID: &str = "topSongsByArtistId";
 /// The proposed OpenSubsonic extension for folders of playlists.
 const FOLDERS: &str = "playlistFolders";
+/// Fonoteca's extension for playlists whose songs the server picks by rules.
+const SMART_PLAYLISTS: &str = "fonotecaSmartPlaylists";
 /// Fonoteca's extension for the user's own tags.
 const TAGS: &str = "fonotecaTags";
 /// Fonoteca's extension for the genres each genre sits under.
@@ -164,8 +179,8 @@ const GENRE_TREE: &str = "fonotecaGenres";
 const GENRE_DESCRIPTIONS: i64 = 2;
 /// Fonoteca's extension for artists' banners.
 const ARTIST_BANNER: &str = "fonotecaArtistBanner";
-/// How many of an artist's top songs their page shows.
-const TOP_SONGS: u32 = 5;
+/// How many of an artist's top songs their page asks for.
+const TOP_SONGS: u32 = 10;
 /// About how long the start of a biography or notes is, before More.
 const ABOUT_SHORT: usize = 320;
 
@@ -274,6 +289,8 @@ pub struct Browser {
     /// every visit to the tags page and after every change to them.
     tags: Vec<Tag>,
     tags_loaded: bool,
+    /// The smart playlist the editor is making or changing.
+    smart: smart::Editor,
     /// The songs the tags dialog is for, each with the tags on it, once
     /// known; how often it was opened, so songs looked up for an earlier
     /// one are dropped.
@@ -302,6 +319,9 @@ pub struct Browser {
     piece_table: Table,
     /// The same for the folders' tables, of `COLUMNS` too.
     entry_table: Table,
+    /// And for a playlist's, one for all playlists. Not sorted, it lists the
+    /// songs in the playlist's order.
+    playlist_table: Table,
     /// The filter of the albums or artists page on screen, and what it
     /// shows, as indexes into `library` or `artists` in the page's order.
     filter: String,
@@ -318,6 +338,7 @@ pub struct Browser {
     notice: Timer,
     /// Asks how the server's scan is going while the settings page is up.
     scan: Timer,
+
     /// The account signed in, once the server has said what it may do.
     me: Option<User>,
     /// The stations saved on the server as last asked, and the home page's
@@ -326,8 +347,22 @@ pub struct Browser {
     saved: Rc<VecModel<AlbumTile>>,
     /// The user's most played on ListenBrainz, for the home page.
     stats: stats::Stats,
+    /// What each overview page is narrowed by.
+    focus: focus::State,
     /// What the server lists as played last, for the home page.
     played: played::Played,
+    /// The albums rated highest, for the home page.
+    top_rated: top_rated::TopRated,
+    /// The people credited on the album on screen.
+    credits: credits::Credits,
+    /// The albums that sound like the album on screen.
+    similar_albums: similar_albums::SimilarAlbums,
+    /// The booklets of the album on screen and the page being read.
+    booklets: booklets::Booklets,
+    /// The artist page's shelves and grids.
+    artist_page: artist_page::Shelves,
+    /// The album or artist on screen whose header shows its rating.
+    header_rated: Option<String>,
     /// The radio directory once asked, its countries' names by code, its
     /// languages, each shelf's stations as they came, the shelves shown, the
     /// shelves asked for, each genre's place on the page, the shelves' tiles
@@ -399,9 +434,11 @@ pub fn open_library(ui: &AppWindow, browser: &Shared, client: Client) {
     ui.set_track_filter("".into());
     ui.set_folder_filter("".into());
     ui.set_search_query("".into());
+    ui.global::<FocusState>().set_sheet(false);
     ui.set_roles("".into());
     ui.set_may_administer(true);
     ui.set_may_download(true);
+    ui.set_may_rate(true);
     sidebar(ui, browser);
     load_playlists(ui, browser);
     open(ui, browser, "home".into());
@@ -446,6 +483,7 @@ pub fn reconnect(ui: &AppWindow, browser: &Shared, client: Client) {
     ui.set_roles("".into());
     ui.set_may_administer(true);
     ui.set_may_download(true);
+    ui.set_may_rate(true);
     // The server's extensions are known now.
     sidebar(ui, browser);
     load_playlists(ui, browser);
@@ -631,15 +669,24 @@ pub fn show_downloads(ui: &AppWindow, browser: &Shared) {
             b.tiles.set_row_data(row, tile);
         }
     }
+    let page = ui.get_page();
+    if page == Page::Compositions {
+        return;
+    }
+    let (songs, order) = listed(&b, page);
     for row in 0..b.lines.row_count() {
-        let Some(mut line) = b.lines.row_data(row).filter(|line| line.folder) else {
+        let Some(song) = order.get(row).and_then(|&song| songs.get(song)) else {
             continue;
         };
-        let kept = b.downloads.is_kept(&line.link);
-        if line.downloaded != kept {
-            line.downloaded = kept;
-            b.lines.set_row_data(row, line);
-        }
+        let (downloaded, downloaded_alone) = kept_state(&b, song);
+        let Some(mut line) = (b.lines.row_data(row)).filter(|line| {
+            (line.downloaded, line.downloaded_alone) != (downloaded, downloaded_alone)
+        }) else {
+            continue;
+        };
+        line.downloaded = downloaded;
+        line.downloaded_alone = downloaded_alone;
+        b.lines.set_row_data(row, line);
     }
 }
 
@@ -671,24 +718,38 @@ pub fn told_play(browser: &Shared) {
 }
 
 /// The songs on screen in their rows' order, and where the `row`th row is
-/// among them: an album's, a playlist's (ListenBrainz's without the songs the
-/// library lacks) or an artist's top songs, or the
-/// songs of the tracks, folders or a tag's page as filtered and sorted,
-/// without the folders between them.
+/// among them: an album's or an artist's top songs, or the songs of a table
+/// (the tracks, folders, a tag's or a playlist's page) as filtered and
+/// sorted. Without the folders between them, and the songs ListenBrainz
+/// lists that the library lacks.
 pub fn songs(browser: &Shared, page: Page, row: usize) -> (Vec<Child>, usize) {
     let b = browser.borrow();
-    if !matches!(page, Page::Tracks | Page::Folders | Page::Tag) {
-        let is_playable = |song: &&Child| !created_for::is_missing(song);
-        let before = b.songs.iter().take(row).filter(is_playable).count();
-        return (
-            b.songs.iter().filter(is_playable).cloned().collect(),
-            before,
-        );
-    }
-    let (songs, order) = listed(&b, page);
-    let rows = order.iter().map(|&song| &songs[song]);
-    let start = rows.clone().take(row).filter(|song| !song.is_dir).count();
-    (rows.filter(|song| !song.is_dir).cloned().collect(), start)
+    let is_playable = |song: &Child| !song.is_dir && !created_for::is_missing(song);
+    let shown: Vec<&Child> = if is_song_table(page) {
+        let (songs, order) = listed(&b, page);
+        order.iter().map(|&song| &songs[song]).collect()
+    } else {
+        b.songs.iter().collect()
+    };
+    let before = shown
+        .iter()
+        .take(row)
+        .filter(|song| is_playable(song))
+        .count();
+    let playable = (shown.into_iter())
+        .filter(|song| is_playable(song))
+        .cloned()
+        .collect();
+    (playable, before)
+}
+
+/// Whether `page` is a table of songs, of `COLUMNS`, rather than rows of an
+/// album's style.
+fn is_song_table(page: Page) -> bool {
+    matches!(
+        page,
+        Page::Tracks | Page::Folders | Page::Tag | Page::Playlist
+    )
 }
 
 /// Fetches a cover `logical` pixels wide and hands it to `done`.
@@ -837,7 +898,11 @@ pub fn stop(browser: &Shared) {
 
 pub fn wire(ui: &AppWindow, browser: &Shared) {
     stats::wire(ui, browser);
+    freshness::wire(ui, browser);
     search::wire(ui, browser);
+    focus::wire(ui, browser);
+    credits::wire(ui, browser);
+    booklets::wire(ui, browser);
     let mut carried = DataTransfer::default();
     carried.set_plain_text("playlist".into());
     ui.global::<Drag>().set_data(carried);
@@ -848,6 +913,32 @@ pub fn wire(ui: &AppWindow, browser: &Shared) {
     ui.on_open({
         let (weak, browser) = (ui.as_weak(), browser.clone());
         move |link| open(&weak.unwrap(), &browser, link.into())
+    });
+    ui.on_artist_tab_picked({
+        let (weak, browser) = (ui.as_weak(), browser.clone());
+        move |index| {
+            let ui = weak.unwrap();
+            let link = artist_page::link(&ui.get_shown_id(), artist_page::Tab::from_index(index));
+            // No arrival: the tab bar keeps the keys, to go on to the next tab.
+            if push_history(&browser, link) {
+                show(&ui, &browser);
+            }
+        }
+    });
+    ui.on_song_columns(|width, songs| {
+        artist_page::song_columns(width, usize::try_from(songs).unwrap_or_default()) as i32
+    });
+    ui.on_song_column(|at, songs, columns| {
+        let index = |number: i32| usize::try_from(number).unwrap_or_default();
+        artist_page::song_column(index(at), index(songs), index(columns)) as i32
+    });
+    ui.on_artist_tab_opened({
+        let (weak, browser) = (ui.as_weak(), browser.clone());
+        move |index| {
+            let ui = weak.unwrap();
+            let link = artist_page::link(&ui.get_shown_id(), artist_page::Tab::from_index(index));
+            open(&ui, &browser, link);
+        }
     });
     ui.on_show_section({
         let (weak, browser) = (ui.as_weak(), browser.clone());
@@ -909,6 +1000,7 @@ pub fn wire(ui: &AppWindow, browser: &Shared) {
         let (weak, browser) = (ui.as_weak(), browser.clone());
         move |row| toggle_line_love(&weak.unwrap(), &browser, row as usize)
     });
+    ratings::connect(ui, browser);
     ui.on_toggle_track_column({
         let (weak, browser) = (ui.as_weak(), browser.clone());
         move |index| toggle_column(&weak.unwrap(), &browser, index as usize)
@@ -985,6 +1077,7 @@ pub fn wire(ui: &AppWindow, browser: &Shared) {
         let (weak, browser) = (ui.as_weak(), browser.clone());
         move |name| rename_playlist(&weak.unwrap(), &browser, name.trim().to_owned())
     });
+    smart::wire(ui, browser);
     ui.on_start_scan({
         let (weak, browser) = (ui.as_weak(), browser.clone());
         move || start_scan(&weak.unwrap(), &browser)
@@ -1269,12 +1362,15 @@ fn select_line(ui: &AppWindow, browser: &Shared, row: usize, range: bool) {
     let mut b = browser.borrow_mut();
     let links = table_links(&b, page);
     let lines = b.lines.clone();
-    for (row, selected) in pick(&mut b, &links, row, range) {
+    let picked = pick(&mut b, &links, row, range);
+    created_for::forget_missing(&mut b);
+    for (row, selected) in picked {
         if let Some(mut line) = lines.row_data(row) {
-            line.selected = selected;
+            line.selected = selected && !line.unavailable;
             lines.set_row_data(row, line);
         }
     }
+    show_track_selection(&b);
     show_selected(ui, &b);
 }
 
@@ -1342,7 +1438,24 @@ fn select_work(ui: &AppWindow, browser: &Shared, row: usize, range: bool) {
         None => pick_all(&mut b, &links[work]),
     }
     show_track_selection(&b);
+    show_line_selection(&b);
     show_selected(ui, &b);
+}
+
+/// Shows on every row of the table whether its song is selected, for what
+/// was picked from a work's row.
+fn show_line_selection(b: &Browser) {
+    for row in 0..b.lines.row_count() {
+        let Some(mut line) = b.lines.row_data(row) else {
+            continue;
+        };
+        let selected =
+            b.selected.iter().any(|link| *link == line.link.as_str()) && !line.unavailable;
+        if line.selected != selected {
+            line.selected = selected;
+            b.lines.set_row_data(row, line);
+        }
+    }
 }
 
 /// Shows on every track row whether its song is selected, and on a work's
@@ -1485,7 +1598,7 @@ pub(crate) fn song_link(song: &Child) -> String {
     }
 }
 
-fn clear_selection(ui: &AppWindow, browser: &Shared) {
+pub(crate) fn clear_selection(ui: &AppWindow, browser: &Shared) {
     let (tiles, lines) = {
         let mut b = browser.borrow_mut();
         b.selected.clear();
@@ -1536,7 +1649,7 @@ fn in_page_order(b: &Browser, page: Page) -> Vec<String> {
 fn selectable_links(b: &Browser, page: Page) -> Vec<String> {
     if matches!(
         page,
-        Page::Tracks | Page::Compositions | Page::Folders | Page::Tag
+        Page::Tracks | Page::Compositions | Page::Folders | Page::Tag | Page::Playlist
     ) {
         return table_links(b, page);
     }
@@ -1564,18 +1677,25 @@ pub fn songs_held(browser: &Shared, links: &[String]) -> HashMap<String, Child> 
 }
 
 fn open(ui: &AppWindow, browser: &Shared, link: String) {
-    {
-        let mut b = browser.borrow_mut();
-        if b.history.get(b.at) == Some(&link) {
-            return;
-        }
-        let keep = if b.history.is_empty() { 0 } else { b.at + 1 };
-        b.history.truncate(keep);
-        b.history.push(link);
-        b.at = b.history.len() - 1;
+    if !push_history(browser, link) {
+        return;
     }
     ui.set_arrival(ui.get_arrival() + 1);
     show(ui, browser);
+}
+
+/// Adds `link` to the history after the page on screen, unless it is that
+/// page. Says whether it was added.
+fn push_history(browser: &Shared, link: String) -> bool {
+    let mut b = browser.borrow_mut();
+    if b.history.get(b.at) == Some(&link) {
+        return false;
+    }
+    let keep = if b.history.is_empty() { 0 } else { b.at + 1 };
+    b.history.truncate(keep);
+    b.history.push(link);
+    b.at = b.history.len() - 1;
+    true
 }
 
 /// Moves `by` pages back (-1) or forward (1) through the history.
@@ -1651,6 +1771,7 @@ fn show(ui: &AppWindow, browser: &Shared) {
         b.lines = Rc::default();
         b.songs.clear();
         b.album = None;
+        b.header_rated = None;
         b.playlist = None;
         b.covers.clear();
         b.fetching = 0;
@@ -1675,8 +1796,11 @@ fn show(ui: &AppWindow, browser: &Shared) {
     ui.set_header_title("".into());
     ui.set_header_names(ModelRc::default());
     ui.set_header_facts("".into());
+    ui.set_header_rating(0);
     ui.set_details(ModelRc::default());
     ui.set_playlist_editable(false);
+    ui.set_smart_playlist(false);
+    ui.set_smart_rules_editable(false);
     ui.set_created_for(false);
     ui.set_created_for_matching(false);
     ui.set_download_state(NOT_DOWNLOADED);
@@ -1687,7 +1811,10 @@ fn show(ui: &AppWindow, browser: &Shared) {
     ui.set_about("".into());
     ui.set_about_short("".into());
     ui.set_about_open(false);
-    ui.set_similar(ModelRc::default());
+    artist_page::clear(ui, browser);
+    credits::clear(ui, browser);
+    similar_albums::clear(ui, browser);
+    booklets::clear(ui, browser);
     ui.set_genre_tiles(ModelRc::default());
     ui.set_genre_artists(ModelRc::default());
     ui.set_genre_banner(Image::default());
@@ -1729,11 +1856,17 @@ fn show(ui: &AppWindow, browser: &Shared) {
         }
         "artist" => {
             ui.set_page(Page::Artist);
-            artist(ui, browser, id);
+            let (id, tab) = artist_page::parse(&id);
+            ui.set_shown_id(id.into());
+            artist(ui, browser, id.to_owned(), tab);
         }
         "playlist" => {
             ui.set_page(Page::Playlist);
             playlist(ui, browser, id);
+        }
+        "smart" => {
+            ui.set_page(Page::Smart);
+            smart::open_editor(ui, browser, &id);
         }
         "createdfor" => {
             ui.set_page(Page::Playlist);
@@ -2095,7 +2228,7 @@ fn section(b: &Browser) -> i32 {
         "composer" => "composers",
         "composition" => "compositions",
         "folder" => "folders",
-        "playlist" | "playlists" => "playlists",
+        "playlist" | "playlists" | "smart" => "playlists",
         "stations" => "radio",
         "createdfor" => "home",
         other => other,
@@ -2200,12 +2333,22 @@ fn sidebar(ui: &AppWindow, browser: &Shared) {
     ui.set_library_links(nav_entries(&icons, &entries, false));
     show_selected(ui, &b);
     ui.set_folders_offered(offers(&b, FOLDERS));
+    ui.set_smart_offered(offers(&b, SMART_PLAYLISTS));
     ui.set_tags_offered(offers(&b, TAGS));
+    ui.set_radio_offered(b.client.is_some() && !b.offline);
+    #[cfg(not(target_family = "wasm"))]
+    {
+        let decides = offers(&b, crate::quality::TRANSCODING);
+        ui.set_transcoding_offered(decides);
+        // What downloads ask for depends on whether the server decides.
+        let (format, bit_rate) = crate::quality::download_request(&prefs::load(), decides);
+        b.downloads.set_quality(format, bit_rate);
+    }
     ui.set_composer_plays_counted(counts_composition_plays(&b));
     let targets: Vec<Name> = b
         .playlists
         .iter()
-        .filter(|playlist| playlist.readonly != Some(true))
+        .filter(|playlist| playlist.readonly != Some(true) && playlist.smart != Some(true))
         .map(|playlist| Name {
             label: playlist.name.as_str().into(),
             link: playlist.id.as_str().into(),
@@ -2317,6 +2460,7 @@ fn home(ui: &AppWindow, browser: &Shared) {
     }
     count_tracks(ui, browser);
     played::ask(ui, browser);
+    top_rated::ask(ui, browser);
     saved_stations(ui, browser);
     created_for::shelf(ui, browser);
     stats::ask(ui, browser);
@@ -2902,8 +3046,18 @@ fn show_playlists(ui: &AppWindow, browser: &Shared) {
             _ => Vec::new(),
         };
         ui.set_tile_moves(ModelRc::new(VecModel::from(moves)));
-        let tiles = placed(&b.playlists, folders, folder).into_iter();
+        let wanted = playlists_the_focus_wants(&b);
+        // Narrowed, the playlists are those the filters leave, in every
+        // folder, with no folders to go into.
+        let tiles = match &wanted {
+            Some(ids) => placed(&b.playlists, None, None)
+                .into_iter()
+                .filter(|item| matches!(item, Placed::Playlist(p) if ids.contains(&p.id)))
+                .collect(),
+            None => placed(&b.playlists, folders, folder),
+        };
         tiles
+            .into_iter()
             .map(|item| match item {
                 Placed::Folder(folder) => {
                     let inside = placed(&b.playlists, folders, Some(&folder.id)).len();
@@ -2914,7 +3068,16 @@ fn show_playlists(ui: &AppWindow, browser: &Shared) {
             .collect()
     };
     folder_heading(ui, &browser.borrow());
+    focus::show(ui, browser);
     add_tiles(ui, browser, tiles);
+}
+
+/// The ids of the playlists the Focus leaves in, none where it narrows nothing.
+fn playlists_the_focus_wants(b: &Browser) -> Option<HashSet<String>> {
+    let allowed = focus::allowed(b, Page::Playlists)?;
+    let playlists = b.playlists.iter().zip(allowed);
+    let wanted = playlists.filter(|(_, wanted)| *wanted);
+    Some(wanted.map(|(playlist, _)| playlist.id.clone()).collect())
 }
 
 /// The playlists page's heading: the folder's name in a folder, and where
@@ -3015,14 +3178,20 @@ impl Table {
         (0..self.shown.len()).filter(|&c| self.shown[c]).collect()
     }
 
-    /// Sorts by `column`, or turns the order around when it already is. A column of counts starts
-    /// with the most.
-    pub(crate) fn sort_on(&mut self, column: usize, counts: bool) {
-        if self.sort == Some(column) {
-            self.descending = !self.descending;
-        } else {
+    /// What a click on the heading of `column` does: sorts by it, in the
+    /// direction its values are first wanted in (`descending_first`), or
+    /// turns the order around when it is sorted by it already. Where the
+    /// table has an order of its own (`has_own_order`), a click after the
+    /// turn goes back to that.
+    pub(crate) fn click(&mut self, column: usize, descending_first: bool, has_own_order: bool) {
+        if self.sort != Some(column) {
             self.sort = Some(column);
-            self.descending = counts;
+            self.descending = descending_first;
+        } else if has_own_order && self.descending != descending_first {
+            self.sort = None;
+            self.descending = false;
+        } else {
+            self.descending = !self.descending;
         }
     }
 
@@ -3052,22 +3221,25 @@ pub(crate) fn offered_piece_table(table: &Table, counts_plays: bool) -> Table {
     }
 }
 
-/// The songs a table of `COLUMNS` on `page` lists and their order there: the
-/// folder's or tag's entries on the folders or a tag's page, else every song.
+/// The songs a table of `COLUMNS` on `page` lists and their order there, as
+/// indexes into them: the folder's or tag's entries on the folders or a tag's
+/// page, a playlist's songs on its page (an index is a song's place in the
+/// playlist), else every song.
 fn listed(b: &Browser, page: Page) -> (&[Child], &[usize]) {
-    if matches!(page, Page::Folders | Page::Tag) {
-        (&b.entries, &b.view)
-    } else {
-        (&b.song_list, &b.song_view)
+    match page {
+        Page::Folders | Page::Tag => (&b.entries, &b.view),
+        Page::Playlist => (&b.songs, &b.view),
+        _ => (&b.song_list, &b.song_view),
     }
 }
 
-/// The table of `COLUMNS` on `page`: the folders', else the tracks page's.
+/// The table of `COLUMNS` on `page`: the folders', the playlists', else the
+/// tracks page's.
 fn song_table(b: &Browser, page: Page) -> &Table {
-    if page == Page::Folders {
-        &b.entry_table
-    } else {
-        &b.track_table
+    match page {
+        Page::Folders => &b.entry_table,
+        Page::Playlist => &b.playlist_table,
+        _ => &b.track_table,
     }
 }
 
@@ -3076,6 +3248,7 @@ fn table_mut(b: &mut Browser, page: Page) -> &mut Table {
     match page {
         Page::Compositions => &mut b.piece_table,
         Page::Folders => &mut b.entry_table,
+        Page::Playlist => &mut b.playlist_table,
         _ => &mut b.track_table,
     }
 }
@@ -3086,6 +3259,7 @@ pub(crate) const COVER: &str = "Cover";
 pub(crate) const TITLE: &str = "Title";
 pub(crate) const COMPOSITION: &str = "Composition";
 pub(crate) const LOVED: &str = "Loved";
+const RATING: &str = "Rating";
 
 /// The tracks table's columns: one for every field of a song in OpenSubsonic
 /// but the ids, which its links use.
@@ -3108,7 +3282,7 @@ pub(crate) const COLUMNS: &[Column<Child>] = &[
     Column { shown: true, ..numeric("Duration", 72.0, |song| text(&song.duration.map(duration).unwrap_or_default()), |song| float(song.duration)) },
     Column { shown: true, ..numeric(LOVED, 40.0, |_| Vec::new(), |song| Some(if song.starred.is_some() { 1.0 } else { 0.0 })) },
     column("Starred", 100.0, |song| day(&song.starred)),
-    numeric("Rating", 64.0, |song| number(song.user_rating), |song| float(song.user_rating)),
+    numeric(RATING, 64.0, |song| number(song.user_rating), |song| float(song.user_rating)),
     numeric("Average rating", 72.0, |song| text(&song.average_rating.map(|r| format!("{r:.1}")).unwrap_or_default()), |song| song.average_rating),
     tally("Plays", 56.0, |song| number(song.play_count), |song| float(Some(song.play_count.unwrap_or(0)))),
     column("Last played", 100.0, |song| day(&song.played)),
@@ -3129,6 +3303,7 @@ pub(crate) const COLUMNS: &[Column<Child>] = &[
     column("MusicBrainz ID", 290.0, |song| text_of(&song.music_brainz_id)),
     numeric("Track gain", 88.0, |song| gain(song.replay_gain.as_ref().and_then(|g| g.track_gain)), |song| song.replay_gain.as_ref().and_then(|g| g.track_gain)),
     numeric("Track peak", 80.0, |song| peak(song.replay_gain.as_ref().and_then(|g| g.track_peak)), |song| song.replay_gain.as_ref().and_then(|g| g.track_peak)),
+    numeric("Dynamic range", 96.0, |song| text(&song.dynamic_range.map(|dr| format!("DR {dr}")).unwrap_or_default()), |song| float(song.dynamic_range)),
     numeric("Album gain", 88.0, |song| gain(song.replay_gain.as_ref().and_then(|g| g.album_gain)), |song| song.replay_gain.as_ref().and_then(|g| g.album_gain)),
     numeric("Album peak", 80.0, |song| peak(song.replay_gain.as_ref().and_then(|g| g.album_peak)), |song| song.replay_gain.as_ref().and_then(|g| g.album_peak)),
     numeric("Base gain", 88.0, |song| gain(song.replay_gain.as_ref().and_then(|g| g.base_gain)), |song| song.replay_gain.as_ref().and_then(|g| g.base_gain)),
@@ -3324,18 +3499,34 @@ fn set_columns<T>(ui: &AppWindow, all: &[Column<T>], table: &Table) {
     ui.set_track_choices(ModelRc::new(VecModel::from(choices)));
 }
 
-/// The tracks table's row for a song, with its cover if it was fetched
-/// before at `size`, and whether it is selected.
-fn track_line(b: &Browser, song: &Child, columns: &[usize], size: u32) -> TrackLine {
+/// The tracks table's row for the `position`th of its songs, with its cover
+/// if it was fetched before at `size`, and whether it is selected.
+fn track_line(
+    b: &Browser,
+    song: &Child,
+    position: usize,
+    columns: &[usize],
+    size: u32,
+) -> TrackLine {
+    // A movement shows its own title, under its work's row.
+    let movement = b.tracks.row_data(position).filter(|track| track.part);
     let cells: Vec<ModelRc<Name>> = columns
         .iter()
-        .map(|&c| names(from_credits((COLUMNS[c].cell)(song))))
+        .map(|&c| {
+            let mut cell = (COLUMNS[c].cell)(song);
+            if let (Some(movement), TITLE) = (&movement, COLUMNS[c].title) {
+                cell.iter_mut()
+                    .for_each(|name| name.label = movement.title.to_string());
+            }
+            names(from_credits(cell))
+        })
         .collect();
     let cover = song
         .cover_art
         .as_ref()
         .and_then(|cover| b.pictures.get(&(cover.clone(), size)).cloned());
     let link = song_link(song);
+    let (downloaded, downloaded_alone) = kept_state(b, song);
     let album = album_credit(song).filter(|album| !album.link.is_empty());
     let artists: Vec<Name> = song_names(song)
         .into_iter()
@@ -3343,16 +3534,34 @@ fn track_line(b: &Browser, song: &Child, columns: &[usize], size: u32) -> TrackL
         .collect();
     TrackLine {
         title: song.title.as_str().into(),
+        part: movement.is_some(),
         cells: ModelRc::new(VecModel::from(cells)),
         loved: song.starred.is_some(),
+        rating: stars_of(song.user_rating),
         cover: cover.unwrap_or_default(),
         folder: song.is_dir,
-        selected: b.selected.contains(&link),
+        selected: b.selected.contains(&link) && !created_for::is_missing(song),
         album: album.map(Name::from).unwrap_or_default(),
         artists: names(artists),
-        downloaded: song.is_dir && b.downloads.is_kept(&link),
+        downloaded,
+        downloaded_alone,
+        unavailable: created_for::is_missing(song),
+        position: position as i32,
         link: link.into(),
     }
+}
+
+/// Whether a song, or a folder, is kept on this device, and whether the song
+/// was asked for on its own.
+fn kept_state(b: &Browser, song: &Child) -> (bool, bool) {
+    if song.is_dir {
+        return (b.downloads.is_kept(&song_link(song)), false);
+    }
+    let downloaded = b.downloads.local(&song.id).is_some();
+    (
+        downloaded,
+        downloaded && b.downloads.is_kept_alone(&song.id),
+    )
 }
 
 /// The compositions table's row for a composition, as `track_line` for a
@@ -3385,6 +3594,7 @@ fn piece_line(b: &Browser, piece: &Composition, columns: &[usize], size: u32) ->
         artists: names(composers),
         downloaded: false,
         link: link.into(),
+        ..TrackLine::default()
     }
 }
 
@@ -3559,6 +3769,8 @@ fn load_songs(ui: &AppWindow, browser: &Shared) {
             };
             if shown {
                 arrange_tracks(&ui, &browser);
+            } else if ui.get_page() == Page::Smart {
+                smart::show_preview(&ui, &browser);
             }
             if done {
                 return;
@@ -3654,6 +3866,7 @@ fn arrange_tracks(ui: &AppWindow, browser: &Shared) {
         let mut b = browser.borrow_mut();
         let (songs, order) = listed(&b, page);
         let found = filtered(songs, &filter, song_text);
+        let found = focus::narrow(&b, page, found);
         let view = sorted(songs, found, COLUMNS, song_table(&b, page));
         let shown = b.lines.row_count();
         let kept = view.get(..shown) == order.get(..shown);
@@ -3661,14 +3874,44 @@ fn arrange_tracks(ui: &AppWindow, browser: &Shared) {
         if !kept {
             clear_lines(ui, &mut b);
         }
-        if matches!(page, Page::Folders | Page::Tag) {
-            b.view = view;
-        } else {
+        if page == Page::Tracks {
             b.song_view = view;
+        } else {
+            b.view = view;
+        }
+        if page == Page::Playlist {
+            show_playlist_works(&mut b);
         }
         shown
     };
+    focus::show(ui, browser);
     show_lines(ui, browser, shown.max(TILES_AT_ONCE));
+}
+
+/// Groups the playlist's whole works as an album does, while its table is in
+/// the playlist's own order: `tracks` gets a row to each song, so a row's
+/// number is its song's place. Once the table is sorted a work's movements
+/// would be taken apart, so it is flat and `tracks` is empty.
+fn show_playlist_works(b: &mut Browser) {
+    let rows = if b.playlist_table.sort.is_none() {
+        playlist_works(&b.songs)
+    } else {
+        Vec::new()
+    };
+    b.tracks.set_vec(rows);
+    show_track_selection(b);
+}
+
+/// A row to each of `songs`: a movement of a whole work, the first of them
+/// with the work's row above it, or else a plain one.
+fn playlist_works(songs: &[Child]) -> Vec<Track> {
+    whole_works(songs)
+        .into_iter()
+        .flat_map(|run| match run {
+            [_] => vec![Track::default()],
+            _ => work_rows(run).into_iter().map(Track::from).collect(),
+        })
+        .collect()
 }
 
 /// Shows the tracks or folders page's rows up to the `upto`th.
@@ -3682,7 +3925,8 @@ fn show_lines(ui: &AppWindow, browser: &Shared, upto: usize) {
         let start = b.lines.row_count().min(end);
         let columns = song_table(&b, page).shown();
         for &song in &order[start..end] {
-            b.lines.push(track_line(&b, &songs[song], &columns, size));
+            b.lines
+                .push(track_line(&b, &songs[song], song, &columns, size));
         }
         // The folder's entries arrive at once, the songs a part at a time.
         let tracks = page == Page::Tracks;
@@ -3754,21 +3998,23 @@ fn last_if_empty<T>(a: &Option<T>, b: &Option<T>, order: impl Fn(&T, &T) -> Orde
     }
 }
 
-/// Sorts the tracks or compositions table by its `index`th column shown, or
-/// turns the order around when it already is.
+/// Sorts the tracks, compositions or playlist table by its `index`th column
+/// shown, or turns the order around when it already is; a playlist's, a third
+/// click goes back to the playlist's order.
 fn sort_tracks(ui: &AppWindow, browser: &Shared, index: usize) {
-    let pieces = ui.get_page() == Page::Compositions;
+    let page = ui.get_page();
+    let pieces = page == Page::Compositions;
     {
         let mut b = browser.borrow_mut();
-        let table = table_mut(&mut b, ui.get_page());
+        let table = table_mut(&mut b, page);
         let Some(&column) = table.shown().get(index) else {
             return;
         };
-        let counts = match pieces {
+        let descending_first = match pieces {
             true => PIECE_COLUMNS[column].is_count,
             false => COLUMNS[column].is_count,
         };
-        table.sort_on(column, counts);
+        table.click(column, descending_first, page == Page::Playlist);
         // From the top, where the page scrolls to.
         clear_lines(ui, &mut b);
     }
@@ -3807,7 +4053,7 @@ fn toggle_column(ui: &AppWindow, browser: &Shared, index: usize) {
             let (songs, order) = listed(&b, page);
             order[..rows]
                 .iter()
-                .map(|&song| track_line(&b, &songs[song], &columns, size))
+                .map(|&song| track_line(&b, &songs[song], song, &columns, size))
                 .collect()
         };
         b.lines.set_vec(lines);
@@ -3841,6 +4087,12 @@ fn load_prefs(ui: &AppWindow, browser: &Shared) {
         &prefs.folder_sort,
         prefs.folder_descending,
     );
+    b.playlist_table = saved_table(
+        COLUMNS,
+        &prefs.playlist_columns,
+        &prefs.playlist_sort,
+        prefs.playlist_descending,
+    );
     // Each Sort menu has the most played last.
     ui.set_album_sort(prefs.album_sort.clamp(0, MOST_PLAYED_ALBUMS));
     ui.set_album_descending(prefs.album_descending);
@@ -3848,6 +4100,7 @@ fn load_prefs(ui: &AppWindow, browser: &Shared) {
     ui.set_artist_descending(prefs.artist_descending);
     ui.set_composer_sort(prefs.composer_sort.clamp(0, MOST_PLAYED_ARTISTS));
     ui.set_composer_descending(prefs.composer_descending);
+    focus::load_prefs(&mut b, &prefs);
 }
 
 /// A table as saved: the columns of `all` with the headings `shown`, or
@@ -3873,13 +4126,14 @@ pub(crate) fn saved_table<T>(
     }
 }
 
-/// Saves the order of the albums, artists, composers, tracks, compositions
-/// and folders and the tables' columns on this device.
+/// Saves the order of the albums, artists, composers, tracks, compositions,
+/// folders and playlists and the tables' columns on this device.
 fn save_prefs(ui: &AppWindow, browser: &Shared) {
     let b = browser.borrow();
     let (track_columns, track_sort) = titles(COLUMNS, &b.track_table);
     let (composition_columns, composition_sort) = titles(PIECE_COLUMNS, &b.piece_table);
     let (folder_columns, folder_sort) = titles(COLUMNS, &b.entry_table);
+    let (playlist_columns, playlist_sort) = titles(COLUMNS, &b.playlist_table);
     prefs::save(&prefs::Prefs {
         album_sort: ui.get_album_sort(),
         album_descending: ui.get_album_descending(),
@@ -3896,6 +4150,9 @@ fn save_prefs(ui: &AppWindow, browser: &Shared) {
         folder_columns: Some(folder_columns),
         folder_sort,
         folder_descending: b.entry_table.descending,
+        playlist_columns: Some(playlist_columns),
+        playlist_sort,
+        playlist_descending: b.playlist_table.descending,
         radio_languages: b.languages.clone(),
         ..prefs::load()
     });
@@ -3983,6 +4240,7 @@ fn arrange(ui: &AppWindow, browser: &Shared) {
             view
         }
     };
+    let view = focus::narrow(&b, page, view);
     b.filter = filter;
     let shown = on_page(&b, page);
     if view.get(..shown) != b.view.get(..shown) {
@@ -3992,6 +4250,7 @@ fn arrange(ui: &AppWindow, browser: &Shared) {
     }
     b.view = view;
     drop(b);
+    focus::show(ui, browser);
     show_tiles(ui, browser, shown.max(TILES_AT_ONCE));
 }
 
@@ -4011,6 +4270,10 @@ fn more_tiles(ui: &AppWindow, browser: &Shared) {
     ui.set_page_problem("".into());
     if ui.get_page() == Page::Home {
         return home(ui, browser);
+    }
+    if ui.get_page() == Page::Playlist && ui.get_more_tiles() {
+        let shown = browser.borrow().lines.row_count();
+        return show_lines(ui, browser, shown + TILES_AT_ONCE);
     }
     if ui.get_created_for() {
         return created_for::resume(ui, browser);
@@ -4064,22 +4327,12 @@ fn more_tiles(ui: &AppWindow, browser: &Shared) {
         }
         return;
     }
-    let (have_artists, have_composers, have_compositions, genre) = {
+    let (have_artists, have_composers, have_compositions) = {
         let b = browser.borrow();
-        let genre = !shown_genre(&b).is_empty();
-        (
-            b.artists_loaded,
-            b.composers_loaded,
-            b.compositions_loaded,
-            genre,
-        )
+        (b.artists_loaded, b.composers_loaded, b.compositions_loaded)
     };
-    // A genre's artists are those of its albums.
-    let library = match page {
-        Page::Artists => genre,
-        Page::Composers | Page::Compositions => false,
-        _ => true,
-    };
+    // The artists are told apart by the genres and plays of their albums.
+    let library = !matches!(page, Page::Composers | Page::Compositions);
     if library {
         want_library(ui, browser);
     }
@@ -4329,12 +4582,16 @@ fn album(ui: &AppWindow, browser: &Shared, id: String) {
             let songs = album.song;
             let album = album.album;
             let shown = album.clone();
+            let album_id = shown.id.clone();
             ui.set_header_title(album.name.as_str().into());
             ui.set_header_names(names(album_names(&album)));
             ui.set_header_facts(album_facts(&album).into());
+            ratings::show_header(ui, browser, &album.id, album.user_rating);
             header_image(ui, browser, album.cover_art);
             header_motion(ui, browser, album.id);
 
+            credits::show(ui, browser, &songs);
+            let sounding_alike = songs.clone();
             let mut b = browser.borrow_mut();
             let rows: Vec<Track> = songs
                 .chunk_by(same_work)
@@ -4344,6 +4601,8 @@ fn album(ui: &AppWindow, browser: &Shared, id: String) {
             show_songs(&mut b, songs, rows);
             b.album = Some(shown);
             drop(b);
+            similar_albums::ask(ui, browser, &album_id, &sounding_alike);
+            booklets::ask(ui, browser, &album_id);
             show_downloads(ui, browser);
             #[cfg(not(target_family = "wasm"))]
             crate::downloads::follow_shown(ui, browser);
@@ -4408,6 +4667,7 @@ pub(crate) fn work_rows(run: &[Child]) -> Vec<TrackRow> {
             names: [composers, credits].concat(),
             duration: song.duration.map(duration).unwrap_or_default(),
             loved: song.starred.is_some(),
+            rating: stars_of(song.user_rating),
             years,
             performed: performed_alone.into(),
             work: work.into(),
@@ -4425,29 +4685,20 @@ pub(crate) fn work_rows(run: &[Child]) -> Vec<TrackRow> {
     tracks
 }
 
-/// An artist's page: their picture and name, what the server says about
-/// them, their top songs and the artists like them, and their albums.
-fn artist(ui: &AppWindow, browser: &Shared, id: String) {
-    let info = id.clone();
-    aside(
-        ui,
-        browser,
-        move |client| {
-            let info = info.clone();
-            async move { client.get_artist_info2(&info, None, None).await }
-        },
-        |ui, _, info| {
-            show_about(ui, info.biography.as_deref());
-            let similar = info.similar_artist.iter().map(artist_credit);
-            ui.set_similar(names(from_credits(similar.collect())));
-        },
-    );
+/// An artist's page: their picture and name, and in the tab shown what the
+/// server says about them, their top songs, the artists like them, or their
+/// releases. Each tab asks only for what it shows.
+fn artist(ui: &AppWindow, browser: &Shared, id: String, tab: artist_page::Tab) {
+    ui.set_artist_tab(tab.index());
     let by_id = browser
         .borrow()
         .client
         .as_ref()
         .is_some_and(|client| client.supports(TOP_SONGS_BY_ID));
-    if by_id {
+    if tab != artist_page::Tab::Releases {
+        artist_page::ask_info(ui, browser, id.clone(), tab);
+    }
+    if tab == artist_page::Tab::Overview && by_id {
         top_songs(ui, browser, id.clone(), true);
     }
     load(
@@ -4458,21 +4709,20 @@ fn artist(ui: &AppWindow, browser: &Shared, id: String) {
             async move { client.get_artist(&id).await }
         },
         move |ui, browser, artist| {
-            if !by_id {
+            if tab == artist_page::Tab::Overview && !by_id {
                 top_songs(ui, browser, artist.artist.name.clone(), false);
             }
             ui.set_header_title(artist.artist.name.as_str().into());
             ui.set_header_facts(count(artist.album.len(), "album", "albums").into());
+            ratings::show_header(ui, browser, &artist.artist.id, artist.artist.user_rating);
             browser.borrow_mut().own_albums = own_albums_of(&artist.artist, &artist.album)
                 .map(|album| format!("album:{}", album.id))
                 .collect();
-            header_image(ui, browser, artist.artist.cover_art);
-            clear_tiles(ui, &mut browser.borrow_mut());
-            let tiles = artist.album.iter().map(|album| {
-                let year = album.year.map(|year| Credit::unlinked(year.to_string()));
-                album_tile(album, year.into_iter().collect())
-            });
-            add_tiles(ui, browser, tiles.collect());
+            header_image(ui, browser, artist.artist.cover_art.clone());
+            let offered = offers(&browser.borrow(), ARTIST_BANNER);
+            artist_page::show_banner(ui, browser, artist_page::banner_of(&artist.artist, offered));
+            artist_page::show_albums(ui, browser, &artist, tab);
+            artist_relations::ask(ui, browser, &artist.artist, tab);
         },
     );
 }
@@ -4484,19 +4734,24 @@ pub(crate) fn own_albums_of<'a>(
     artist: &'a ArtistID3,
     albums: &'a [AlbumID3],
 ) -> impl Iterator<Item = &'a AlbumID3> {
-    albums.iter().filter(|album| {
-        let compilation = album.is_compilation == Some(true)
-            || album
-                .release_types
-                .iter()
-                .any(|kind| kind.eq_ignore_ascii_case("compilation"));
-        let by_artist = if album.artists.is_empty() {
-            album.artist_id.as_deref() == Some(artist.id.as_str())
-        } else {
-            album.artists.iter().any(|by| by.id == artist.id)
-        };
-        by_artist && !compilation
-    })
+    albums
+        .iter()
+        .filter(|album| is_by(artist, album) && !is_compilation(album))
+}
+
+fn is_compilation(album: &AlbumID3) -> bool {
+    album.is_compilation == Some(true)
+        || (album.release_types.iter()).any(|kind| kind.eq_ignore_ascii_case("compilation"))
+}
+
+/// Whether `artist` is among the album's artists, or its one artist where
+/// the server lists none.
+fn is_by(artist: &ArtistID3, album: &AlbumID3) -> bool {
+    if album.artists.is_empty() {
+        album.artist_id.as_deref() == Some(artist.id.as_str())
+    } else {
+        album.artists.iter().any(|by| by.id == artist.id)
+    }
 }
 
 /// A playlist's tracks: each with its artists and album, and the heart that
@@ -4637,8 +4892,19 @@ pub(crate) fn song_track(song: &Child) -> TrackRow {
         names: artists.into_iter().chain(album).collect(),
         duration: song.duration.map(duration).unwrap_or_default(),
         loved: song.starred.is_some(),
+        rating: stars_of(song.user_rating),
         ..TrackRow::default()
     }
+}
+
+/// Draws the songs of the playlist on screen, `songs` of the browser, as its
+/// table's rows anew, in the order and columns picked. Each row keeps its
+/// song's place in the playlist, which removing a song and its download go
+/// by.
+pub(crate) fn show_playlist_rows(ui: &AppWindow, browser: &Shared) {
+    clear_lines(ui, &mut browser.borrow_mut());
+    show_columns(ui, browser);
+    arrange_tracks(ui, browser);
 }
 
 /// Puts a playlist on its page, in place of the tracks it showed.
@@ -4647,8 +4913,12 @@ fn show_playlist(ui: &AppWindow, browser: &Shared, playlist: PlaylistWithSongs) 
     let playlist = playlist.playlist;
     let playlist_shown = playlist.clone();
     ui.set_header_title(playlist.name.as_str().into());
-    ui.set_playlist_editable(playlist.readonly != Some(true));
+    let smart = playlist.smart == Some(true);
+    ui.set_playlist_editable(playlist.readonly != Some(true) && !smart);
+    ui.set_smart_playlist(smart);
+    ui.set_smart_rules_editable(smart::rules_are_given(&playlist));
     let facts = [
+        smart::rules_summary(&playlist),
         playlist.comment.unwrap_or_default(),
         length(playlist.song_count, playlist.duration),
     ];
@@ -4657,21 +4927,12 @@ fn show_playlist(ui: &AppWindow, browser: &Shared, playlist: PlaylistWithSongs) 
     header_image(ui, browser, playlist.cover_art);
     playlist_moves(ui, &browser.borrow());
 
-    // As an album: the movements of a whole work are the work's row and its
-    // movements; every other song is a row of its own. A row is still one
-    // song, so a row's number is its song's in what plays, loves and removes.
-    let tracks: Vec<Track> = whole_works(&songs)
-        .into_iter()
-        .flat_map(|run| match run {
-            [song] => vec![song_track(song)],
-            _ => work_rows(run),
-        })
-        .map(Track::from)
-        .collect();
-    let mut b = browser.borrow_mut();
-    show_songs(&mut b, songs, tracks);
-    b.playlist = Some(playlist_shown);
-    drop(b);
+    {
+        let mut b = browser.borrow_mut();
+        b.songs = songs;
+        b.playlist = Some(playlist_shown);
+    }
+    show_playlist_rows(ui, browser);
     show_downloads(ui, browser);
     #[cfg(not(target_family = "wasm"))]
     crate::downloads::follow_shown(ui, browser);
@@ -4965,6 +5226,7 @@ fn rename_playlist(ui: &AppWindow, browser: &Shared, name: String) {
         return;
     }
     ui.set_header_title(name.as_str().into());
+    let smart = smart::is_on_screen(&browser.borrow());
     let (at, old) = (id.clone(), id.clone());
     // A server that names a playlist by its file, as Fonoteca does, gives it
     // a new id with a new name: the page and the history move to that one.
@@ -4975,11 +5237,15 @@ fn rename_playlist(ui: &AppWindow, browser: &Shared, name: String) {
         browser,
         Some(id),
         |client| async move {
-            let update = PlaylistUpdate {
-                name: Some(&name),
-                ..PlaylistUpdate::default()
-            };
-            client.update_playlist(&at, &update).await?;
+            if smart {
+                client.update_smart_playlist(&at, Some(&name), None).await?;
+            } else {
+                let update = PlaylistUpdate {
+                    name: Some(&name),
+                    ..PlaylistUpdate::default()
+                };
+                client.update_playlist(&at, &update).await?;
+            }
             if let Ok(list) = client.get_playlists(None).await
                 && !list.playlist.iter().any(|playlist| playlist.id == at)
             {
@@ -5024,22 +5290,22 @@ fn delete_playlist(ui: &AppWindow, browser: &Shared) {
     );
 }
 
-/// Takes the `row`th track off the playlist on screen, at once on its page.
-/// The server takes it off by its place, and the page may show the playlist
-/// as it was kept up to an hour ago: when the server's has another song
-/// there, changed elsewhere since, nothing is taken off and the page shows
-/// the server's.
-fn remove_from_playlist(ui: &AppWindow, browser: &Shared, row: usize) {
+/// Takes the song at `place` in the playlist on screen off it, at once on its
+/// page. The place is the song's in the playlist, whatever order the table
+/// shows it in. The server takes it off by its place, and the page may show
+/// the playlist as it was kept up to an hour ago: when the server's has
+/// another song there, changed elsewhere since, nothing is taken off and the
+/// page shows the server's.
+fn remove_from_playlist(ui: &AppWindow, browser: &Shared, place: usize) {
     let Some(id) = playlist_on_screen(&browser.borrow()) else {
         return;
     };
     let picked = {
         let mut b = browser.borrow_mut();
-        if row >= b.songs.len() || row >= b.tracks.row_count() {
+        if place >= b.songs.len() {
             return;
         }
-        let picked = b.songs.remove(row);
-        b.tracks.remove(row);
+        let picked = b.songs.remove(place);
         let removed = song_link(&picked);
         // The same song may be on the playlist twice.
         if !b.songs.iter().any(|song| song_link(song) == removed) {
@@ -5048,6 +5314,7 @@ fn remove_from_playlist(ui: &AppWindow, browser: &Shared, row: usize) {
         show_selected(ui, &b);
         picked.id
     };
+    show_playlist_rows(ui, browser);
     let changed_elsewhere = Rc::new(std::cell::Cell::new(false));
     let (at, changed) = (id.clone(), changed_elsewhere.clone());
     change_playlist(
@@ -5056,12 +5323,12 @@ fn remove_from_playlist(ui: &AppWindow, browser: &Shared, row: usize) {
         Some(id),
         |client| async move {
             let now = client.asking_the_server().get_playlist(&at).await?;
-            if now.entry.get(row).is_none_or(|song| song.id != picked) {
+            if now.entry.get(place).is_none_or(|song| song.id != picked) {
                 changed.set(true);
                 return Ok(());
             }
             let update = PlaylistUpdate {
-                song_indexes_to_remove: &[row as u32],
+                song_indexes_to_remove: &[place as u32],
                 ..PlaylistUpdate::default()
             };
             client.update_playlist(&at, &update).await
@@ -7422,10 +7689,11 @@ pub(crate) fn composer_credit(composer: &Composer) -> Credit {
 
 /// A playlist's tile, and its cover's id.
 fn playlist_tile(playlist: &Playlist) -> (AlbumTile, Option<String>) {
-    (
-        playlist_summary(playlist).into(),
-        playlist.cover_art.clone(),
-    )
+    let tile = AlbumTile {
+        smart: playlist.smart == Some(true),
+        ..playlist_summary(playlist).into()
+    };
+    (tile, playlist.cover_art.clone())
 }
 
 /// A playlist, with how many tracks it has.
@@ -8098,7 +8366,12 @@ fn add_tiles(ui: &AppWindow, browser: &Shared, tiles: Vec<(AlbumTile, Option<Str
 fn fetch_covers(ui: &AppWindow, browser: &Shared) {
     let size = if matches!(
         ui.get_page(),
-        Page::Tracks | Page::Compositions | Page::Composition | Page::Folders | Page::Tag
+        Page::Tracks
+            | Page::Compositions
+            | Page::Composition
+            | Page::Folders
+            | Page::Tag
+            | Page::Playlist
     ) {
         pixels(ui, LINE_COVER_SIZE)
     } else {
@@ -8519,16 +8792,16 @@ fn mark_piece_loved(b: &mut Browser, page: Page, id: &str, loved: bool) {
     }
 }
 
-/// Keeps whether a song or folder is loved with the tracks page's songs and
-/// the folder's entries, wherever it was loved, and on its row when `page`,
-/// the one on screen, is the tracks or folders table.
+/// Keeps whether a song or folder is loved with the tracks page's songs, the
+/// folder's entries and the page's songs, wherever it was loved, and on its
+/// row when `page`, the one on screen, is a table of songs.
 fn mark_loved(b: &mut Browser, page: Page, id: &str, loved: bool) {
-    for song in b.song_list.iter_mut().chain(&mut b.entries) {
+    for song in (b.song_list.iter_mut().chain(&mut b.entries)).chain(&mut b.songs) {
         if song.id == id {
             song.starred = loved.then(String::new);
         }
     }
-    if !matches!(page, Page::Tracks | Page::Folders | Page::Tag) {
+    if !is_song_table(page) {
         return;
     }
     let (songs, order) = listed(b, page);
@@ -8685,6 +8958,7 @@ impl From<TrackRow> for Track {
             split: row.split as i32,
             duration: row.duration.into(),
             loved: row.loved,
+            rating: row.rating,
             years: row.years.into(),
             performed: row.performed.into(),
             work: row.work.into(),
@@ -9039,6 +9313,27 @@ pub fn duration(seconds: i64) -> String {
     }
 }
 
+/// `seconds` as a screen reader says it: "1 hour 42 minutes", and the
+/// seconds only below an hour.
+pub fn duration_spoken(seconds: i64) -> String {
+    let (h, m, s) = (seconds / 3600, seconds / 60 % 60, seconds % 60);
+    let seconds_below_an_hour = if h > 0 { 0 } else { s };
+    let parts: Vec<String> = [
+        (h, "hour"),
+        (m, "minute"),
+        (seconds_below_an_hour, "second"),
+    ]
+    .into_iter()
+    .filter(|&(count, _)| count > 0)
+    .map(|(count, unit)| format!("{count} {unit}{}", if count == 1 { "" } else { "s" }))
+    .collect();
+    if parts.is_empty() {
+        "0 seconds".to_string()
+    } else {
+        parts.join(" ")
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -9083,6 +9378,80 @@ mod tests {
                 .unwrap()
             })
             .collect()
+    }
+
+    /// A playlist of a song, a whole symphony of three movements, a song,
+    /// and then the first and the last movement of another work.
+    fn playlist_with_works() -> Browser {
+        let mut songs = work_songs(&[
+            ("Alone", r#""name":"Alone""#),
+            ("W: I", r#""name":"I","number":1,"count":3"#),
+            ("W: II", r#""name":"II","number":2,"count":3"#),
+            ("W: III", r#""name":"III","number":3,"count":3"#),
+            ("Other", r#""name":"Other""#),
+            ("V: I", r#""name":"I","number":1,"count":3"#),
+            ("V: III", r#""name":"III","number":3,"count":3"#),
+        ]);
+        songs[0].works.clear();
+        songs[4].works.clear();
+        Browser {
+            songs,
+            ..Browser::default()
+        }
+    }
+
+    #[test]
+    fn a_playlist_in_its_own_order_groups_whole_works_and_leaves_partial_ones_single() {
+        let mut b = playlist_with_works();
+        show_playlist_works(&mut b);
+        let rows: Vec<Track> = b.tracks.iter().collect();
+        assert_eq!(rows.len(), b.songs.len());
+        let works: Vec<i32> = rows.iter().map(|row| row.work_tracks).collect();
+        assert_eq!(works, [0, 3, 0, 0, 0, 0, 0]);
+        let parts: Vec<bool> = rows.iter().map(|row| row.part).collect();
+        assert_eq!(parts, [false, true, true, true, false, false, false]);
+        assert_eq!(rows[1].work.as_str(), "Symphony no. 8");
+        assert_eq!(rows[2].title.as_str(), "II");
+    }
+
+    #[test]
+    fn a_sorted_playlist_is_flat() {
+        let mut b = playlist_with_works();
+        show_playlist_works(&mut b);
+        b.playlist_table.sort = Some(0);
+        show_playlist_works(&mut b);
+        assert_eq!(b.tracks.row_count(), 0);
+        b.playlist_table.sort = None;
+        show_playlist_works(&mut b);
+        assert_eq!(b.tracks.row_count(), b.songs.len());
+    }
+
+    #[test]
+    fn a_movement_row_keeps_its_place_on_the_playlist_and_shows_its_own_title() {
+        let mut b = playlist_with_works();
+        show_playlist_works(&mut b);
+        let columns: Vec<usize> = (0..COLUMNS.len())
+            .filter(|&c| COLUMNS[c].title == TITLE)
+            .collect();
+        let movement = track_line(&b, &b.songs[2], 2, &columns, 0);
+        assert_eq!(movement.position, 2);
+        assert!(movement.part);
+        assert_eq!(
+            movement
+                .cells
+                .row_data(0)
+                .unwrap()
+                .row_data(0)
+                .unwrap()
+                .label,
+            "II"
+        );
+        let single = track_line(&b, &b.songs[4], 4, &columns, 0);
+        assert!(!single.part);
+        assert_eq!(
+            single.cells.row_data(0).unwrap().row_data(0).unwrap().label,
+            "Other"
+        );
     }
 
     #[test]
@@ -9263,6 +9632,10 @@ mod tests {
         assert_eq!(duration(0), "0:00");
         assert_eq!(duration(245), "4:05");
         assert_eq!(duration(3725), "1:02:05");
+        assert_eq!(duration_spoken(6130), "1 hour 42 minutes");
+        assert_eq!(duration_spoken(3600), "1 hour");
+        assert_eq!(duration_spoken(245), "4 minutes 5 seconds");
+        assert_eq!(duration_spoken(0), "0 seconds");
         assert_eq!(count(1, "track", "tracks"), "1 track");
         assert_eq!(count(9, "track", "tracks"), "9 tracks");
     }
@@ -9550,6 +9923,130 @@ mod tests {
         assert_eq!(sorted(&pieces, all, PIECE_COLUMNS, &table), [2, 0, 3, 1]);
         assert_eq!(language("lat"), "Latin");
         assert_eq!(language("xyz"), "xyz");
+    }
+
+    /// Songs of a playlist titled as given, one of them twice, as the
+    /// server lists them.
+    fn playlist_songs(titles: &[&str]) -> Vec<Child> {
+        titles
+            .iter()
+            .enumerate()
+            .map(|(at, title)| {
+                serde_json::from_str(&format!(
+                    r#"{{"id":"s{at}","isDir":false,"title":"{title}"}}"#
+                ))
+                .unwrap()
+            })
+            .collect()
+    }
+
+    fn by_title(descending: bool) -> Table {
+        let title = COLUMNS.iter().position(|c| c.title == TITLE);
+        Table {
+            sort: title,
+            descending,
+            ..Table::default()
+        }
+    }
+
+    #[test]
+    fn the_dynamic_range_column_shows_dr_and_sorts_songs_without_one_last() {
+        let songs: Vec<Child> = [Some(13), None, Some(8)]
+            .iter()
+            .enumerate()
+            .map(|(at, dr)| {
+                let range = dr
+                    .map(|dr| format!(r#","dynamicRange":{dr}"#))
+                    .unwrap_or_default();
+                serde_json::from_str(&format!(
+                    r#"{{"id":"s{at}","isDir":false,"title":"T"{range}}}"#
+                ))
+                .unwrap()
+            })
+            .collect();
+        let at = COLUMNS
+            .iter()
+            .position(|c| c.title == "Dynamic range")
+            .unwrap();
+        let cells: Vec<String> = songs
+            .iter()
+            .map(|song| {
+                (COLUMNS[at].cell)(song)
+                    .iter()
+                    .map(|name| name.label.to_string())
+                    .collect()
+            })
+            .collect();
+        assert_eq!(cells, ["DR 13", "", "DR 8"]);
+        assert!(!COLUMNS[at].shown);
+        let by = |descending| Table {
+            sort: Some(at),
+            descending,
+            ..Table::default()
+        };
+        let all = vec![0, 1, 2];
+        assert_eq!(sorted(&songs, all.clone(), COLUMNS, &by(false)), [2, 0, 1]);
+        assert_eq!(sorted(&songs, all, COLUMNS, &by(true)), [0, 2, 1]);
+    }
+
+    #[test]
+    fn a_playlist_table_not_sorted_lists_the_songs_in_the_playlists_order() {
+        let songs = playlist_songs(&["Coda", "Aria", "Coda", "Bolero"]);
+        let all: Vec<usize> = (0..songs.len()).collect();
+        let unsorted = Table::default();
+        assert_eq!(sorted(&songs, all.clone(), COLUMNS, &unsorted), all);
+    }
+
+    #[test]
+    fn a_sorted_playlist_table_keeps_each_rows_place_on_the_playlist() {
+        let songs = playlist_songs(&["Coda", "Aria", "Coda", "Bolero"]);
+        let all: Vec<usize> = (0..songs.len()).collect();
+        // Each index is a song's place on the playlist; the song twice keeps
+        // its two places, in the playlist's order.
+        let view = sorted(&songs, all.clone(), COLUMNS, &by_title(false));
+        assert_eq!(view, [1, 3, 0, 2]);
+        assert_eq!(sorted(&songs, all, COLUMNS, &by_title(true)), [0, 2, 3, 1]);
+        let places: Vec<&str> = view.iter().map(|&at| songs[at].id.as_str()).collect();
+        assert_eq!(places, ["s1", "s3", "s0", "s2"]);
+    }
+
+    #[test]
+    fn a_sorted_playlist_plays_in_the_order_shown_from_the_row_clicked() {
+        let browser = Shared::default();
+        {
+            let mut b = browser.borrow_mut();
+            b.songs = playlist_songs(&["Coda", "Aria", "Coda", "Bolero"]);
+            b.view = sorted(&b.songs, vec![0, 1, 2, 3], COLUMNS, &by_title(false));
+        }
+        let (songs, start) = songs(&browser, Page::Playlist, 2);
+        let ids: Vec<String> = songs.into_iter().map(|song| song.id).collect();
+        assert_eq!(
+            (ids, start),
+            (["s1", "s3", "s0", "s2"].map(String::from).to_vec(), 2)
+        );
+    }
+
+    #[test]
+    fn a_click_on_a_heading_sorts_then_turns_around_then_a_playlist_goes_back_to_its_order() {
+        let mut table = Table::default();
+        table.click(2, false, true);
+        assert_eq!((table.sort, table.descending), (Some(2), false));
+        table.click(2, false, true);
+        assert_eq!((table.sort, table.descending), (Some(2), true));
+        table.click(2, false, true);
+        assert_eq!((table.sort, table.descending), (None, false));
+        // Most first for a count, and back from there.
+        table.click(3, true, true);
+        assert_eq!((table.sort, table.descending), (Some(3), true));
+        table.click(3, true, true);
+        assert_eq!((table.sort, table.descending), (Some(3), false));
+        table.click(3, true, true);
+        assert_eq!(table.sort, None);
+        // Any other table has no order of its own to go back to.
+        table.click(2, false, false);
+        table.click(2, false, false);
+        table.click(2, false, false);
+        assert_eq!((table.sort, table.descending), (Some(2), false));
     }
 
     #[test]

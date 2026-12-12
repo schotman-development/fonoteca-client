@@ -115,10 +115,48 @@ for example with `apksigner verify --print-certs` or in Obtainium:
 89:63:60:B9:D3:4D:2B:0D:14:B6:02:3D:4B:4E:B5:2F:D3:74:16:33:8C:27:66:AF:C9:D7:93:BB:F0:DA:57:03
 ```
 
+### NixOS
+
+Every push to `main` puts a built package, `fonoteca-nix.tar.gz`, in the
+[edge pre-release](https://github.com/schotman-development/fonoteca-client/releases/tag/edge),
+for x86_64 only. It needs no flakes, and nothing is compiled on your machine.
+In `configuration.nix`:
+
+```nix
+environment.systemPackages = [
+  (pkgs.callPackage (builtins.fetchTarball
+    "https://github.com/schotman-development/fonoteca-client/releases/download/edge/fonoteca-nix.tar.gz") { })
+];
+```
+
+The tarball holds the app and the FFmpeg it links. Everything else comes from
+cache.nixos.org, from the nixpkgs the build was made with rather than yours, so
+the first install, and a build that moves to a newer nixpkgs, downloads that
+nixpkgs and libraries your system may already have in other versions. Where
+your nixpkgs has a newer C or C++ library, the app uses that, so your graphics
+driver loads into it.
+
+To update, rebuild:
+
+```sh
+sudo nixos-rebuild switch --option tarball-ttl 0
+```
+
+- There is no hash on the URL, so each rebuild takes whatever build is there.
+  Nix reuses its download for an hour
+  ([`tarball-ttl`](https://nix.dev/manual/nix/latest/command-ref/conf-file.html#conf-tarball-ttl));
+  `--option tarball-ttl 0` asks the server again at once.
+- Once that hour is over, a rebuild needs the download: offline, or while the
+  release has no `fonoteca-nix.tar.gz` (for the moment it is being replaced, or
+  after a failed Nix build), the whole rebuild fails. Take the lines out to
+  rebuild without it.
+- Only the latest build exists. Older ones stay usable as long as a system
+  generation holds them; after `nix-collect-garbage` has deleted one, it cannot
+  be fetched again.
+
 ### Linux and macOS
 
-There are no packages yet. Build from source with Rust (see
-[Development](#development)):
+To build from source with Rust (see [Development](#development)):
 
 ```sh
 cargo run --release
@@ -128,13 +166,95 @@ With Nix, `nix run github:schotman-development/fonoteca-client` builds and
 starts it on Linux.
 
 On Linux, saving the sign-in needs a Secret Service, such as GNOME Keyring,
-KWallet or KeePassXC. Without one, you sign in again on every start.
+KWallet or KeePassXC. Without one, you sign in again on every start, and a
+ListenBrainz token is used until you quit. See
+[Linux secret store](#linux-secret-store).
 
 On Linux the app needs the PipeWire (0.3.53 or later), ALSA, FFmpeg and
 fontconfig libraries to start (`libpipewire-0.3-0` and `libasound2` among
 them, on Debian and Ubuntu), though not PipeWire itself running. Where it runs, the app lists
 every output PipeWire has, Bluetooth included, beside ALSA's direct ones to
 the hardware; elsewhere, ALSA's outputs.
+
+### Linux secret store
+
+The app keeps the sign-in and the ListenBrainz token only in a Secret Service,
+never in a file. A system that runs none, as a bare window manager does, says
+so at the first step ("Nothing on this computer keeps secrets"): the app works,
+but asks for the sign-in on every start, and a ListenBrainz token is kept in
+memory until you quit.
+
+To have one, run GNOME Keyring, KWallet's Secret Service or KeePassXC.
+
+On NixOS, with GNOME Keyring:
+
+```nix
+services.gnome.gnome-keyring.enable = true;
+# Optional: a window to manage the keyring's passwords.
+programs.seahorse.enable = true;
+```
+
+That also unlocks the keyring at a text login (`login`). For another login
+manager, turn on its PAM service as well, for example
+`security.pam.services.greetd.enableGnomeKeyring = true;` or
+`security.pam.services.sddm.enableGnomeKeyring = true;`. Then rebuild, and log
+in again so the keyring unlocks with your password; its D-Bus service starts
+when the app asks for it.
+
+With KeePassXC instead, turn on Tools, Settings, Secret Service Integration,
+and under Database, Database Settings, Secret Service Integration, expose a
+group of the database, which has to be unlocked. Run only one Secret Service at
+a time.
+
+### Chromecast and other Cast devices
+
+The sound device menu lists the Cast devices on your network (a Chromecast, or
+a speaker with Chromecast built in) beside the sound devices, with their own
+icon, while the menu is in use or one is played to. The app fetches each track
+itself and serves it to the device from a small web server on your own
+network, under an address only the device is told; the device never gets the
+music server's address or your sign-in. Play, pause, seek, next and previous
+reach the device. What the audio engine does does not: sound processing,
+volume leveling, bit-perfect output and the app's own transcoding do not apply,
+and tracks do not play gaplessly. The volume is the Cast device's own, and
+radio plays on this device. If the Cast device goes away, playback pauses and
+tells you. On Android the app needs no permission for this yet: Android asks for
+local network access only from apps that target Android 17, and this one will
+ask when it does.
+
+### AirPlay receivers
+
+The same menu lists AirPlay receivers, with the AirPlay icon. The app plays
+to the first generation of AirPlay (RAOP). A receiver is listed when it
+accepts unencrypted audio (its `et` includes 0), takes Apple Lossless at
+44.1 kHz, 16-bit, stereo over UDP, and has no password. That covers:
+
+- shairport-sync and other open-source receivers (an AirPlay 2 receiver that
+  still takes the first generation counts),
+- third-party speakers and receivers with AirPlay 1 that take unencrypted
+  audio,
+- an AirPort Express or an Apple TV (3rd generation) that advertises
+  unencrypted audio as well as the RSA key, as AirPort Express models
+  commonly do. None has been tried, so whether one plays is not known yet.
+
+These are not listed, because they ask for what the app does not do yet:
+
+- a receiver that only accepts the RSA-encrypted stream (`et` 1 without 0; a
+  later step),
+- a receiver with a password,
+- a HomePod, an Apple TV (4th generation and later) and speakers that only
+  speak AirPlay 2, which pair with the sender first.
+
+An AirPlay receiver cannot be told to fetch a file, so the app decodes each
+track and sends it, uncompressed, over the network in real time; the sound
+processing, volume leveling, bit-perfect output and gapless playback do not
+apply, as for Cast. Play, pause, seek, next and previous reach the receiver.
+Each session starts at a fixed, moderate volume, and the receiver's own volume
+control changes it from there. The sound reaches the receiver about two
+seconds before it is heard, as AirPlay does, so a pause or a seek takes that
+long to show in the app's position. If the receiver goes away, playback
+pauses and tells you. This is checked against a stand-in receiver and
+shairport-sync, not yet against Apple's own hardware.
 
 ## Servers
 
@@ -195,6 +315,7 @@ The repository holds these crates:
 | [`opensubsonic`](crates/opensubsonic) | An async client for the OpenSubsonic API, checked against the spec's own examples |
 | [`listenbrainz`](crates/listenbrainz) | A client for ListenBrainz: it checks a user token and reads back the user's top albums, artists and genres |
 | [`playback`](crates/playback) | The audio player: FFmpeg decodes, the sound device plays each track in its own format where it can |
+| [`network-output`](crates/network-output) | Finds devices on the network (Cast and AirPlay 1), plays a file or decoded audio to one, and serves the file to Cast devices |
 
 The Android app is built by [`.github/workflows/rolling-release.yml`](.github/workflows/rolling-release.yml)
 and packaged by Gradle in [`android/`](android).

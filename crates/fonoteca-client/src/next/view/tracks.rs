@@ -85,7 +85,7 @@ impl State {
         let Some(&column) = self.drawn_columns().get(heading) else {
             return;
         };
-        self.table.sort_on(column, COLUMNS[column].is_count);
+        self.table.click(column, COLUMNS[column].is_count, false);
     }
 
     /// Shows or hides the column at `choice` of the Columns menu.

@@ -34,6 +34,7 @@ pub struct TrackRow {
     pub split: usize,
     pub duration: String,
     pub loved: bool,
+    pub rating: i32,
     pub years: String,
     pub performed: String,
     /// Set on the movement that heads a work of several, as are the other

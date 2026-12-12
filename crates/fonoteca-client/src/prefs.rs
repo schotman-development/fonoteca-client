@@ -1,15 +1,17 @@
 //! Preferences kept on this device: how the albums, artists, composers,
-//! tracks, compositions and folders are sorted, which columns the tables
-//! show, the radio page's languages, the sound device, volume leveling and
-//! sound processing; and the pictures of saved stations the app found in the
-//! radio directory. They aren't secrets, so plain files in the system's
+//! tracks, compositions, folders and playlists are sorted, which columns the
+//! tables show, what the overview pages' Focus panels show, the radio page's
+//! languages, the sound device, volume leveling and sound processing; and the
+//! pictures of saved stations the app found in the radio directory. They aren't secrets, so plain files in the system's
 //! settings folder keep them, and the browser preview its localStorage.
 //! Where neither works they last until the app closes.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::fmt::Write;
 
 use serde::{Deserialize, Serialize};
+
+use crate::focus::Focus;
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -36,19 +38,43 @@ pub struct Prefs {
     pub folder_columns: Option<Vec<String>>,
     pub folder_sort: Option<String>,
     pub folder_descending: bool,
+    /// The same for the table of a playlist's songs, one for all playlists;
+    /// no sort is the playlist's own order.
+    pub playlist_columns: Option<Vec<String>>,
+    pub playlist_sort: Option<String>,
+    pub playlist_descending: bool,
+    /// Each overview page's Focus, by the page's name.
+    pub focus: BTreeMap<String, FocusPage>,
+    /// The filter sets saved by name, for each overview page by its name.
+    pub saved_filters: BTreeMap<String, Vec<SavedFilter>>,
     /// The languages whose stations the radio page's genres show first, as
     /// the radio directory names them, in the order picked.
     pub radio_languages: Vec<String>,
     /// The sound device to play on, by cpal id; none for the system's
     /// default.
     pub output_device: Option<String>,
+    /// The sound devices, by cpal id, that exclusive mode is on for. Only a
+    /// Mac offers it; no device is in it until it is turned on.
+    pub exclusive_devices: BTreeSet<String>,
+    /// The volume each output was left at, by the output's key: a sound
+    /// device's or a device on the network's. One not here has not been
+    /// turned up or down yet.
+    pub volumes: BTreeMap<String, SavedVolume>,
     /// Volume leveling's entry in the settings: off, by track or by album.
     pub leveling: i32,
     /// The format and bitrate to stream in, on wifi and on mobile data.
     pub wifi_quality: StreamQuality,
     pub mobile_quality: StreamQuality,
+    /// The quality level, as `quality::Level` numbers them, to stream at on
+    /// wifi and on mobile data from a server that decides what to convert;
+    /// none for each connection's default.
+    pub wifi_level: Option<i32>,
+    pub mobile_level: Option<i32>,
     /// The format and bitrate to download in.
     pub download_quality: StreamQuality,
+    /// The quality level to download at from a server that decides what to
+    /// convert, as `quality::Level` numbers them; the original without.
+    pub download_level: i32,
     /// Whether songs may be downloaded over mobile data; wifi only without.
     pub download_on_mobile_data: bool,
     /// The sound processing as it is now; the preset it was last set from
@@ -70,6 +96,49 @@ pub struct Prefs {
     pub expanded_works: Vec<String>,
     /// The settings' entry for the most the downloads may take.
     pub download_limit: i32,
+    /// The color scheme's entry in the settings: the system's, light or
+    /// dark.
+    pub color_scheme: i32,
+    /// The accent color's entry: the system's, then the app's own colors.
+    pub accent: i32,
+    /// Whether the seek bar is a plain bar, with no waveform to fetch.
+    pub simple_seek_bar: bool,
+    /// Whether LRCLIB is asked for the lyrics the server hasn't got, which
+    /// tells it the song's artist, title, album and length.
+    pub look_up_lyrics: bool,
+    /// Whether songs that sound like the last one play when the queue has
+    /// played to its end; none for the default, which is on.
+    pub auto_play: Option<bool>,
+}
+
+impl Prefs {
+    pub fn auto_play(&self) -> bool {
+        self.auto_play.unwrap_or(true)
+    }
+}
+
+/// Whether an overview page's Focus panel is open, and the set of filters it
+/// has, none for the page's first choice. The filters' values aren't kept.
+#[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FocusPage {
+    pub open: bool,
+    pub filters: Option<Focus>,
+}
+
+/// A set of filters the user saved under a name.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SavedFilter {
+    pub name: String,
+    pub filters: Focus,
+}
+
+/// An output's volume in whole percent, and whether it is muted, which keeps
+/// the level it had.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SavedVolume {
+    pub percent: u8,
+    pub muted: bool,
 }
 
 /// A streaming format's entry in the settings, and its bitrate's; the first
@@ -244,6 +313,17 @@ fn all_kept_loves() -> HashMap<String, crate::loves::Kept> {
     read(KEPT_LOVES)
         .and_then(|json| serde_json::from_str(&json).ok())
         .unwrap_or_default()
+}
+
+/// What LRCLIB had for the song kept in `file`, if it was asked about.
+pub fn kept_lyrics(file: &str) -> Option<crate::lyrics::kept::Kept> {
+    read(file).and_then(|json| serde_json::from_str(&json).ok())
+}
+
+pub fn save_kept_lyrics(file: &str, kept: &crate::lyrics::kept::Kept) {
+    if let Ok(json) = serde_json::to_string(kept) {
+        write(file, &json);
+    }
 }
 
 /// What the radio directory had for a saved station the server has no
@@ -452,5 +532,75 @@ mod tests {
         assert_eq!(preset.sound.headroom, 0);
         let again: Prefs = serde_json::from_str(&serde_json::to_string(&prefs).unwrap()).unwrap();
         assert_eq!(again, prefs);
+    }
+
+    #[test]
+    fn the_appearance_starts_as_the_systems_with_the_waveform() {
+        let earlier: Prefs = serde_json::from_str(r#"{"repeat": 1}"#).unwrap();
+        assert_eq!(
+            (
+                earlier.color_scheme,
+                earlier.accent,
+                earlier.simple_seek_bar
+            ),
+            (0, 0, false)
+        );
+        let chosen: Prefs =
+            serde_json::from_str(r#"{"color_scheme": 2, "accent": 3, "simple_seek_bar": true}"#)
+                .unwrap();
+        assert_eq!(
+            (chosen.color_scheme, chosen.accent, chosen.simple_seek_bar),
+            (2, 3, true)
+        );
+    }
+
+    #[test]
+    fn auto_play_is_on_until_it_is_turned_off() {
+        assert!(Prefs::default().auto_play());
+        let earlier: Prefs = serde_json::from_str(r#"{"repeat": 1}"#).unwrap();
+        assert!(earlier.auto_play());
+        let off: Prefs = serde_json::from_str(r#"{"auto_play": false}"#).unwrap();
+        assert!(!off.auto_play());
+    }
+
+    #[test]
+    fn a_pages_filters_and_the_saved_sets_survive_a_round_trip() {
+        let genres = crate::focus::Condition {
+            field: "genre".into(),
+            operator: crate::rules::Operator::AnyOf,
+            value: Some(crate::rules::Value::List(vec!["Blues".into()])),
+            enabled: true,
+            typed: None,
+        };
+        let none_of = crate::focus::Condition {
+            operator: crate::rules::Operator::NoneOf,
+            ..genres.clone()
+        };
+        let all_of = crate::focus::Condition {
+            operator: crate::rules::Operator::AllOf,
+            ..genres.clone()
+        };
+        let mut filters = Focus {
+            filters: crate::rules::Group::of(true, vec![genres, all_of]),
+        };
+        filters.add_group(&[], false);
+        filters.add(&[2], none_of);
+        let page = FocusPage {
+            open: true,
+            filters: Some(filters.clone()),
+        };
+        let saved = Prefs {
+            focus: BTreeMap::from([("albums".to_owned(), page)]),
+            saved_filters: BTreeMap::from([(
+                "albums".to_owned(),
+                vec![SavedFilter {
+                    name: "Blues".into(),
+                    filters,
+                }],
+            )]),
+            ..Default::default()
+        };
+        let read: Prefs = serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap();
+        assert_eq!(read, saved);
     }
 }

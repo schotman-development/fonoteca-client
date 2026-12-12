@@ -20,6 +20,7 @@ required-features = ["next"]
 fonoteca-next-ui = { path = "../next-ui", optional = true }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png", "webp"] }
 listenbrainz = { path = "../listenbrainz" }
+lrclib = { path = "../lrclib" }
 opensubsonic = { path = "../opensubsonic" }
 playback = { path = "../playback" }
 radiobrowser = { path = "../radiobrowser" }
@@ -28,6 +29,7 @@ serde_json = "1"
 slint = "1.18"
 
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
+network-output = { path = "../network-output" }
 flate2 = "1.1"
 keyring-core = "1"
 radiostream = { path = "../radiostream" }
@@ -44,6 +46,11 @@ zbus-secret-service-keyring-store = { version = "1", features = ["rt-tokio-crypt
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }
+block2 = "0.6"
+objc2 = "0.6"
+objc2-app-kit = { version = "0.3", default-features = false, features = ["NSApplication", "NSColorSpace", "NSImage", "NSWindow"] }
+objc2-foundation = { version = "0.3", default-features = false, features = ["NSDictionary", "NSObject", "NSString", "NSValue"] }
+objc2-media-player = { version = "0.3", default-features = false, features = ["MPMediaItem", "MPNowPlayingInfoCenter", "MPRemoteCommand", "MPRemoteCommandCenter", "MPRemoteCommandEvent", "block2", "objc2-app-kit", "objc2-core-foundation"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 android-native-keyring-store = "1"
