@@ -10,7 +10,7 @@ import { Form, MenuEntry, MenuEntryKind, MenuChoice, SheetHandle, SheetHeading, 
 import { Button, ButtonKind, ButtonSize } from "../../actions.slint";
 import { PageTitle } from "../../rows.slint";
 import { PlayingTrack } from "../albums.slint";
-import { Panel, Sheet } from "../../overlays.slint";
+import { FloatingMenu, Sheet } from "../../overlays.slint";
 import { CrumbPage } from "page.slint";
 import { TileGrid, TileSummary, TileForm } from "../../media.slint";
 import { TagDialog } from "dialog.slint";
@@ -130,12 +130,12 @@ export component TagsScreen inherits PageSurface {
         }
     }
 
-    if !root.phone && root.menu != TagsMenu.none: Panel {
-        floating: true;
-        x: root.menu-x;
-        y: root.menu-y;
+    if !root.phone && root.menu != TagsMenu.none: FloatingMenu {
+        anchor-x: root.menu-x;
+        anchor-y: root.menu-y;
+        room-width: root.width;
+        room-height: root.height;
         width: Exception.size-240;
-        height: self.preferred-height;
         VerticalLayout {
             if root.menu-is-folder: MenuEntry {
                 label: @tr("New tag in it");
@@ -167,12 +167,12 @@ export component TagsScreen inherits PageSurface {
         }
     }
 
-    if !root.phone && root.menu == TagsMenu.move-to: Panel {
-        floating: true;
-        x: root.menu-x + Exception.size-240 + root.submenu-gap;
-        y: min(root.menu-y + root.move-to-row-top, root.height - self.height - Theme.spacing-8);
+    if !root.phone && root.menu == TagsMenu.move-to: FloatingMenu {
+        anchor-x: root.menu-x + Exception.size-240 + root.submenu-gap;
+        anchor-y: root.menu-y + root.move-to-row-top;
+        room-width: root.width;
+        room-height: root.height;
         width: Exception.size-264;
-        height: min(self.preferred-height, root.height - 2 * Theme.spacing-8);
         VerticalLayout {
             for target[index] in root.move-targets: MenuChoice {
                 label: target;

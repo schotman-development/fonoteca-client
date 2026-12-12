@@ -75,8 +75,10 @@ export component RadioGenreScreen inherits PageSurface {
     }
 
     if !root.phone && root.station-menu-open: SaveStationActions {
-        x: root.station-menu-x;
-        y: root.station-menu-y;
+        anchor-x: root.station-menu-x;
+        anchor-y: root.station-menu-y;
+        room-width: root.width;
+        room-height: root.height;
         saved => {
             root.station-saved();
         }

@@ -12,7 +12,7 @@ import { PlayerBar, MiniPlayer } from "../../player.slint";
 import { RowState, SortDirection, ColumnAlign, TableHeader, ColumnHeading, TableRow, WorkRow, WorkRows, PhoneListRow, PhoneLead } from "../../rows.slint";
 import { MediaTile, TileArtwork, TileForm, BadgeMeaning } from "../../media.slint";
 import { PlayingTrack } from "../albums.slint";
-import { Panel, Scrim } from "../../overlays.slint";
+import { FloatingMenu, Scrim } from "../../overlays.slint";
 
 export { PlayingTrack }
 
@@ -115,12 +115,12 @@ export component HangingActions inherits PageSurface {
         ? root.menu-x - Theme.spacing-4 - Exception.size-264
         : root.menu-x + Exception.size-240 + Theme.spacing-4;
 
-    Panel {
-        floating: true;
-        x: root.menu-x;
-        y: root.menu-y;
+    FloatingMenu {
+        anchor-x: root.menu-x;
+        anchor-y: root.menu-y;
+        room-width: root.width;
+        room-height: root.height;
         width: Exception.size-240;
-        height: self.preferred-height;
         ActionLines {
             form: Form.desktop;
             items: root.items;
@@ -129,12 +129,12 @@ export component HangingActions inherits PageSurface {
             }
         }
     }
-    if root.submenu-line >= 0: Panel {
-        floating: true;
-        x: root.submenu-side;
-        y: min(root.menu-y + root.submenu-line * Theme.size-36, root.height - self.height - Theme.spacing-8);
+    if root.submenu-line >= 0: FloatingMenu {
+        anchor-x: root.submenu-side;
+        anchor-y: root.menu-y + root.submenu-line * Theme.size-36;
+        room-width: root.width;
+        room-height: root.height;
         width: Exception.size-264;
-        height: min(self.preferred-height, root.height - 2 * Theme.spacing-8);
         ChoiceLines {
             form: Form.desktop;
             choices: root.submenu-choices;
@@ -172,6 +172,9 @@ export component PlaylistDialogLayer inherits DialogLayer {
         text <=> root.name;
         autofocus: true;
         look-focused: true;
+        accepted => {
+            root.confirmed();
+        }
     }
     DialogButtons {
         form: root.form;

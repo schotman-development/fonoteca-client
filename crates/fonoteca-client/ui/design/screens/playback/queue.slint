@@ -11,7 +11,7 @@ import { Cover } from "../../media.slint";
 import { PhoneSheetBar } from "../../player.slint";
 import { Shell } from "../home-browse-search/shell.slint";
 import { PlayingTrack } from "../albums.slint";
-import { Panel, Scrim } from "../../overlays.slint";
+import { FloatingMenu, Panel, Scrim } from "../../overlays.slint";
 import { Sheet } from "../../overlays.slint";
 
 export enum QueueEntryKind { heading, song, work, movement, more }
@@ -353,12 +353,12 @@ export component QueueScreen inherits PageSurface {
         }
     }
 
-    if !root.phone && root.menu-open: Panel {
-        floating: true;
-        x: root.desktop-panel-x + root.desktop-panel-width - self.width - Theme.size-44;
-        y: min(root.menu-y, root.height - self.height - Theme.spacing-8);
+    if !root.phone && root.menu-open: FloatingMenu {
+        anchor-x: root.desktop-panel-x + root.desktop-panel-width - self.width - Theme.size-44;
+        anchor-y: root.menu-y;
+        room-width: root.width;
+        room-height: root.height;
         width: Exception.size-240;
-        height: self.preferred-height;
         QueueActions {
             form: Form.desktop;
             entries: root.menu-entries;

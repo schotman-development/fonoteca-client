@@ -837,6 +837,20 @@ export component Panel inherits Rectangle {
     }
 }
 
+// A menu hung at a point of the page. It stays inside the room it is given: moved up and left
+// when it would run over an edge, and shorter, so that it scrolls, when it is taller than the room.
+export component FloatingMenu inherits Panel {
+    in property <length> anchor-x;
+    in property <length> anchor-y;
+    in property <length> room-width;
+    in property <length> room-height;
+
+    floating: true;
+    height: min(self.preferred-height, root.room-height - 2 * Theme.spacing-8);
+    x: max(Theme.spacing-8, min(root.anchor-x, root.room-width - self.width - Theme.spacing-8));
+    y: max(Theme.spacing-8, min(root.anchor-y, root.room-height - self.height - Theme.spacing-8));
+}
+
 // The dimmed page behind a sheet or a dialog. Pressing it asks for the layer to close.
 export component Scrim inherits Rectangle {
     callback dismissed();

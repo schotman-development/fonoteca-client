@@ -7,7 +7,7 @@ import { Theme } from "../../theme.slint";
 import { Exception } from "../../exceptions.slint";
 import { Link, LinkSize, Tab, StarRating } from "../../actions.slint";
 import { PageSurface, ArtistHeader, SidebarPage, BottomBarPage } from "../../chrome.slint";
-import { Form, Panel, Sheet } from "../../overlays.slint";
+import { Form, FloatingMenu, Sheet } from "../../overlays.slint";
 import { RowState, TrackRow, TrackLead, PhoneListRow, PhoneLead, PhoneEnd, SourceLine, DetailLine, DetailStyle } from "../../rows.slint";
 import { PlayingTrack } from "../albums.slint";
 import { DetailPage } from "../album-detail/parts.slint";
@@ -535,11 +535,12 @@ export component ArtistScreen inherits PageSurface {
         }
     }
 
-    if !root.is-phone && root.more-open: Panel {
-        floating: true;
+    if !root.is-phone && root.more-open: FloatingMenu {
         width: Exception.size-240;
-        x: actions.more-x;
-        y: actions.more-bottom + Theme.spacing-4;
+        anchor-x: actions.more-x;
+        anchor-y: actions.more-bottom + Theme.spacing-4;
+        room-width: root.width;
+        room-height: root.height;
         MoreWays {
             form: root.form;
             rating: root.rating;

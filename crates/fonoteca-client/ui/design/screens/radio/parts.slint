@@ -6,7 +6,7 @@ import { Exception } from "../../exceptions.slint";
 import { Form, MenuEntry, MenuEntryKind, MenuTick, Sheet, DialogLayer, DialogPlace, TextField, DialogHeading, DialogButtons } from "../../overlays.slint";
 import { ShelfHeading } from "../../rows.slint";
 import { MediaTile, TileForm, BadgeMeaning } from "../../media.slint";
-import { Panel } from "../../overlays.slint";
+import { FloatingMenu } from "../../overlays.slint";
 
 export struct Station {
     name: string,
@@ -125,13 +125,11 @@ export component StationGrid inherits VerticalLayout {
 }
 
 // What the box a station's tile opens offers, floating where the glue puts it.
-export component StationActions inherits Panel {
+export component StationActions inherits FloatingMenu {
     callback edited();
     callback deleted();
 
-    floating: true;
     width: Exception.size-240;
-    height: self.preferred-height;
 
     MenuEntry {
         form: Form.desktop;
@@ -151,12 +149,10 @@ export component StationActions inherits Panel {
 }
 
 // What the box offers that keeps a station among the listener's own.
-export component SaveStationActions inherits Panel {
+export component SaveStationActions inherits FloatingMenu {
     callback saved();
 
-    floating: true;
     width: Exception.size-240;
-    height: self.preferred-height;
 
     MenuEntry {
         form: Form.desktop;
@@ -199,13 +195,11 @@ export component LanguageList inherits VerticalLayout {
 }
 
 // The languages as a box under the Languages button.
-export component LanguagePopup inherits Panel {
+export component LanguagePopup inherits FloatingMenu {
     in property <[LanguageChoice]> languages;
     callback language-toggled(int, bool);
 
-    floating: true;
     width: Exception.size-260;
-    height: self.preferred-height;
 
     LanguageList {
         form: Form.desktop;

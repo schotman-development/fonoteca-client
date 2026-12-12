@@ -3,7 +3,9 @@
 //! leaves the window sideways, none covers another, no field is squeezed away, no name is cut to a
 //! few letters and no dialog sits against the window's top. Long names are also submitted and
 //! measured where they then show, letters are typed into every box one by one, and every layer is
-//! opened in a low window, which it must not leave.
+//! opened in a low window, which it must not leave. In a window of a usual height every page shows
+//! its header and can be scrolled to its end, every row's and tile's menu opens inside the window,
+//! and a fixed title stays whole.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
@@ -38,6 +40,27 @@ const LONG_NAMES: [&str; 2] = [
 const NAME_WIDTHS: [u32; 3] = [412, 700, 1280];
 const TYPING_WIDTHS: [u32; 2] = [412, 1280];
 const LOW_HEIGHT: u32 = 640;
+const SHORT_HEIGHT: u32 = 560;
+const USUAL_HEIGHT: u32 = 900;
+const MENU_WIDTHS: [u32; 1] = [1280];
+/// The components that open a menu of their own when their button is pressed.
+const MENU_OPENERS: [&str; 6] = [
+    "TableRow",
+    "TrackRow",
+    "FolderRow",
+    "WorkRow",
+    "QueueRow",
+    "MediaTile",
+];
+/// Routes that have rows or tiles with a menu, so that a test which finds none has lost them.
+const ROUTES_WITH_MENUS: [Route; 3] = [Route::Tracks, Route::Playlist, Route::Tags];
+/// The wheel's step is far longer than any page.
+const WHEELS_TO_THE_END: usize = 3;
+const WHEEL_HEIGHTS: [f32; 3] = [0.3, 0.5, 0.7];
+const WHEEL_TO_THE_END: f32 = -100_000.0;
+/// A letter of a page title is wider than this, so a title in less room than its letters add up to
+/// has been cut.
+const NARROWEST_TITLE_LETTER: f32 = 9.0;
 const LETTERS: [&str; 3] = ["q", "z", "j"];
 /// The Year field of the album filters, which offers more values than a low window has room for.
 const YEAR_FIELD: i32 = 2;
@@ -322,7 +345,7 @@ struct Cover {
 /// The sheets, floating panels and the queue's panel, which hide what is behind them by design.
 fn covers(ui: &AppWindow) -> Vec<Cover> {
     ElementHandle::find_by_element_type_name(ui, "Sheet")
-        .chain(ElementHandle::find_by_element_type_name(ui, "Panel"))
+        .chain(all_of(ui, "Panel"))
         .chain(ElementHandle::find_by_element_id(
             ui,
             "QueueScreen::queue-panel",
@@ -764,5 +787,220 @@ fn every_layer_fits_a_low_window() {
             ui.hide().unwrap();
         }
     }
+    assert_none(found);
+}
+
+/// The rows and tiles that show, each by the part of it in sight, from the top left on. One cut
+/// off by half or more is left out.
+fn openers_in_sight(ui: &AppWindow, height: u32) -> Vec<Area> {
+    let clips = clips(ui);
+    let window = Area {
+        left: 0.0,
+        top: 0.0,
+        right: ui.window().size().width as f32,
+        bottom: height as f32,
+    };
+    let mut in_sight: Vec<Area> = MENU_OPENERS
+        .iter()
+        .flat_map(|name| all_of(ui, name))
+        .filter_map(|opener| {
+            let drawn = Area::of(&opener);
+            let clipped = clips
+                .get(&key(&opener))
+                .map_or(drawn, |&clip| drawn.common(clip))
+                .common(window);
+            let is_mostly_shown = !clipped.is_empty()
+                && (clipped.bottom - clipped.top) * 2.0 >= drawn.bottom - drawn.top;
+            is_mostly_shown.then_some(clipped)
+        })
+        .collect();
+    in_sight.sort_by(|a, b| (a.top, a.left).partial_cmp(&(b.top, b.left)).unwrap());
+    in_sight
+}
+
+/// Hovers the row or tile and presses the menu button it shows. Whether a menu opened.
+fn open_menu_of(ui: &AppWindow, opener: Area) -> bool {
+    ui.window().dispatch_event(WindowEvent::PointerMoved {
+        position: opener.centre(),
+    });
+    settle();
+    let button = all_of(ui, "Button")
+        .into_iter()
+        .chain(ElementHandle::find_by_element_id(
+            ui,
+            "MediaTile::menu-touch",
+        ))
+        .map(|button| Area::of(&button))
+        .filter(|button| !button.is_empty() && opener.contains(*button))
+        .max_by(|a, b| a.right.total_cmp(&b.right));
+    let Some(button) = button else {
+        return false;
+    };
+    click_at(ui, button.centre());
+    settle();
+    !all_of(ui, "FloatingMenu").is_empty()
+}
+
+fn menus_outside_the_window(ui: &AppWindow, height: u32) -> Vec<String> {
+    let width = ui.window().size().width as f32;
+    all_of(ui, "FloatingMenu")
+        .iter()
+        .map(Area::of)
+        .filter(|menu| {
+            menu.left < -SLACK
+                || menu.top < -SLACK
+                || menu.right > width + SLACK
+                || menu.bottom > height as f32 + SLACK
+        })
+        .map(|menu| {
+            format!(
+                "menu leaves the window [{:.0},{:.0} {:.0},{:.0}]",
+                menu.left, menu.top, menu.right, menu.bottom
+            )
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn every_row_and_tile_menu_opens_inside_a_short_window() {
+    let mut found = BTreeSet::new();
+    let mut routes_with_a_menu = HashSet::new();
+    for width in MENU_WIDTHS {
+        for place in places() {
+            let screen = Screen { place, layer: None };
+            let (probe, _ctx) = shown(&screen, width, SHORT_HEIGHT);
+            let count = openers_in_sight(&probe, SHORT_HEIGHT).len();
+            probe.hide().unwrap();
+            // A window each, as an open menu has to be closed again.
+            for index in 0..count {
+                let (ui, _ctx) = shown(&screen, width, SHORT_HEIGHT);
+                let opener = openers_in_sight(&ui, SHORT_HEIGHT)[index];
+                if open_menu_of(&ui, opener) {
+                    routes_with_a_menu.insert(format!("{:?}", screen.place.route));
+                }
+                for fault in menus_outside_the_window(&ui, SHORT_HEIGHT) {
+                    found.insert(format!(
+                        "{} at {width}, row {index}: {fault}",
+                        title_of(&screen)
+                    ));
+                }
+                ui.hide().unwrap();
+            }
+        }
+    }
+    for route in ROUTES_WITH_MENUS {
+        if !routes_with_a_menu.contains(&format!("{route:?}")) {
+            found.insert(format!("{route:?}: no row or tile opened a menu"));
+        }
+    }
+    assert_none(found);
+}
+
+/// The labels of the texts that a scrolled view of the page cuts off where `is_cut` says so: of
+/// the text and of the part of the page the view shows.
+fn cut_texts(ui: &AppWindow, is_cut: fn(Area, Area) -> bool) -> Vec<String> {
+    let clips = clips(ui);
+    ElementHandle::find_by_element_type_name(ui, "Text")
+        .filter(|text| text.computed_opacity() != 0.0)
+        .filter_map(|text| {
+            let label = text.accessible_label().filter(|label| !label.is_empty())?;
+            let drawn = Area::of(&text);
+            let view = *clips.get(&key(&text))?;
+            (!drawn.is_empty() && is_cut(drawn, view)).then(|| label.to_string())
+        })
+        .collect()
+}
+
+fn wheel_to_the_end(ui: &AppWindow, width: u32) {
+    // A list that adds its rows as it is scrolled has a new end after each wheel, and a shelf
+    // under the pointer may take the wheel, so it is turned at several heights.
+    for _ in 0..WHEELS_TO_THE_END {
+        for height in WHEEL_HEIGHTS {
+            let position = LogicalPosition::new(width as f32 * 0.6, USUAL_HEIGHT as f32 * height);
+            ui.window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+            ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                position,
+                delta_x: 0.0,
+                delta_y: WHEEL_TO_THE_END,
+            });
+        }
+        settle();
+    }
+}
+
+/// Every page in a window of a usual height starts with nothing of it above its view, and after
+/// the wheel has gone as far as it goes nothing of it is left below.
+#[test]
+#[ignore = "needs a display"]
+fn every_page_shows_its_header_and_scrolls_to_its_end() {
+    let mut found = BTreeSet::new();
+    for width in [1280, 700, 412] {
+        for place in places() {
+            let screen = Screen { place, layer: None };
+            let (ui, _ctx) = shown(&screen, width, USUAL_HEIGHT);
+            let name = format!("{} at {width}", title_of(&screen));
+            let above = |text: Area, view: Area| text.top < view.top - SLACK;
+            for label in cut_texts(&ui, above) {
+                found.insert(format!(
+                    "{name}: '{label}' is cut off above the page's view"
+                ));
+            }
+            wheel_to_the_end(&ui, width);
+            let below = |text: Area, view: Area| text.bottom > view.bottom + SLACK;
+            for label in cut_texts(&ui, below) {
+                found.insert(format!("{name}: '{label}' is out of reach at the end"));
+            }
+            ui.hide().unwrap();
+        }
+    }
+    assert_none(found);
+}
+
+/// The title of every page title on the screen that has been cut.
+fn cut_titles(ui: &AppWindow) -> Vec<String> {
+    all_of(ui, "PageTitle")
+        .iter()
+        .filter_map(|page_title| {
+            let title = page_title
+                .query_descendants()
+                .match_inherits("Text")
+                .find_all()
+                .into_iter()
+                .next()?;
+            let label = title.accessible_label().unwrap_or_default();
+            let needs = label.chars().count() as f32 * NARROWEST_TITLE_LETTER;
+            (title.size().width < needs)
+                .then(|| format!("title '{label}' is cut to {:.0}", title.size().width))
+        })
+        .collect()
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn fixed_titles_stay_whole_beside_a_long_detail() {
+    let mut found = BTreeSet::new();
+    let mut titles_seen = 0;
+    for width in NAME_WIDTHS {
+        let (ui, ctx) = window(width, USUAL_HEIGHT);
+        for place in places() {
+            open(&ui, &ctx, &place);
+            titles_seen += all_of(&ui, "PageTitle").len();
+            for fault in cut_titles(&ui) {
+                found.insert(format!("{:?} at {width}: {fault}", place.route));
+            }
+        }
+        open(&ui, &ctx, &Place::of(Route::Search));
+        ui.global::<SharedChrome>().set_query(LONG_TEXT.into());
+        ui.global::<SearchPage>()
+            .invoke_query_edited(LONG_TEXT.into());
+        settle();
+        for fault in cut_titles(&ui) {
+            found.insert(format!("Search for a long text at {width}: {fault}"));
+        }
+        ui.hide().unwrap();
+    }
+    assert!(titles_seen > 0, "no page has a PageTitle");
     assert_none(found);
 }

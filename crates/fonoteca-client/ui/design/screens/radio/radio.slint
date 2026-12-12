@@ -128,9 +128,10 @@ export component RadioScreen inherits PageSurface {
     }
 
     if !root.phone && root.languages-open: LanguagePopup {
-        x: root.languages-x;
-        y: root.languages-y;
-        height: min(self.preferred-height, root.height - self.y - Theme.spacing-8);
+        anchor-x: root.languages-x;
+        anchor-y: root.languages-y;
+        room-width: root.width;
+        room-height: root.height;
         languages: root.languages;
         language-toggled(index, chosen) => {
             root.language-toggled(index, chosen);
@@ -138,16 +139,20 @@ export component RadioScreen inherits PageSurface {
     }
 
     if !root.phone && root.station-menu-open && root.station-menu-saves: SaveStationActions {
-        x: root.station-menu-x;
-        y: root.station-menu-y;
+        anchor-x: root.station-menu-x;
+        anchor-y: root.station-menu-y;
+        room-width: root.width;
+        room-height: root.height;
         saved => {
             root.station-saved();
         }
     }
 
     if !root.phone && root.station-menu-open && !root.station-menu-saves: StationActions {
-        x: root.station-menu-x;
-        y: root.station-menu-y;
+        anchor-x: root.station-menu-x;
+        anchor-y: root.station-menu-y;
+        room-width: root.width;
+        room-height: root.height;
         edited => {
             root.station-edited();
         }

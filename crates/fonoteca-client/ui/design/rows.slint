@@ -1342,6 +1342,8 @@ export component TileShelf inherits VerticalLayout {
     }
     strip := Flickable {
         preferred-height: row.preferred-height;
+        // A page that is short of height squeezes what has no least one, and a tile loses its detail.
+        min-height: row.preferred-height;
         content-height: self.height;
         row := HorizontalLayout {
             alignment: start;
@@ -1394,6 +1396,8 @@ export component PageTitle inherits Rectangle {
         Text {
             text: root.title;
             overflow: elide;
+            // The count gives way first when the two are wider than the page.
+            min-width: min(self.preferred-width, root.width);
             vertical-alignment: center;
             font-size: Theme.font-size-24;
             font-weight: Theme.font-weight-bold;

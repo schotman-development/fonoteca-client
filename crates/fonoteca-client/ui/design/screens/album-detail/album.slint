@@ -6,7 +6,7 @@ import { Theme } from "../../theme.slint";
 import { Exception } from "../../exceptions.slint";
 import { Link, LinkSize, StarRating } from "../../actions.slint";
 import { PageSurface, RecordHeader, RecordPicture } from "../../chrome.slint";
-import { Form, MenuEntry, MenuEntryKind, SheetHeading, Panel, Sheet } from "../../overlays.slint";
+import { Form, MenuEntry, MenuEntryKind, SheetHeading, FloatingMenu, Sheet } from "../../overlays.slint";
 import { ShelfHeading, SourceLine, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
 import { TileSummary, AlbumTile, MediaTile, TileArtwork, TileForm } from "../../media.slint";
 import { PlayingTrack } from "../albums.slint";
@@ -380,12 +380,12 @@ export component AlbumScreen inherits PageSurface {
         }
     }
 
-    if !root.is-phone && root.menu == AlbumMenu.play: Panel {
-        floating: true;
+    if !root.is-phone && root.menu == AlbumMenu.play: FloatingMenu {
         width: Exception.size-240;
-        height: self.preferred-height;
-        x: min(actions.play-x, root.width - self.width - Theme.spacing-8);
-        y: min(actions.play-bottom + Theme.spacing-4, root.height - self.height - Theme.spacing-8);
+        anchor-x: actions.play-x;
+        anchor-y: actions.play-bottom + Theme.spacing-4;
+        room-width: root.width;
+        room-height: root.height;
         PlayWays {
             form: root.form;
             play-next-clicked => {
@@ -408,12 +408,12 @@ export component AlbumScreen inherits PageSurface {
             }
         }
     }
-    if !root.is-phone && root.menu == AlbumMenu.more: Panel {
-        floating: true;
+    if !root.is-phone && root.menu == AlbumMenu.more: FloatingMenu {
         width: Exception.size-240;
-        height: self.preferred-height;
-        x: min(actions.more-x, root.width - self.width - Theme.spacing-8);
-        y: min(actions.more-bottom + Theme.spacing-4, root.height - self.height - Theme.spacing-8);
+        anchor-x: actions.more-x;
+        anchor-y: actions.more-bottom + Theme.spacing-4;
+        room-width: root.width;
+        room-height: root.height;
         MoreWays {
             form: root.form;
             rating: root.rating;
@@ -531,11 +531,12 @@ export component AlbumTilePopupScreen inherits PageSurface {
         top-genres: root.top-genres;
         created-for-you: root.created-for-you;
     }
-    Panel {
-        floating: true;
+    FloatingMenu {
         width: Exception.size-240;
-        x: root.menu-x;
-        y: root.menu-y;
+        anchor-x: root.menu-x;
+        anchor-y: root.menu-y;
+        room-width: root.width;
+        room-height: root.height;
         TileWays {
             play-now-clicked => {
                 root.play-now-clicked();

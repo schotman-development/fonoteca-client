@@ -11,7 +11,7 @@ import { Form, FilterField, ListControls, NarrowingLine, MenuEntry, MenuEntryKin
 import { RowState, SortDirection, ColumnAlign, TableHeader, ColumnHeading, TableRow, PageTitle, PhoneListRow, PhoneLead, PhoneEnd } from "../rows.slint";
 import { PhoneFiltersLine } from "../phone-filters.slint";
 import { PlayingTrack } from "albums.slint";
-import { Panel, Sheet } from "../overlays.slint";
+import { FloatingMenu, Panel, Sheet } from "../overlays.slint";
 import { TracksPage } from "tracks/page.slint";
 import { TrackDetails, TrackField, TrackDetailsLayer } from "tracks/details.slint";
 
@@ -322,12 +322,12 @@ export component TracksScreen inherits PageSurface {
         }
     }
 
-    if !root.phone && root.menu == TracksMenu.track: Panel {
-        floating: true;
-        x: root.menu-x;
-        y: root.menu-y;
+    if !root.phone && root.menu == TracksMenu.track: FloatingMenu {
+        anchor-x: root.menu-x;
+        anchor-y: root.menu-y;
+        room-width: root.width;
+        room-height: root.height;
         width: Exception.size-240;
-        height: self.preferred-height;
         VerticalLayout {
             MenuEntry {
                 label: @tr("Play from here");

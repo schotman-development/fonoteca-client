@@ -55,15 +55,19 @@ export component DetailPage inherits PageSurface {
         can-go-back: root.can-go-back;
         crumbs: [root.parent-label, root.current-label];
 
-        Flickable {
+        scroller := Flickable {
             vertical-stretch: 1;
+            // Left to itself the height that scrolls lags behind children that arrive later, and the
+            // page is then centred on it with its top out of reach.
+            content-height: column.height;
             // Without its own height the layout is squeezed to the window's, and the page overlaps itself.
-            VerticalLayout {
+            column := VerticalLayout {
+                y: 0;
                 alignment: start;
                 // Without a width the layout takes its widest child's preferred one, and a page
                 // narrower than a header's preferred width scrolls sideways out of the window.
                 width: parent.width;
-                height: max(self.preferred-height, parent.height);
+                height: max(self.min-height, self.preferred-height, scroller.height);
                 @children
             }
         }
