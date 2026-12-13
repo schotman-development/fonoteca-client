@@ -9,9 +9,9 @@ use opensubsonic::{SONIC_SIMILARITY, SonicMatch};
 use super::*;
 
 /// How many of the album's songs to ask about, spread over the tracklist.
-const SONGS_ASKED_ABOUT: usize = 5;
+pub(crate) const SONGS_ASKED_ABOUT: usize = 5;
 /// How many songs like each one to ask for.
-const MATCHES_PER_SONG: u32 = 20;
+pub(crate) const MATCHES_PER_SONG: u32 = 20;
 /// How many albums the shelf shows.
 const ALBUMS_SHOWN: usize = 12;
 
@@ -23,17 +23,17 @@ pub(super) struct SimilarAlbums {
 
 /// An album the matches are on, with how well they fit.
 #[derive(Debug, PartialEq)]
-struct Alike {
+pub(crate) struct Alike {
     id: String,
     name: String,
     score: f64,
     /// The first song found on it, for the tile where the library has no such album.
-    song: Child,
+    pub(crate) song: Child,
 }
 
 /// The ids of up to `SONGS_ASKED_ABOUT` songs spread evenly over `songs`,
 /// the first and the last among them; all of them for a short album.
-fn songs_to_ask_about(songs: &[Child]) -> Vec<String> {
+pub(crate) fn songs_to_ask_about(songs: &[Child]) -> Vec<String> {
     let wanted = SONGS_ASKED_ABOUT.min(songs.len());
     (0..wanted)
         .map(|n| match wanted {
@@ -47,7 +47,7 @@ fn songs_to_ask_about(songs: &[Child]) -> Vec<String> {
 /// The albums the `answers` (the matches of each song asked about) are on,
 /// without `own_album`, the best first: by the sum of their matches'
 /// similarity, ties by name.
-fn rank(own_album: &str, answers: &[Vec<SonicMatch>]) -> Vec<Alike> {
+pub(crate) fn rank(own_album: &str, answers: &[Vec<SonicMatch>]) -> Vec<Alike> {
     let mut found: HashMap<&str, Alike> = HashMap::new();
     for matched in answers.iter().flatten() {
         let song = &matched.entry;

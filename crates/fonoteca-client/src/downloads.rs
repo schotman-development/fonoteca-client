@@ -32,12 +32,12 @@ const CHECK_CONNECTION_EVERY: usize = 8 * 1024 * 1024;
 /// How long to wait before looking again at the connection that held
 /// downloads back.
 #[cfg(not(test))]
-const CONNECTION_CHECK_EVERY: Duration = Duration::from_secs(30);
+pub(crate) const CONNECTION_CHECK_EVERY: Duration = Duration::from_secs(30);
 #[cfg(test)]
-const CONNECTION_CHECK_EVERY: Duration = Duration::from_millis(200);
+pub(crate) const CONNECTION_CHECK_EVERY: Duration = Duration::from_millis(200);
 
 /// Why a song didn't arrive.
-enum Failure {
+pub(crate) enum Failure {
     /// It isn't wanted any more.
     Stopped,
     /// More arrived than the size limit leaves room for.
@@ -359,7 +359,7 @@ fn pump(ui: &AppWindow, browser: &browse::Shared) {
 }
 
 /// Tells Android's notification for the downloads how far they are.
-fn report_progress(downloads: &offline::Downloads) {
+pub(crate) fn report_progress(downloads: &offline::Downloads) {
     let summary = downloads.summary();
     let total = summary.songs + summary.missing;
     download_job::progress(&summary.status(), summary.songs, total);
@@ -367,7 +367,7 @@ fn report_progress(downloads: &offline::Downloads) {
 
 /// Whether the connection now allows downloading: wifi always, mobile data
 /// when the user said it may.
-fn may_download_now() -> bool {
+pub(crate) fn may_download_now() -> bool {
     quality::may_download(&prefs::load(), quality::connection())
 }
 
@@ -395,14 +395,36 @@ fn settle(
     work: &Work,
     result: Result<Arrived, Failure>,
 ) -> Option<Duration> {
-    let downloads = browse::downloads(browser);
+    let settled = settle_in(&browse::downloads(browser), work, result);
+    if let Some(notice) = settled.notice {
+        browse::notify(ui, browser, notice);
+    }
+    settled.delay
+}
+
+/// How a fetch ended for the downloads: how long to wait before going on, if it should, and what
+/// to tell the person.
+pub(crate) struct Settled {
+    pub delay: Option<Duration>,
+    pub notice: Option<String>,
+}
+
+pub(crate) fn settle_in(
+    downloads: &offline::Downloads,
+    work: &Work,
+    result: Result<Arrived, Failure>,
+) -> Settled {
+    let nothing = Settled {
+        delay: None,
+        notice: None,
+    };
     let failure = match result {
         Ok(arrived) => {
             if arrived.originals_only {
                 downloads.note_originals_only();
             }
             match downloads.finished(work, arrived.path, &arrived.tag) {
-                Ok(()) => return None,
+                Ok(()) => return nothing,
                 Err(e) => Failure::Disk(e),
             }
         }
@@ -410,27 +432,34 @@ fn settle(
     };
     downloads.ended();
     match failure {
-        Failure::Stopped => None,
+        Failure::Stopped => nothing,
         Failure::OverLimit => {
             downloads.halt(offline::LIMIT_REACHED.to_owned());
-            browse::notify(ui, browser, offline::LIMIT_REACHED.to_owned());
-            None
+            Settled {
+                notice: Some(offline::LIMIT_REACHED.to_owned()),
+                ..nothing
+            }
         }
         // Waits for wifi at the next try, which starts the song over.
-        Failure::Paused => None,
+        Failure::Paused => nothing,
         Failure::Disk(e) => {
             let reason = stop_reason(&e);
             downloads.halt(reason.clone());
-            browse::notify(ui, browser, reason);
-            None
+            Settled {
+                notice: Some(reason),
+                ..nothing
+            }
         }
         Failure::Server(e) => {
             let delay = retry_after(&e, downloads.failed_try());
-            if delay.is_none() {
-                downloads.give_up(work, e.to_string());
-                browse::notify(ui, browser, format!("Something wasn't downloaded: {e}"));
+            if delay.is_some() {
+                return Settled { delay, ..nothing };
             }
-            delay
+            downloads.give_up(work, e.to_string());
+            Settled {
+                notice: Some(format!("Something wasn't downloaded: {e}")),
+                ..nothing
+            }
         }
     }
 }
@@ -482,7 +511,7 @@ fn create(path: &Path, cancel: &AtomicBool) -> Result<File, Failure> {
     File::create(path).map_err(disk)
 }
 
-async fn fetch(client: Arc<Client>, next: Fetch) -> Result<Arrived, Failure> {
+pub(crate) async fn fetch(client: Arc<Client>, next: Fetch) -> Result<Arrived, Failure> {
     let mut partial = None;
     let arrived = receive(&client, &next, &mut partial).await;
     match (partial, arrived) {
@@ -591,7 +620,7 @@ async fn open_song(
 }
 
 /// A song or cover whole in its partial file, and where it goes.
-struct Arrived {
+pub(crate) struct Arrived {
     path: PathBuf,
     /// How a song was fetched, as `offline::tag_of` says.
     tag: String,

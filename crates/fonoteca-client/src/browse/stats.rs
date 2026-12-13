@@ -79,7 +79,7 @@ impl<T> Fetched<T> {
         }
     }
 
-    fn places(&self) -> &[T] {
+    pub(crate) fn places(&self) -> &[T] {
         match self {
             Fetched::Heard(places) => places,
             _ => &[],
@@ -137,7 +137,7 @@ impl Answer {
     }
 
     /// Why the first list that failed did.
-    fn failure(&self) -> Option<String> {
+    pub(crate) fn failure(&self) -> Option<String> {
         let problems = [
             self.albums.failure(),
             self.artists.failure(),
@@ -147,7 +147,7 @@ impl Answer {
     }
 
     /// Each list, or where it failed the one in `kept`.
-    fn or(self, kept: Answer) -> Answer {
+    pub(crate) fn or(self, kept: Answer) -> Answer {
         Answer {
             albums: self.albums.or(kept.albums),
             artists: self.artists.or(kept.artists),
@@ -194,7 +194,7 @@ impl From<Kept> for Answer {
 }
 
 /// Where the lists of `range` are kept for `user`.
-fn kept_under(user: &str, range: Range) -> String {
+pub(crate) fn kept_under(user: &str, range: Range) -> String {
     format!("stats:{user}:{}", range.as_str())
 }
 

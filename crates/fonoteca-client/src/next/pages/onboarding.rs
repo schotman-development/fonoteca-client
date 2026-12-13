@@ -9,6 +9,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
+use crate::next::pages::shared::sidebar::Sidebar;
 use crate::next::route::Place;
 use crate::next::source::SourceError;
 use crate::next::ui::{
@@ -22,18 +23,22 @@ pub struct Onboarding {
 }
 
 impl Onboarding {
-    pub fn new() -> Self {
+    pub fn new(sidebar: Rc<Sidebar>) -> Self {
         Self {
-            session: Rc::new(Session::default()),
+            session: Rc::new(Session {
+                generation: Cell::default(),
+                sidebar,
+            }),
         }
     }
 }
 
-#[derive(Default)]
 struct Session {
     /// Counts what was asked and every step taken, so that an answer the person did not wait for
     /// is dropped.
     generation: Cell<u64>,
+    /// Filled once someone is signed in: before that a real source has no playlists to name.
+    sidebar: Rc<Sidebar>,
 }
 
 /// Connects a callback of a global to a method of the session.
@@ -291,6 +296,7 @@ impl Session {
 
     fn finish(&self, ctx: &Ctx) {
         self.drop_answers();
+        self.sidebar.refresh(ctx);
         ctx.nav.restart(ctx, Place::of(Route::Home));
         show_step(ctx, Step::Done);
     }

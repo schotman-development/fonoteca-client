@@ -16,7 +16,7 @@ use slint::{ComponentHandle, LogicalPosition, PhysicalSize, Timer};
 
 use crate::next::ctx::Ctx;
 use crate::next::route::Place;
-use crate::next::sample::Sample;
+use crate::next::sample::{Sample, SamplePlayer};
 use crate::next::ui::{
     AccountPage, AlbumPage, AlbumsPage, AppWindow, Chrome, PlaylistPage, PlaylistsPage, RadioPage,
     Route, SearchPage, SettingsPage, SharedChrome, SoundPage, TagsPage, TracksPage,
@@ -502,7 +502,7 @@ fn open_layer(ui: &AppWindow, layer: &Layer) {
 /// A new window of that size with a song playing, so the player's screens and the bars show one.
 fn window(width: u32, height: u32) -> (AppWindow, Ctx) {
     let ui = AppWindow::new().unwrap();
-    let ctx = crate::next::wire(&ui, Sample::default());
+    let ctx = crate::next::wire(&ui, Sample::default(), SamplePlayer::new());
     ctx.nav.start(&ctx);
     ui.show().unwrap();
     ui.window().set_size(PhysicalSize::new(width, height));

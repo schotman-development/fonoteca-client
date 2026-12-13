@@ -30,11 +30,18 @@ impl Covers {
         }
     }
 
+    /// A picture that is not there yet, as a cover still being fetched, is not kept blank: it is
+    /// looked for again the next time.
     pub fn image(&self, path: &Path) -> Image {
+        if let Some(image) = self.0.borrow().get(path) {
+            return image.clone();
+        }
+        let Ok(image) = Image::load_from_path(path) else {
+            return Image::default();
+        };
         self.0
             .borrow_mut()
-            .entry(path.to_path_buf())
-            .or_insert_with(|| Image::load_from_path(path).unwrap_or_default())
-            .clone()
+            .insert(path.to_path_buf(), image.clone());
+        image
     }
 }

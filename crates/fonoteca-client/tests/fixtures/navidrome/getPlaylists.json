@@ -1,0 +1,24 @@
+{
+    "subsonic-response": {
+        "status": "ok",
+        "version": "1.16.1",
+        "type": "navidrome",
+        "serverVersion": "0.64.0 (1072e9f7)",
+        "openSubsonic": true,
+        "playlists": {
+            "playlist": [
+                {
+                    "id": "6YuGsViXGWwDmVK9HwAyMo",
+                    "name": "Road trip",
+                    "songCount": 1,
+                    "duration": 2,
+                    "owner": "admin",
+                    "created": "2026-12-13T14:16:02.55941352Z",
+                    "changed": "2026-12-13T14:16:02.564490605Z",
+                    "coverArt": "pl-6YuGsViXGWwDmVK9HwAyMo",
+                    "readonly": false
+                }
+            ]
+        }
+    }
+}

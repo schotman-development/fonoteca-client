@@ -10,27 +10,12 @@ use crate::next::playback::{Output, QueuePlayer, SoundPlayer};
 use crate::next::sample::SamplePlayer;
 use crate::queue::Queue;
 
-const OUTPUTS: [Output; 4] = [
-    Output {
-        name: "Speakers",
-        detail: "Mixed by the system",
-        icon: "loudspeaker",
-    },
-    Output {
-        name: "USB DAC",
-        detail: "Up to 192 kHz, 24 bit",
-        icon: "usb",
-    },
-    Output {
-        name: "Headphones",
-        detail: "",
-        icon: "headphones",
-    },
-    Output {
-        name: "Living room TV",
-        detail: "No higher than 48 kHz",
-        icon: "display",
-    },
+/// Name, detail and icon of each output.
+const OUTPUTS: [(&str, &str, &str); 4] = [
+    ("Speakers", "Mixed by the system", "loudspeaker"),
+    ("USB DAC", "Up to 192 kHz, 24 bit", "usb"),
+    ("Headphones", "", "headphones"),
+    ("Living room TV", "No higher than 48 kHz", "display"),
 ];
 /// The one output that takes the sound as it is.
 const UNTOUCHED_OUTPUT: usize = 1;
@@ -54,7 +39,12 @@ pub struct Sound {
 
 impl Sound {
     pub fn output(self) -> Output {
-        OUTPUTS[self.output]
+        let (name, detail, icon) = OUTPUTS[self.output];
+        Output {
+            name: name.into(),
+            detail: detail.into(),
+            icon,
+        }
     }
 
     pub fn volume_label(self) -> &'static str {
@@ -75,7 +65,7 @@ impl Sound {
             path.push(step("Volume leveling, -3.2 dB", Quality::Enhanced));
             path.push(step("Mixed by the system at 48 kHz", Quality::High));
         }
-        path.push(step(self.output().name, Quality::Lossless));
+        path.push(step(OUTPUTS[self.output].0, Quality::Lossless));
         path
     }
 
@@ -154,7 +144,15 @@ impl QueuePlayer for SamplePlayer {
 
 impl SoundPlayer for SamplePlayer {
     fn outputs(&self) -> Vec<Output> {
-        OUTPUTS.to_vec()
+        (0..OUTPUTS.len())
+            .map(|output| {
+                Sound {
+                    output,
+                    ..Sound::default()
+                }
+                .output()
+            })
+            .collect()
     }
 
     fn current_output(&self) -> usize {

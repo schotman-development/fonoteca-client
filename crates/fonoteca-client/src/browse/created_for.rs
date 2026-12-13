@@ -99,7 +99,7 @@ impl Shelf {
 
     /// Keeps `playlist`, fetched whole, as of the change the list says it
     /// has, while it is on the list.
-    fn keep(&mut self, mut playlist: lb::Playlist) {
+    pub(crate) fn keep(&mut self, mut playlist: lb::Playlist) {
         let Some(listed) = (self.playlists.iter()).find(|listed| listed.mbid == playlist.mbid)
         else {
             return;
@@ -121,7 +121,7 @@ impl Shelf {
 
     /// Keeps `songs`, the library's of each of `playlist`'s tracks, while
     /// those are the tracks kept of it.
-    fn keep_songs(&mut self, playlist: &lb::Playlist, songs: Vec<Option<Child>>) {
+    pub(crate) fn keep_songs(&mut self, playlist: &lb::Playlist, songs: Vec<Option<Child>>) {
         let is_kept =
             (self.current(&playlist.mbid)).is_some_and(|kept| kept.tracks == playlist.tracks);
         if is_kept {
@@ -131,14 +131,14 @@ impl Shelf {
 
     /// The songs kept of the tracks of the playlist with this ID, unless
     /// ListenBrainz changed it since.
-    fn kept_songs(&self, mbid: &str) -> Option<&Vec<Option<Child>>> {
+    pub(crate) fn kept_songs(&self, mbid: &str) -> Option<&Vec<Option<Child>>> {
         self.current(mbid)?;
         self.songs.get(mbid)
     }
 
     /// The playlist with this ID as kept, unless ListenBrainz changed it
     /// since or it isn't listed.
-    fn current(&self, mbid: &str) -> Option<&lb::Playlist> {
+    pub(crate) fn current(&self, mbid: &str) -> Option<&lb::Playlist> {
         let kept = self.fetched.get(mbid)?;
         let listed = (self.playlists.iter()).find(|listed| listed.mbid == mbid)?;
         (kept.last_modified_at == listed.last_modified_at).then_some(kept)
@@ -300,7 +300,7 @@ fn show_shelf(ui: &AppWindow, browser: &Shared, shelf: Shelf) {
 
 /// The shelf kept for `user`, whether it is an hour old or more, and when it
 /// came.
-fn kept_shelf(answers: &Answers, user: &str) -> Option<answers::Dated<Shelf>> {
+pub(crate) fn kept_shelf(answers: &Answers, user: &str) -> Option<answers::Dated<Shelf>> {
     answers::find_dated(answers, &kept_under(user))
 }
 
@@ -327,7 +327,7 @@ pub(super) fn is_due(browser: &Shared) -> bool {
 
 /// Changes the shelf kept for `user` as `change` says. The list on it keeps
 /// its age, as it isn't asked for anew.
-fn change_shelf(answers: &Answers, user: &str, change: impl FnOnce(&mut Shelf)) {
+pub(crate) fn change_shelf(answers: &Answers, user: &str, change: impl FnOnce(&mut Shelf)) {
     let Some(kept) = kept_shelf(answers, user) else {
         return;
     };

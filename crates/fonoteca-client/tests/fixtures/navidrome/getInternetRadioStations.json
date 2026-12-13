@@ -1,0 +1,20 @@
+{
+    "subsonic-response": {
+        "status": "ok",
+        "version": "1.16.1",
+        "type": "navidrome",
+        "serverVersion": "0.64.0 (1072e9f7)",
+        "openSubsonic": true,
+        "internetRadioStations": {
+            "internetRadioStation": [
+                {
+                    "id": "2z3RhXjIf08PKdKLZhPdaR",
+                    "name": "Test FM",
+                    "streamUrl": "http://stream.example/a",
+                    "homePageUrl": "http://example.org",
+                    "coverArt": ""
+                }
+            ]
+        }
+    }
+}

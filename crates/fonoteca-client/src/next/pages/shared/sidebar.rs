@@ -33,21 +33,20 @@ impl Sidebar {
     pub fn refresh(self: &std::rc::Rc<Self>, ctx: &Ctx) {
         let (sidebar, ctx) = (self.clone(), ctx.clone());
         slint::spawn_local(async move {
-            match ctx.source.playlist_organization().await {
-                Ok(organization) => {
-                    let (ids, names): (Vec<_>, Vec<SharedString>) = organization
-                        .playlists
-                        .into_iter()
-                        .map(|playlist| (playlist.id, playlist.name.into()))
-                        .unzip();
-                    *sidebar.ids.borrow_mut() = ids;
-                    if let Some(ui) = ctx.ui() {
-                        ui.global::<Chrome>()
-                            .set_playlists(model_of(names.into_iter()));
-                    }
-                    sidebar.light(&ctx);
+            // Quiet on failure: before anyone is signed in there is nothing to name, and the pages
+            // that list playlists say what went wrong with the same server.
+            if let Ok(organization) = ctx.source.playlist_organization().await {
+                let (ids, names): (Vec<_>, Vec<SharedString>) = organization
+                    .playlists
+                    .into_iter()
+                    .map(|playlist| (playlist.id, playlist.name.into()))
+                    .unzip();
+                *sidebar.ids.borrow_mut() = ids;
+                if let Some(ui) = ctx.ui() {
+                    ui.global::<Chrome>()
+                        .set_playlists(model_of(names.into_iter()));
                 }
-                Err(error) => ctx.show_error(&error.to_string()),
+                sidebar.light(&ctx);
             }
         })
         .expect("the event loop is running when the sidebar is filled");

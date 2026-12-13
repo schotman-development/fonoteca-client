@@ -13,6 +13,8 @@ mod player_bar;
 mod route;
 mod sample;
 mod search_box;
+#[cfg(not(target_family = "wasm"))]
+mod server;
 mod smart;
 mod source;
 mod transport;
@@ -24,8 +26,10 @@ use slint::ComponentHandle;
 
 use crate::next::ctx::Ctx;
 use crate::next::nav::Nav;
+use crate::next::player::Player;
 use crate::next::route::Place;
 use crate::next::sample::{Sample, SamplePlayer};
+use crate::next::source::Source;
 use crate::next::ui::{AppWindow, OnboardingPage, Route};
 
 pub use fonoteca_next_ui as ui;
@@ -33,35 +37,57 @@ pub use fonoteca_next_ui as ui;
 const SAMPLE_FLAG: &str = "--sample";
 
 pub fn main() -> Result<(), Box<dyn Error>> {
-    if !std::env::args().any(|argument| argument == SAMPLE_FLAG) {
-        return Err(format!("Only sample data works so far: run with {SAMPLE_FLAG}.").into());
-    }
+    // reqwest needs a tokio runtime natively; in the browser it uses fetch.
+    #[cfg(not(target_family = "wasm"))]
+    let runtime = tokio::runtime::Runtime::new()?;
+    #[cfg(not(target_family = "wasm"))]
+    let _runtime = runtime.enter();
+
     let ui = AppWindow::new()?;
-    open_first_run(&ui);
+    if std::env::args().any(|argument| argument == SAMPLE_FLAG) {
+        open_first_run(&ui);
+    } else {
+        open_saved_account(&ui)?;
+    }
     ui.run()?;
     Ok(())
 }
 
 /// The app as a person first meets it: signed out.
 fn open_first_run(ui: &AppWindow) {
-    wire(ui, Sample::first_run());
+    wire(ui, Sample::first_run(), SamplePlayer::new());
     ui.global::<OnboardingPage>().invoke_begin();
+}
+
+/// The library of the saved account, or the first questions when there is none.
+#[cfg(not(target_family = "wasm"))]
+fn open_saved_account(ui: &AppWindow) -> Result<(), Box<dyn Error>> {
+    let source = server::ServerSource::new();
+    let player = source.player();
+    wire(ui, source, player);
+    ui.global::<OnboardingPage>().invoke_begin();
+    Ok(())
+}
+
+#[cfg(target_family = "wasm")]
+fn open_saved_account(_ui: &AppWindow) -> Result<(), Box<dyn Error>> {
+    Err(format!("Only sample data works in the browser: run with {SAMPLE_FLAG}.").into())
 }
 
 /// The library at once, as the tests of its pages want it.
 #[cfg(test)]
 fn start(ui: &AppWindow) {
-    let ctx = wire(ui, Sample::default());
+    let ctx = wire(ui, Sample::default(), SamplePlayer::new());
     ctx.nav.start(&ctx);
 }
 
-fn wire(ui: &AppWindow, sample: Sample) -> Ctx {
+fn wire(ui: &AppWindow, source: impl Source + 'static, player: impl Player + 'static) -> Ctx {
     let features = pages::all();
     let ctx = Ctx::new(
         ui,
         Nav::new(features.clone(), Place::of(Route::Albums)),
-        sample,
-        SamplePlayer::new(),
+        source,
+        player,
     );
     nav::wire(&ctx, ui);
     keyboard::wire(ui);

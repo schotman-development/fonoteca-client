@@ -84,7 +84,7 @@ pub fn all() -> Features {
         Rc::new(tracks::Tracks::new()),
         Rc::new(playlists::Playlists::new(sidebar.clone())),
         Rc::new(playlist::PlaylistDetail::new(sidebar.clone())),
-        Rc::new(smart_playlist::SmartPlaylist::new(sidebar)),
+        Rc::new(smart_playlist::SmartPlaylist::new(sidebar.clone())),
         Rc::new(history::History::new()),
         Rc::new(radio::Radio::new()),
         Rc::new(downloads::Downloads::new()),
@@ -92,7 +92,7 @@ pub fn all() -> Features {
         #[cfg(not(target_family = "wasm"))]
         Rc::new(sound::Sound::new()),
         Rc::new(account::Account::new()),
-        Rc::new(onboarding::Onboarding::new()),
+        Rc::new(onboarding::Onboarding::new(sidebar.clone())),
         Rc::new(player::Player::new()),
         Rc::new(PlayerBar::new()),
     ]

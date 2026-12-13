@@ -1,0 +1,118 @@
+{
+    "subsonic-response": {
+        "status": "ok",
+        "version": "1.16.1",
+        "type": "navidrome",
+        "serverVersion": "0.64.0 (1072e9f7)",
+        "openSubsonic": true,
+        "artists": {
+            "index": [
+                {
+                    "name": "I",
+                    "artist": [
+                        {
+                            "id": "0gaOgBCV2SCbarvlcDDaZS",
+                            "name": "Ilse Brand",
+                            "albumCount": 1,
+                            "musicBrainzId": "",
+                            "sortName": "ilse brand",
+                            "roles": [
+                                "albumartist",
+                                "artist",
+                                "maincredit"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "name": "M",
+                    "artist": [
+                        {
+                            "id": "4MR4kalb9tejhHnNjO3mtf",
+                            "name": "Mara Lind",
+                            "albumCount": 2,
+                            "musicBrainzId": "",
+                            "sortName": "mara lind",
+                            "roles": [
+                                "maincredit",
+                                "albumartist",
+                                "artist"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "name": "O",
+                    "artist": [
+                        {
+                            "id": "2ozvwQWwCyO3jwg6pqNNq5",
+                            "name": "Ove Strand",
+                            "albumCount": 1,
+                            "musicBrainzId": "",
+                            "sortName": "ove strand",
+                            "roles": [
+                                "maincredit",
+                                "albumartist",
+                                "artist"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "name": "S",
+                    "artist": [
+                        {
+                            "id": "4fBpH6Yw4FIvFcHJO0hzRO",
+                            "name": "The Steam Collective",
+                            "albumCount": 1,
+                            "musicBrainzId": "",
+                            "sortName": "steam collective",
+                            "roles": [
+                                "albumartist",
+                                "artist",
+                                "maincredit"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "name": "T",
+                    "artist": [
+                        {
+                            "id": "4kqFOAfzcbEE22Bin8jHjV",
+                            "name": "Test Artist",
+                            "coverArt": "ar-4kqFOAfzcbEE22Bin8jHjV_e76ac0034a3e6ee9",
+                            "albumCount": 1,
+                            "artistImageUrl": "http://localhost:4571/share/img/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6ImFyLTRrcUZPQWZ6Y2JFRTIyQmluOGpIalZfZTc2YWMwMDM0YTNlNmVlOSIsImlzcyI6Ik5EIn0.eNIJdMv-Ln4LNT41n-9H3YZG4wsSZ-b8t3vK43OUe0Y?size=600",
+                            "musicBrainzId": "",
+                            "sortName": "test artist",
+                            "roles": [
+                                "artist",
+                                "maincredit",
+                                "albumartist"
+                            ]
+                        }
+                    ]
+                },
+                {
+                    "name": "V",
+                    "artist": [
+                        {
+                            "id": "63sqASlAfjbGMuLP4JhnZU",
+                            "name": "Various Artists",
+                            "albumCount": 1,
+                            "musicBrainzId": "",
+                            "sortName": "various artists",
+                            "roles": [
+                                "albumartist",
+                                "maincredit"
+                            ]
+                        }
+                    ]
+                }
+            ],
+            "lastModified": 1797170365000,
+            "ignoredArticles": "The El La Los Las Le Les Os As O A"
+        }
+    }
+}

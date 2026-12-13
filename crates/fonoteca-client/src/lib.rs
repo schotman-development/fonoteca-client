@@ -300,7 +300,7 @@ thread_local! {
 /// that password, also saves the new one where the account is saved, and
 /// returns a client signed in with it, since the one in use goes on sending
 /// the old one. Returns the word for the account page.
-async fn change_own_password(
+pub(crate) async fn change_own_password(
     client: Arc<Client>,
     server: String,
     username: String,

@@ -1,0 +1,1272 @@
+{
+    "subsonic-response": {
+        "status": "ok",
+        "version": "1.16.1",
+        "type": "navidrome",
+        "serverVersion": "0.64.0 (1072e9f7)",
+        "openSubsonic": true,
+        "searchResult3": {
+            "artist": [
+                {
+                    "id": "0gaOgBCV2SCbarvlcDDaZS",
+                    "name": "Ilse Brand",
+                    "albumCount": 1,
+                    "musicBrainzId": "",
+                    "sortName": "ilse brand",
+                    "roles": [
+                        "albumartist",
+                        "artist",
+                        "maincredit"
+                    ]
+                },
+                {
+                    "id": "2ozvwQWwCyO3jwg6pqNNq5",
+                    "name": "Ove Strand",
+                    "albumCount": 1,
+                    "musicBrainzId": "",
+                    "sortName": "ove strand",
+                    "roles": [
+                        "maincredit",
+                        "albumartist",
+                        "artist"
+                    ]
+                },
+                {
+                    "id": "4MR4kalb9tejhHnNjO3mtf",
+                    "name": "Mara Lind",
+                    "albumCount": 2,
+                    "musicBrainzId": "",
+                    "sortName": "mara lind",
+                    "roles": [
+                        "albumartist",
+                        "artist",
+                        "maincredit"
+                    ]
+                },
+                {
+                    "id": "4fBpH6Yw4FIvFcHJO0hzRO",
+                    "name": "The Steam Collective",
+                    "albumCount": 1,
+                    "musicBrainzId": "",
+                    "sortName": "steam collective",
+                    "roles": [
+                        "albumartist",
+                        "artist",
+                        "maincredit"
+                    ]
+                },
+                {
+                    "id": "4kqFOAfzcbEE22Bin8jHjV",
+                    "name": "Test Artist",
+                    "coverArt": "ar-4kqFOAfzcbEE22Bin8jHjV_e76ac0034a3e6ee9",
+                    "albumCount": 1,
+                    "artistImageUrl": "http://localhost:4571/share/img/eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpZCI6ImFyLTRrcUZPQWZ6Y2JFRTIyQmluOGpIalZfZTc2YWMwMDM0YTNlNmVlOSIsImlzcyI6Ik5EIn0.eNIJdMv-Ln4LNT41n-9H3YZG4wsSZ-b8t3vK43OUe0Y?size=600",
+                    "musicBrainzId": "",
+                    "sortName": "test artist",
+                    "roles": [
+                        "albumartist",
+                        "artist",
+                        "maincredit"
+                    ]
+                },
+                {
+                    "id": "63sqASlAfjbGMuLP4JhnZU",
+                    "name": "Various Artists",
+                    "albumCount": 1,
+                    "musicBrainzId": "",
+                    "sortName": "various artists",
+                    "roles": [
+                        "maincredit",
+                        "albumartist"
+                    ]
+                }
+            ],
+            "album": [
+                {
+                    "id": "728pVEsvwl1uLKcu5hyD0L",
+                    "name": "Paper Boats",
+                    "artist": "Ilse Brand",
+                    "artistId": "0gaOgBCV2SCbarvlcDDaZS",
+                    "coverArt": "al-728pVEsvwl1uLKcu5hyD0L_408323947feaad53",
+                    "songCount": 2,
+                    "duration": 5,
+                    "created": "2026-12-13T13:59:22.12177795Z",
+                    "year": 2019,
+                    "genre": "Pop",
+                    "userRating": 0,
+                    "genres": [
+                        {
+                            "name": "Pop"
+                        }
+                    ],
+                    "musicBrainzId": "",
+                    "isCompilation": false,
+                    "sortName": "paper boats",
+                    "discTitles": [],
+                    "originalReleaseDate": {},
+                    "releaseDate": {},
+                    "releaseTypes": [],
+                    "recordLabels": [],
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "0gaOgBCV2SCbarvlcDDaZS",
+                            "name": "Ilse Brand"
+                        }
+                    ],
+                    "displayArtist": "Ilse Brand",
+                    "explicitStatus": "",
+                    "version": ""
+                },
+                {
+                    "id": "2WquglzfhM2aEfGBtkaw9Y",
+                    "name": "Granite",
+                    "artist": "Ove Strand",
+                    "artistId": "2ozvwQWwCyO3jwg6pqNNq5",
+                    "coverArt": "al-2WquglzfhM2aEfGBtkaw9Y_600380e22e95f18f",
+                    "songCount": 2,
+                    "duration": 5,
+                    "created": "2026-12-13T13:59:22.020773074Z",
+                    "year": 2015,
+                    "genre": "Jazz",
+                    "userRating": 0,
+                    "genres": [
+                        {
+                            "name": "Jazz"
+                        }
+                    ],
+                    "musicBrainzId": "",
+                    "isCompilation": false,
+                    "sortName": "granite",
+                    "discTitles": [],
+                    "originalReleaseDate": {},
+                    "releaseDate": {},
+                    "releaseTypes": [],
+                    "recordLabels": [],
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "2ozvwQWwCyO3jwg6pqNNq5",
+                            "name": "Ove Strand"
+                        }
+                    ],
+                    "displayArtist": "Ove Strand",
+                    "explicitStatus": "",
+                    "version": ""
+                },
+                {
+                    "id": "2jV61E82gjIEYvJIECVL8b",
+                    "name": "Night Harbour",
+                    "artist": "Mara Lind",
+                    "artistId": "4MR4kalb9tejhHnNjO3mtf",
+                    "coverArt": "al-2jV61E82gjIEYvJIECVL8b_933d791593199ad1",
+                    "songCount": 3,
+                    "duration": 9,
+                    "created": "2026-12-13T13:59:21.921768294Z",
+                    "year": 2021,
+                    "genre": "Folk",
+                    "userRating": 0,
+                    "genres": [
+                        {
+                            "name": "Folk"
+                        }
+                    ],
+                    "musicBrainzId": "",
+                    "isCompilation": false,
+                    "sortName": "night harbour",
+                    "discTitles": [],
+                    "originalReleaseDate": {},
+                    "releaseDate": {},
+                    "releaseTypes": [],
+                    "recordLabels": [],
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4MR4kalb9tejhHnNjO3mtf",
+                            "name": "Mara Lind"
+                        }
+                    ],
+                    "displayArtist": "Mara Lind",
+                    "explicitStatus": "",
+                    "version": ""
+                },
+                {
+                    "id": "4vU3VDsWHb5iwFFbtqtU6d",
+                    "name": "Tall Windows",
+                    "artist": "Mara Lind",
+                    "artistId": "4MR4kalb9tejhHnNjO3mtf",
+                    "coverArt": "al-4vU3VDsWHb5iwFFbtqtU6d_05f8b139d1cafcdd",
+                    "songCount": 2,
+                    "duration": 5,
+                    "created": "2026-12-13T13:59:21.972770756Z",
+                    "year": 2018,
+                    "genre": "Folk",
+                    "userRating": 0,
+                    "genres": [
+                        {
+                            "name": "Folk"
+                        }
+                    ],
+                    "musicBrainzId": "",
+                    "isCompilation": false,
+                    "sortName": "tall windows",
+                    "discTitles": [],
+                    "originalReleaseDate": {},
+                    "releaseDate": {},
+                    "releaseTypes": [],
+                    "recordLabels": [],
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4MR4kalb9tejhHnNjO3mtf",
+                            "name": "Mara Lind"
+                        }
+                    ],
+                    "displayArtist": "Mara Lind",
+                    "explicitStatus": "",
+                    "version": ""
+                },
+                {
+                    "id": "19AUTXYpecIoj30hPJFf0r",
+                    "name": "Pressure",
+                    "artist": "The Steam Collective",
+                    "artistId": "4fBpH6Yw4FIvFcHJO0hzRO",
+                    "songCount": 1,
+                    "duration": 2,
+                    "created": "2026-12-13T13:59:22.073789425Z",
+                    "year": 2020,
+                    "genre": "Electronic",
+                    "userRating": 0,
+                    "genres": [
+                        {
+                            "name": "Electronic"
+                        }
+                    ],
+                    "musicBrainzId": "",
+                    "isCompilation": false,
+                    "sortName": "pressure",
+                    "discTitles": [],
+                    "originalReleaseDate": {},
+                    "releaseDate": {},
+                    "releaseTypes": [],
+                    "recordLabels": [],
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4fBpH6Yw4FIvFcHJO0hzRO",
+                            "name": "The Steam Collective"
+                        }
+                    ],
+                    "displayArtist": "The Steam Collective",
+                    "explicitStatus": "",
+                    "version": ""
+                },
+                {
+                    "id": "7orvCZZyWRqsduCdqXoguY",
+                    "name": "Test Album",
+                    "artist": "Test Artist",
+                    "artistId": "4kqFOAfzcbEE22Bin8jHjV",
+                    "songCount": 3,
+                    "duration": 9,
+                    "created": "2026-12-13T13:59:22.12256358Z",
+                    "year": 2024,
+                    "genre": "Rock",
+                    "userRating": 0,
+                    "genres": [
+                        {
+                            "name": "Rock"
+                        }
+                    ],
+                    "musicBrainzId": "",
+                    "isCompilation": false,
+                    "sortName": "test album",
+                    "discTitles": [],
+                    "originalReleaseDate": {},
+                    "releaseDate": {},
+                    "releaseTypes": [],
+                    "recordLabels": [],
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4kqFOAfzcbEE22Bin8jHjV",
+                            "name": "Test Artist"
+                        }
+                    ],
+                    "displayArtist": "Test Artist",
+                    "explicitStatus": "",
+                    "version": ""
+                },
+                {
+                    "id": "0FPMvPmOW0rn6V4gPjj6nH",
+                    "name": "Kitchen Radio, Volume One",
+                    "artist": "Various Artists",
+                    "artistId": "63sqASlAfjbGMuLP4JhnZU",
+                    "coverArt": "al-0FPMvPmOW0rn6V4gPjj6nH_a6cd6684f94af8b3",
+                    "songCount": 3,
+                    "duration": 9,
+                    "created": "2026-12-13T13:59:22.072775584Z",
+                    "year": 2023,
+                    "genre": "Pop",
+                    "userRating": 0,
+                    "genres": [
+                        {
+                            "name": "Pop"
+                        }
+                    ],
+                    "musicBrainzId": "",
+                    "isCompilation": false,
+                    "sortName": "kitchen radio, volume one",
+                    "discTitles": [],
+                    "originalReleaseDate": {},
+                    "releaseDate": {},
+                    "releaseTypes": [],
+                    "recordLabels": [],
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "63sqASlAfjbGMuLP4JhnZU",
+                            "name": "Various Artists"
+                        }
+                    ],
+                    "displayArtist": "Various Artists",
+                    "explicitStatus": "",
+                    "version": ""
+                }
+            ],
+            "song": [
+                {
+                    "id": "1tyQeW8bR7Hp90mXW94D5b",
+                    "parent": "728pVEsvwl1uLKcu5hyD0L",
+                    "isDir": false,
+                    "title": "Fold",
+                    "album": "Paper Boats",
+                    "artist": "Ilse Brand",
+                    "track": 1,
+                    "year": 2019,
+                    "genre": "Pop",
+                    "coverArt": "al-728pVEsvwl1uLKcu5hyD0L_408323947feaad53",
+                    "size": 16182,
+                    "contentType": "audio/x-wav",
+                    "suffix": "wav",
+                    "duration": 2,
+                    "bitRate": 64,
+                    "path": "Ilse Brand/Paper Boats/01 - Fold.wav",
+                    "created": "2026-12-13T13:59:25.51914746Z",
+                    "albumId": "728pVEsvwl1uLKcu5hyD0L",
+                    "artistId": "0gaOgBCV2SCbarvlcDDaZS",
+                    "type": "music",
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "fold",
+                    "mediaType": "song",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Pop"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 1,
+                    "samplingRate": 8000,
+                    "bitDepth": 8,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "0gaOgBCV2SCbarvlcDDaZS",
+                            "name": "Ilse Brand"
+                        }
+                    ],
+                    "displayArtist": "Ilse Brand",
+                    "albumArtists": [
+                        {
+                            "id": "0gaOgBCV2SCbarvlcDDaZS",
+                            "name": "Ilse Brand"
+                        }
+                    ],
+                    "displayAlbumArtist": "Ilse Brand",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                },
+                {
+                    "id": "5e8ZQgOrF4n4XtVWgSQrXV",
+                    "parent": "728pVEsvwl1uLKcu5hyD0L",
+                    "isDir": false,
+                    "title": "Float",
+                    "album": "Paper Boats",
+                    "artist": "Ilse Brand",
+                    "track": 2,
+                    "year": 2019,
+                    "genre": "Pop",
+                    "coverArt": "al-728pVEsvwl1uLKcu5hyD0L_408323947feaad53",
+                    "size": 24184,
+                    "contentType": "audio/x-wav",
+                    "suffix": "wav",
+                    "duration": 3,
+                    "bitRate": 64,
+                    "path": "Ilse Brand/Paper Boats/02 - Float.wav",
+                    "created": "2026-12-13T13:59:25.521572199Z",
+                    "albumId": "728pVEsvwl1uLKcu5hyD0L",
+                    "artistId": "0gaOgBCV2SCbarvlcDDaZS",
+                    "type": "music",
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "float",
+                    "mediaType": "song",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Pop"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 1,
+                    "samplingRate": 8000,
+                    "bitDepth": 8,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "0gaOgBCV2SCbarvlcDDaZS",
+                            "name": "Ilse Brand"
+                        }
+                    ],
+                    "displayArtist": "Ilse Brand",
+                    "albumArtists": [
+                        {
+                            "id": "0gaOgBCV2SCbarvlcDDaZS",
+                            "name": "Ilse Brand"
+                        }
+                    ],
+                    "displayAlbumArtist": "Ilse Brand",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                },
+                {
+                    "id": "6rLddEC3eHB90h4fFsB70g",
+                    "parent": "2WquglzfhM2aEfGBtkaw9Y",
+                    "isDir": false,
+                    "title": "Quarry",
+                    "album": "Granite",
+                    "artist": "Ove Strand",
+                    "track": 1,
+                    "year": 2015,
+                    "genre": "Jazz",
+                    "coverArt": "al-2WquglzfhM2aEfGBtkaw9Y_600380e22e95f18f",
+                    "size": 16182,
+                    "contentType": "audio/x-wav",
+                    "suffix": "wav",
+                    "duration": 2,
+                    "bitRate": 64,
+                    "path": "Ove Strand/Granite/01 - Quarry.wav",
+                    "created": "2026-12-13T13:59:25.53367803Z",
+                    "albumId": "2WquglzfhM2aEfGBtkaw9Y",
+                    "artistId": "2ozvwQWwCyO3jwg6pqNNq5",
+                    "type": "music",
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "quarry",
+                    "mediaType": "song",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Jazz"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 1,
+                    "samplingRate": 8000,
+                    "bitDepth": 8,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "2ozvwQWwCyO3jwg6pqNNq5",
+                            "name": "Ove Strand"
+                        }
+                    ],
+                    "displayArtist": "Ove Strand",
+                    "albumArtists": [
+                        {
+                            "id": "2ozvwQWwCyO3jwg6pqNNq5",
+                            "name": "Ove Strand"
+                        }
+                    ],
+                    "displayAlbumArtist": "Ove Strand",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                },
+                {
+                    "id": "2N9Q7kMoppTllhCALlJt7G",
+                    "parent": "2WquglzfhM2aEfGBtkaw9Y",
+                    "isDir": false,
+                    "title": "Lichen",
+                    "album": "Granite",
+                    "artist": "Ove Strand",
+                    "track": 2,
+                    "year": 2015,
+                    "genre": "Jazz",
+                    "coverArt": "al-2WquglzfhM2aEfGBtkaw9Y_600380e22e95f18f",
+                    "size": 24182,
+                    "contentType": "audio/x-wav",
+                    "suffix": "wav",
+                    "duration": 3,
+                    "bitRate": 64,
+                    "path": "Ove Strand/Granite/02 - Lichen.wav",
+                    "created": "2026-12-13T13:59:25.536423381Z",
+                    "albumId": "2WquglzfhM2aEfGBtkaw9Y",
+                    "artistId": "2ozvwQWwCyO3jwg6pqNNq5",
+                    "type": "music",
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "lichen",
+                    "mediaType": "song",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Jazz"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 1,
+                    "samplingRate": 8000,
+                    "bitDepth": 8,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "2ozvwQWwCyO3jwg6pqNNq5",
+                            "name": "Ove Strand"
+                        }
+                    ],
+                    "displayArtist": "Ove Strand",
+                    "albumArtists": [
+                        {
+                            "id": "2ozvwQWwCyO3jwg6pqNNq5",
+                            "name": "Ove Strand"
+                        }
+                    ],
+                    "displayAlbumArtist": "Ove Strand",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                },
+                {
+                    "id": "64Omf6xWeJ7mqJpqZM2xfm",
+                    "parent": "2jV61E82gjIEYvJIECVL8b",
+                    "isDir": false,
+                    "title": "Salt",
+                    "album": "Night Harbour",
+                    "artist": "Mara Lind",
+                    "track": 3,
+                    "year": 2021,
+                    "genre": "Folk",
+                    "coverArt": "al-2jV61E82gjIEYvJIECVL8b_933d791593199ad1",
+                    "size": 32184,
+                    "contentType": "audio/x-wav",
+                    "suffix": "wav",
+                    "duration": 4,
+                    "bitRate": 64,
+                    "path": "Mara Lind/Night Harbour/03 - Salt.wav",
+                    "created": "2026-12-13T13:59:25.567094491Z",
+                    "albumId": "2jV61E82gjIEYvJIECVL8b",
+                    "artistId": "4MR4kalb9tejhHnNjO3mtf",
+                    "type": "music",
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "salt",
+                    "mediaType": "song",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Folk"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 1,
+                    "samplingRate": 8000,
+                    "bitDepth": 8,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4MR4kalb9tejhHnNjO3mtf",
+                            "name": "Mara Lind"
+                        }
+                    ],
+                    "displayArtist": "Mara Lind",
+                    "albumArtists": [
+                        {
+                            "id": "4MR4kalb9tejhHnNjO3mtf",
+                            "name": "Mara Lind"
+                        }
+                    ],
+                    "displayAlbumArtist": "Mara Lind",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                },
+                {
+                    "id": "46jm6SaudXV4qJ4pJk4k3N",
+                    "parent": "2jV61E82gjIEYvJIECVL8b",
+                    "isDir": false,
+                    "title": "Harbour Lights",
+                    "album": "Night Harbour",
+                    "artist": "Mara Lind",
+                    "track": 1,
+                    "year": 2021,
+                    "genre": "Folk",
+                    "coverArt": "al-2jV61E82gjIEYvJIECVL8b_933d791593199ad1",
+                    "size": 16194,
+                    "contentType": "audio/x-wav",
+                    "suffix": "wav",
+                    "duration": 2,
+                    "bitRate": 64,
+                    "path": "Mara Lind/Night Harbour/01 - Harbour Lights.wav",
+                    "created": "2026-12-13T13:59:25.569121143Z",
+                    "albumId": "2jV61E82gjIEYvJIECVL8b",
+                    "artistId": "4MR4kalb9tejhHnNjO3mtf",
+                    "type": "music",
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "harbour lights",
+                    "mediaType": "song",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Folk"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 1,
+                    "samplingRate": 8000,
+                    "bitDepth": 8,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4MR4kalb9tejhHnNjO3mtf",
+                            "name": "Mara Lind"
+                        }
+                    ],
+                    "displayArtist": "Mara Lind",
+                    "albumArtists": [
+                        {
+                            "id": "4MR4kalb9tejhHnNjO3mtf",
+                            "name": "Mara Lind"
+                        }
+                    ],
+                    "displayAlbumArtist": "Mara Lind",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                },
+                {
+                    "id": "2QHYLDCMk0ZWJqaGqz6zVZ",
+                    "parent": "2jV61E82gjIEYvJIECVL8b",
+                    "isDir": false,
+                    "title": "Rope and Anchor",
+                    "album": "Night Harbour",
+                    "artist": "Mara Lind feat. Ove Strand",
+                    "track": 2,
+                    "year": 2021,
+                    "genre": "Folk",
+                    "coverArt": "al-2jV61E82gjIEYvJIECVL8b_933d791593199ad1",
+                    "size": 24212,
+                    "contentType": "audio/x-wav",
+                    "suffix": "wav",
+                    "duration": 3,
+                    "bitRate": 64,
+                    "path": "Mara Lind/Night Harbour/02 - Rope and Anchor.wav",
+                    "created": "2026-12-13T13:59:25.570792401Z",
+                    "albumId": "2jV61E82gjIEYvJIECVL8b",
+                    "artistId": "4MR4kalb9tejhHnNjO3mtf",
+                    "type": "music",
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "rope and anchor",
+                    "mediaType": "song",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Folk"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 1,
+                    "samplingRate": 8000,
+                    "bitDepth": 8,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4MR4kalb9tejhHnNjO3mtf",
+                            "name": "Mara Lind"
+                        },
+                        {
+                            "id": "2ozvwQWwCyO3jwg6pqNNq5",
+                            "name": "Ove Strand"
+                        }
+                    ],
+                    "displayArtist": "Mara Lind feat. Ove Strand",
+                    "albumArtists": [
+                        {
+                            "id": "4MR4kalb9tejhHnNjO3mtf",
+                            "name": "Mara Lind"
+                        }
+                    ],
+                    "displayAlbumArtist": "Mara Lind",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                },
+                {
+                    "id": "06DKjCoiX96eNvegmjosNj",
+                    "parent": "4vU3VDsWHb5iwFFbtqtU6d",
+                    "isDir": false,
+                    "title": "Morning Glass",
+                    "album": "Tall Windows",
+                    "artist": "Mara Lind",
+                    "track": 1,
+                    "year": 2018,
+                    "genre": "Folk",
+                    "coverArt": "al-4vU3VDsWHb5iwFFbtqtU6d_05f8b139d1cafcdd",
+                    "size": 16192,
+                    "contentType": "audio/x-wav",
+                    "suffix": "wav",
+                    "duration": 2,
+                    "bitRate": 64,
+                    "path": "Mara Lind/Tall Windows/01 - Morning Glass.wav",
+                    "created": "2026-12-13T13:59:25.599129389Z",
+                    "albumId": "4vU3VDsWHb5iwFFbtqtU6d",
+                    "artistId": "4MR4kalb9tejhHnNjO3mtf",
+                    "type": "music",
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "morning glass",
+                    "mediaType": "song",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Folk"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 1,
+                    "samplingRate": 8000,
+                    "bitDepth": 8,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4MR4kalb9tejhHnNjO3mtf",
+                            "name": "Mara Lind"
+                        }
+                    ],
+                    "displayArtist": "Mara Lind",
+                    "albumArtists": [
+                        {
+                            "id": "4MR4kalb9tejhHnNjO3mtf",
+                            "name": "Mara Lind"
+                        }
+                    ],
+                    "displayAlbumArtist": "Mara Lind",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                },
+                {
+                    "id": "3eYXj2YoFFztl3RaqnaxBA",
+                    "parent": "4vU3VDsWHb5iwFFbtqtU6d",
+                    "isDir": false,
+                    "title": "The Long Corridor of an Old House by the Sea Where Nobody Lives Anymore",
+                    "album": "Tall Windows",
+                    "artist": "Mara Lind",
+                    "track": 2,
+                    "year": 2018,
+                    "genre": "Folk",
+                    "coverArt": "al-4vU3VDsWHb5iwFFbtqtU6d_05f8b139d1cafcdd",
+                    "size": 24250,
+                    "contentType": "audio/x-wav",
+                    "suffix": "wav",
+                    "duration": 3,
+                    "bitRate": 64,
+                    "path": "Mara Lind/Tall Windows/02 - The Long Corridor of an Old House by the Sea Where Nobody Lives Anymore.wav",
+                    "created": "2026-12-13T13:59:25.601298339Z",
+                    "albumId": "4vU3VDsWHb5iwFFbtqtU6d",
+                    "artistId": "4MR4kalb9tejhHnNjO3mtf",
+                    "type": "music",
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "the long corridor of an old house by the sea where nobody lives anymore",
+                    "mediaType": "song",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Folk"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 1,
+                    "samplingRate": 8000,
+                    "bitDepth": 8,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4MR4kalb9tejhHnNjO3mtf",
+                            "name": "Mara Lind"
+                        }
+                    ],
+                    "displayArtist": "Mara Lind",
+                    "albumArtists": [
+                        {
+                            "id": "4MR4kalb9tejhHnNjO3mtf",
+                            "name": "Mara Lind"
+                        }
+                    ],
+                    "displayAlbumArtist": "Mara Lind",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                },
+                {
+                    "id": "4IF0EXssZZVzmErEWFxeCH",
+                    "parent": "19AUTXYpecIoj30hPJFf0r",
+                    "isDir": false,
+                    "title": "Valve",
+                    "album": "Pressure",
+                    "artist": "The Steam Collective",
+                    "track": 1,
+                    "year": 2020,
+                    "genre": "Electronic",
+                    "size": 16208,
+                    "contentType": "audio/x-wav",
+                    "suffix": "wav",
+                    "duration": 2,
+                    "bitRate": 64,
+                    "path": "The Steam Collective/Pressure/01 - Valve.wav",
+                    "created": "2026-12-13T13:59:25.614541093Z",
+                    "albumId": "19AUTXYpecIoj30hPJFf0r",
+                    "artistId": "4fBpH6Yw4FIvFcHJO0hzRO",
+                    "type": "music",
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "valve",
+                    "mediaType": "song",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Electronic"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 1,
+                    "samplingRate": 8000,
+                    "bitDepth": 8,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4fBpH6Yw4FIvFcHJO0hzRO",
+                            "name": "The Steam Collective"
+                        }
+                    ],
+                    "displayArtist": "The Steam Collective",
+                    "albumArtists": [
+                        {
+                            "id": "4fBpH6Yw4FIvFcHJO0hzRO",
+                            "name": "The Steam Collective"
+                        }
+                    ],
+                    "displayAlbumArtist": "The Steam Collective",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                },
+                {
+                    "id": "7nOfAXpAbZbp1IDnINk2t5",
+                    "parent": "7orvCZZyWRqsduCdqXoguY",
+                    "isDir": false,
+                    "title": "Third Song",
+                    "album": "Test Album",
+                    "artist": "Test Artist",
+                    "track": 3,
+                    "year": 2024,
+                    "genre": "Rock",
+                    "size": 32190,
+                    "contentType": "audio/x-wav",
+                    "suffix": "wav",
+                    "duration": 4,
+                    "bitRate": 64,
+                    "path": "Test Artist/Test Album/03 - Third Song.wav",
+                    "created": "2026-12-13T13:59:25.635485749Z",
+                    "albumId": "7orvCZZyWRqsduCdqXoguY",
+                    "artistId": "4kqFOAfzcbEE22Bin8jHjV",
+                    "type": "music",
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "third song",
+                    "mediaType": "song",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Rock"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 1,
+                    "samplingRate": 8000,
+                    "bitDepth": 8,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4kqFOAfzcbEE22Bin8jHjV",
+                            "name": "Test Artist"
+                        }
+                    ],
+                    "displayArtist": "Test Artist",
+                    "albumArtists": [
+                        {
+                            "id": "4kqFOAfzcbEE22Bin8jHjV",
+                            "name": "Test Artist"
+                        }
+                    ],
+                    "displayAlbumArtist": "Test Artist",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                },
+                {
+                    "id": "3fAjHOqpD7DOqRwahMKfHL",
+                    "parent": "7orvCZZyWRqsduCdqXoguY",
+                    "isDir": false,
+                    "title": "First Song",
+                    "album": "Test Album",
+                    "artist": "Test Artist",
+                    "track": 1,
+                    "year": 2024,
+                    "genre": "Rock",
+                    "size": 16190,
+                    "contentType": "audio/x-wav",
+                    "suffix": "wav",
+                    "duration": 2,
+                    "bitRate": 64,
+                    "path": "Test Artist/Test Album/01 - First Song.wav",
+                    "created": "2026-12-13T13:59:25.636735363Z",
+                    "albumId": "7orvCZZyWRqsduCdqXoguY",
+                    "artistId": "4kqFOAfzcbEE22Bin8jHjV",
+                    "type": "music",
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "first song",
+                    "mediaType": "song",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Rock"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 1,
+                    "samplingRate": 8000,
+                    "bitDepth": 8,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4kqFOAfzcbEE22Bin8jHjV",
+                            "name": "Test Artist"
+                        }
+                    ],
+                    "displayArtist": "Test Artist",
+                    "albumArtists": [
+                        {
+                            "id": "4kqFOAfzcbEE22Bin8jHjV",
+                            "name": "Test Artist"
+                        }
+                    ],
+                    "displayAlbumArtist": "Test Artist",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                },
+                {
+                    "id": "278Ou4PiXHpBoCSkk0yHih",
+                    "parent": "7orvCZZyWRqsduCdqXoguY",
+                    "isDir": false,
+                    "title": "Second Song",
+                    "album": "Test Album",
+                    "artist": "Test Artist",
+                    "track": 2,
+                    "year": 2024,
+                    "genre": "Rock",
+                    "size": 24192,
+                    "contentType": "audio/x-wav",
+                    "suffix": "wav",
+                    "duration": 3,
+                    "bitRate": 64,
+                    "path": "Test Artist/Test Album/02 - Second Song.wav",
+                    "created": "2026-12-13T13:59:25.63770878Z",
+                    "albumId": "7orvCZZyWRqsduCdqXoguY",
+                    "artistId": "4kqFOAfzcbEE22Bin8jHjV",
+                    "type": "music",
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "second song",
+                    "mediaType": "song",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Rock"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 1,
+                    "samplingRate": 8000,
+                    "bitDepth": 8,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4kqFOAfzcbEE22Bin8jHjV",
+                            "name": "Test Artist"
+                        }
+                    ],
+                    "displayArtist": "Test Artist",
+                    "albumArtists": [
+                        {
+                            "id": "4kqFOAfzcbEE22Bin8jHjV",
+                            "name": "Test Artist"
+                        }
+                    ],
+                    "displayAlbumArtist": "Test Artist",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                },
+                {
+                    "id": "5YQDAbtiqYeZBFcpVeQw1D",
+                    "parent": "0FPMvPmOW0rn6V4gPjj6nH",
+                    "isDir": false,
+                    "title": "Midnight Snack",
+                    "album": "Kitchen Radio, Volume One",
+                    "artist": "Ove Strand feat. Mara Lind",
+                    "track": 3,
+                    "year": 2023,
+                    "genre": "Pop",
+                    "coverArt": "al-0FPMvPmOW0rn6V4gPjj6nH_a6cd6684f94af8b3",
+                    "size": 32228,
+                    "contentType": "audio/x-wav",
+                    "suffix": "wav",
+                    "duration": 4,
+                    "bitRate": 64,
+                    "path": "Various Artists/Kitchen Radio, Volume One/03 - Midnight Snack.wav",
+                    "created": "2026-12-13T13:59:25.652559212Z",
+                    "albumId": "0FPMvPmOW0rn6V4gPjj6nH",
+                    "artistId": "2ozvwQWwCyO3jwg6pqNNq5",
+                    "type": "music",
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "midnight snack",
+                    "mediaType": "song",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Pop"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 1,
+                    "samplingRate": 8000,
+                    "bitDepth": 8,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "2ozvwQWwCyO3jwg6pqNNq5",
+                            "name": "Ove Strand"
+                        },
+                        {
+                            "id": "4MR4kalb9tejhHnNjO3mtf",
+                            "name": "Mara Lind"
+                        }
+                    ],
+                    "displayArtist": "Ove Strand feat. Mara Lind",
+                    "albumArtists": [
+                        {
+                            "id": "63sqASlAfjbGMuLP4JhnZU",
+                            "name": "Various Artists"
+                        }
+                    ],
+                    "displayAlbumArtist": "Various Artists",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                },
+                {
+                    "id": "0eQLlLGpI0ySRFOqV3WMso",
+                    "parent": "0FPMvPmOW0rn6V4gPjj6nH",
+                    "isDir": false,
+                    "title": "Toast",
+                    "album": "Kitchen Radio, Volume One",
+                    "artist": "Ilse Brand",
+                    "track": 1,
+                    "year": 2023,
+                    "genre": "Pop",
+                    "coverArt": "al-0FPMvPmOW0rn6V4gPjj6nH_a6cd6684f94af8b3",
+                    "size": 16202,
+                    "contentType": "audio/x-wav",
+                    "suffix": "wav",
+                    "duration": 2,
+                    "bitRate": 64,
+                    "path": "Various Artists/Kitchen Radio, Volume One/01 - Toast.wav",
+                    "created": "2026-12-13T13:59:25.653591815Z",
+                    "albumId": "0FPMvPmOW0rn6V4gPjj6nH",
+                    "artistId": "0gaOgBCV2SCbarvlcDDaZS",
+                    "type": "music",
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "toast",
+                    "mediaType": "song",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Pop"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 1,
+                    "samplingRate": 8000,
+                    "bitDepth": 8,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "0gaOgBCV2SCbarvlcDDaZS",
+                            "name": "Ilse Brand"
+                        }
+                    ],
+                    "displayArtist": "Ilse Brand",
+                    "albumArtists": [
+                        {
+                            "id": "63sqASlAfjbGMuLP4JhnZU",
+                            "name": "Various Artists"
+                        }
+                    ],
+                    "displayAlbumArtist": "Various Artists",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                },
+                {
+                    "id": "28JnNDuIX3zdufQNTnHSMf",
+                    "parent": "0FPMvPmOW0rn6V4gPjj6nH",
+                    "isDir": false,
+                    "title": "Kettle Song",
+                    "album": "Kitchen Radio, Volume One",
+                    "artist": "The Steam Collective",
+                    "track": 2,
+                    "year": 2023,
+                    "genre": "Pop",
+                    "coverArt": "al-0FPMvPmOW0rn6V4gPjj6nH_a6cd6684f94af8b3",
+                    "size": 24218,
+                    "contentType": "audio/x-wav",
+                    "suffix": "wav",
+                    "duration": 3,
+                    "bitRate": 64,
+                    "path": "Various Artists/Kitchen Radio, Volume One/02 - Kettle Song.wav",
+                    "created": "2026-12-13T13:59:25.654638922Z",
+                    "albumId": "0FPMvPmOW0rn6V4gPjj6nH",
+                    "artistId": "4fBpH6Yw4FIvFcHJO0hzRO",
+                    "type": "music",
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "kettle song",
+                    "mediaType": "song",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Pop"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 1,
+                    "samplingRate": 8000,
+                    "bitDepth": 8,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4fBpH6Yw4FIvFcHJO0hzRO",
+                            "name": "The Steam Collective"
+                        }
+                    ],
+                    "displayArtist": "The Steam Collective",
+                    "albumArtists": [
+                        {
+                            "id": "63sqASlAfjbGMuLP4JhnZU",
+                            "name": "Various Artists"
+                        }
+                    ],
+                    "displayAlbumArtist": "Various Artists",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                }
+            ]
+        }
+    }
+}

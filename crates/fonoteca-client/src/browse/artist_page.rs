@@ -13,7 +13,7 @@ use super::*;
 const ABOUT_SUFFIX: &str = "/about";
 const RELEASES_SUFFIX: &str = "/releases";
 /// What the biography's source is called when the server gives its address.
-const BIOGRAPHY_SOURCE: &str = "Last.fm";
+pub(crate) const BIOGRAPHY_SOURCE: &str = "Last.fm";
 
 /// How wide, in logical pixels, a column of top songs is least, and how many
 /// columns there are at most: a phone gets one, a tablet two, a wide window

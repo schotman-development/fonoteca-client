@@ -1,0 +1,38 @@
+{
+    "subsonic-response": {
+        "status": "ok",
+        "version": "1.16.1",
+        "type": "navidrome",
+        "serverVersion": "0.64.0 (1072e9f7)",
+        "openSubsonic": true,
+        "genres": {
+            "genre": [
+                {
+                    "value": "Folk",
+                    "songCount": 5,
+                    "albumCount": 2
+                },
+                {
+                    "value": "Pop",
+                    "songCount": 5,
+                    "albumCount": 2
+                },
+                {
+                    "value": "Rock",
+                    "songCount": 3,
+                    "albumCount": 1
+                },
+                {
+                    "value": "Jazz",
+                    "songCount": 2,
+                    "albumCount": 1
+                },
+                {
+                    "value": "Electronic",
+                    "songCount": 1,
+                    "albumCount": 1
+                }
+            ]
+        }
+    }
+}

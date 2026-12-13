@@ -1,0 +1,266 @@
+{
+    "subsonic-response": {
+        "status": "ok",
+        "version": "1.16.1",
+        "type": "navidrome",
+        "serverVersion": "0.64.0 (1072e9f7)",
+        "openSubsonic": true,
+        "albumList2": {
+            "album": [
+                {
+                    "id": "2WquglzfhM2aEfGBtkaw9Y",
+                    "name": "Granite",
+                    "artist": "Ove Strand",
+                    "artistId": "2ozvwQWwCyO3jwg6pqNNq5",
+                    "coverArt": "al-2WquglzfhM2aEfGBtkaw9Y_600380e22e95f18f",
+                    "songCount": 2,
+                    "duration": 5,
+                    "playCount": 1,
+                    "created": "2026-12-13T11:30:44.631297771Z",
+                    "starred": "2026-12-13T11:31:04.804978415Z",
+                    "year": 2015,
+                    "genre": "Jazz",
+                    "played": "2026-12-13T11:31:04.856192626Z",
+                    "userRating": 0,
+                    "genres": [
+                        {
+                            "name": "Jazz"
+                        }
+                    ],
+                    "musicBrainzId": "",
+                    "isCompilation": false,
+                    "sortName": "granite",
+                    "discTitles": [],
+                    "originalReleaseDate": {},
+                    "releaseDate": {},
+                    "releaseTypes": [],
+                    "recordLabels": [],
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "2ozvwQWwCyO3jwg6pqNNq5",
+                            "name": "Ove Strand"
+                        }
+                    ],
+                    "displayArtist": "Ove Strand",
+                    "explicitStatus": "",
+                    "version": ""
+                },
+                {
+                    "id": "0FPMvPmOW0rn6V4gPjj6nH",
+                    "name": "Kitchen Radio, Volume One",
+                    "artist": "Various Artists",
+                    "artistId": "63sqASlAfjbGMuLP4JhnZU",
+                    "coverArt": "al-0FPMvPmOW0rn6V4gPjj6nH_a6cd6684f94af8b3",
+                    "songCount": 3,
+                    "duration": 9,
+                    "created": "2026-12-13T11:30:44.694300595Z",
+                    "year": 2023,
+                    "genre": "Pop",
+                    "userRating": 0,
+                    "genres": [
+                        {
+                            "name": "Pop"
+                        }
+                    ],
+                    "musicBrainzId": "",
+                    "isCompilation": false,
+                    "sortName": "kitchen radio, volume one",
+                    "discTitles": [],
+                    "originalReleaseDate": {},
+                    "releaseDate": {},
+                    "releaseTypes": [],
+                    "recordLabels": [],
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "63sqASlAfjbGMuLP4JhnZU",
+                            "name": "Various Artists"
+                        }
+                    ],
+                    "displayArtist": "Various Artists",
+                    "explicitStatus": "",
+                    "version": ""
+                },
+                {
+                    "id": "2jV61E82gjIEYvJIECVL8b",
+                    "name": "Night Harbour",
+                    "artist": "Mara Lind",
+                    "artistId": "4MR4kalb9tejhHnNjO3mtf",
+                    "coverArt": "al-2jV61E82gjIEYvJIECVL8b_933d791593199ad1",
+                    "songCount": 3,
+                    "duration": 9,
+                    "created": "2026-12-13T11:30:44.548173316Z",
+                    "year": 2021,
+                    "genre": "Folk",
+                    "userRating": 0,
+                    "genres": [
+                        {
+                            "name": "Folk"
+                        }
+                    ],
+                    "musicBrainzId": "",
+                    "isCompilation": false,
+                    "sortName": "night harbour",
+                    "discTitles": [],
+                    "originalReleaseDate": {},
+                    "releaseDate": {},
+                    "releaseTypes": [],
+                    "recordLabels": [],
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4MR4kalb9tejhHnNjO3mtf",
+                            "name": "Mara Lind"
+                        }
+                    ],
+                    "displayArtist": "Mara Lind",
+                    "explicitStatus": "",
+                    "version": ""
+                },
+                {
+                    "id": "728pVEsvwl1uLKcu5hyD0L",
+                    "name": "Paper Boats",
+                    "artist": "Ilse Brand",
+                    "artistId": "0gaOgBCV2SCbarvlcDDaZS",
+                    "coverArt": "al-728pVEsvwl1uLKcu5hyD0L_408323947feaad53",
+                    "songCount": 2,
+                    "duration": 5,
+                    "created": "2026-12-13T11:30:44.744302837Z",
+                    "year": 2019,
+                    "genre": "Pop",
+                    "userRating": 0,
+                    "genres": [
+                        {
+                            "name": "Pop"
+                        }
+                    ],
+                    "musicBrainzId": "",
+                    "isCompilation": false,
+                    "sortName": "paper boats",
+                    "discTitles": [],
+                    "originalReleaseDate": {},
+                    "releaseDate": {},
+                    "releaseTypes": [],
+                    "recordLabels": [],
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "0gaOgBCV2SCbarvlcDDaZS",
+                            "name": "Ilse Brand"
+                        }
+                    ],
+                    "displayArtist": "Ilse Brand",
+                    "explicitStatus": "",
+                    "version": ""
+                },
+                {
+                    "id": "19AUTXYpecIoj30hPJFf0r",
+                    "name": "Pressure",
+                    "artist": "The Steam Collective",
+                    "artistId": "4fBpH6Yw4FIvFcHJO0hzRO",
+                    "songCount": 1,
+                    "duration": 2,
+                    "created": "2026-12-13T11:30:44.695458252Z",
+                    "year": 2020,
+                    "genre": "Electronic",
+                    "userRating": 0,
+                    "genres": [
+                        {
+                            "name": "Electronic"
+                        }
+                    ],
+                    "musicBrainzId": "",
+                    "isCompilation": false,
+                    "sortName": "pressure",
+                    "discTitles": [],
+                    "originalReleaseDate": {},
+                    "releaseDate": {},
+                    "releaseTypes": [],
+                    "recordLabels": [],
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4fBpH6Yw4FIvFcHJO0hzRO",
+                            "name": "The Steam Collective"
+                        }
+                    ],
+                    "displayArtist": "The Steam Collective",
+                    "explicitStatus": "",
+                    "version": ""
+                },
+                {
+                    "id": "4vU3VDsWHb5iwFFbtqtU6d",
+                    "name": "Tall Windows",
+                    "artist": "Mara Lind",
+                    "artistId": "4MR4kalb9tejhHnNjO3mtf",
+                    "coverArt": "al-4vU3VDsWHb5iwFFbtqtU6d_05f8b139d1cafcdd",
+                    "songCount": 2,
+                    "duration": 5,
+                    "created": "2026-12-13T11:30:44.589295888Z",
+                    "year": 2018,
+                    "genre": "Folk",
+                    "userRating": 0,
+                    "genres": [
+                        {
+                            "name": "Folk"
+                        }
+                    ],
+                    "musicBrainzId": "",
+                    "isCompilation": false,
+                    "sortName": "tall windows",
+                    "discTitles": [],
+                    "originalReleaseDate": {},
+                    "releaseDate": {},
+                    "releaseTypes": [],
+                    "recordLabels": [],
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4MR4kalb9tejhHnNjO3mtf",
+                            "name": "Mara Lind"
+                        }
+                    ],
+                    "displayArtist": "Mara Lind",
+                    "explicitStatus": "",
+                    "version": ""
+                },
+                {
+                    "id": "7orvCZZyWRqsduCdqXoguY",
+                    "name": "Test Album",
+                    "artist": "Test Artist",
+                    "artistId": "4kqFOAfzcbEE22Bin8jHjV",
+                    "songCount": 3,
+                    "duration": 9,
+                    "created": "2026-12-13T11:30:44.74540612Z",
+                    "year": 2024,
+                    "genre": "Rock",
+                    "userRating": 0,
+                    "genres": [
+                        {
+                            "name": "Rock"
+                        }
+                    ],
+                    "musicBrainzId": "",
+                    "isCompilation": false,
+                    "sortName": "test album",
+                    "discTitles": [],
+                    "originalReleaseDate": {},
+                    "releaseDate": {},
+                    "releaseTypes": [],
+                    "recordLabels": [],
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "4kqFOAfzcbEE22Bin8jHjV",
+                            "name": "Test Artist"
+                        }
+                    ],
+                    "displayArtist": "Test Artist",
+                    "explicitStatus": "",
+                    "version": ""
+                }
+            ]
+        }
+    }
+}

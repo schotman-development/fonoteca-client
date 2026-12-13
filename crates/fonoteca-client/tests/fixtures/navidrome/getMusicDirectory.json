@@ -1,0 +1,68 @@
+{
+    "subsonic-response": {
+        "status": "ok",
+        "version": "1.16.1",
+        "type": "navidrome",
+        "serverVersion": "0.64.0 (1072e9f7)",
+        "openSubsonic": true,
+        "directory": {
+            "child": [
+                {
+                    "id": "728pVEsvwl1uLKcu5hyD0L",
+                    "parent": "0gaOgBCV2SCbarvlcDDaZS",
+                    "isDir": true,
+                    "title": "Paper Boats",
+                    "name": "Paper Boats",
+                    "album": "Paper Boats",
+                    "artist": "Ilse Brand",
+                    "year": 2019,
+                    "genre": "Pop",
+                    "coverArt": "al-728pVEsvwl1uLKcu5hyD0L_408323947feaad53",
+                    "duration": 5,
+                    "created": "2026-12-13T14:15:40.206392348Z",
+                    "artistId": "0gaOgBCV2SCbarvlcDDaZS",
+                    "songCount": 2,
+                    "bpm": 0,
+                    "comment": "",
+                    "sortName": "paper boats",
+                    "mediaType": "album",
+                    "musicBrainzId": "",
+                    "isrc": [],
+                    "genres": [
+                        {
+                            "name": "Pop"
+                        }
+                    ],
+                    "replayGain": {},
+                    "channelCount": 0,
+                    "samplingRate": 0,
+                    "bitDepth": 0,
+                    "moods": [],
+                    "artists": [
+                        {
+                            "id": "0gaOgBCV2SCbarvlcDDaZS",
+                            "name": "Ilse Brand"
+                        }
+                    ],
+                    "displayArtist": "Ilse Brand",
+                    "albumArtists": [
+                        {
+                            "id": "0gaOgBCV2SCbarvlcDDaZS",
+                            "name": "Ilse Brand"
+                        }
+                    ],
+                    "displayAlbumArtist": "Ilse Brand",
+                    "contributors": [],
+                    "displayComposer": "",
+                    "explicitStatus": "",
+                    "groupings": [],
+                    "works": [],
+                    "movements": []
+                }
+            ],
+            "id": "0gaOgBCV2SCbarvlcDDaZS",
+            "name": "Ilse Brand",
+            "albumCount": 1
+        }
+    }
+}

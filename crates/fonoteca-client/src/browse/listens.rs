@@ -78,7 +78,7 @@ impl Run {
 
     /// The listens of the page `around` asks for, when the run holds them
     /// all: the newest, the nearest before a time, or the nearest after one.
-    fn page(&self, around: lb::Around) -> Option<lb::ListensPage> {
+    pub(crate) fn page(&self, around: lb::Around) -> Option<lb::ListensPage> {
         let listens = match around {
             lb::Around::Newest => self.listens.iter().take(PAGE).cloned().collect(),
             lb::Around::Before(time) => {
@@ -151,7 +151,7 @@ impl Run {
 }
 
 /// Where the listens of `user` are kept.
-fn kept_under(user: &str) -> String {
+pub(crate) fn kept_under(user: &str) -> String {
     format!("{KEPT_UNDER}{user}")
 }
 

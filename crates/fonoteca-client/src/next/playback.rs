@@ -8,11 +8,11 @@ use playback::Step;
 use crate::queue::Queue;
 
 /// A sound device the music can go to.
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, PartialEq, Debug)]
 pub struct Output {
-    pub name: &'static str,
+    pub name: String,
     /// The line under the name, empty when there is nothing to add.
-    pub detail: &'static str,
+    pub detail: String,
     pub icon: &'static str,
 }
 

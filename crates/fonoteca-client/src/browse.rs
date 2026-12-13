@@ -44,7 +44,7 @@ use crate::{
     catalogue, logo_ink, offline, prefs, zone,
 };
 
-mod artist_page;
+pub(crate) mod artist_page;
 mod artist_relations;
 mod booklets;
 pub(crate) mod created_for;
@@ -56,7 +56,7 @@ pub(crate) mod listens;
 pub(crate) mod played;
 mod ratings;
 pub(crate) mod search;
-mod similar_albums;
+pub(crate) mod similar_albums;
 mod smart;
 pub(crate) mod stats;
 mod top_rated;
@@ -67,7 +67,7 @@ pub(crate) mod matching;
 pub(crate) use ratings::{rate, stars_of};
 
 /// The newest albums on the home page, and the albums played last.
-const RECENT: usize = 24;
+pub(crate) const RECENT: usize = 24;
 /// The artists or albums a genre's shelves show before "See all".
 pub(crate) const SHELF: usize = 24;
 /// The radio directory's shelves on the radio page, by title and genre tag,
@@ -120,12 +120,12 @@ const MOST_PLAYED_ALBUMS: i32 = 4;
 const MOST_PLAYED_ARTISTS: i32 = 1;
 /// Albums asked for at a time while the library loads, and at most how many,
 /// against servers that ignore the offset.
-const LIBRARY_AT_ONCE: u32 = 500;
-const LIBRARY_AT_MOST: usize = 50_000;
+pub(crate) const LIBRARY_AT_ONCE: u32 = 500;
+pub(crate) const LIBRARY_AT_MOST: usize = 50_000;
 /// At most how many songs the tracks page asks for, against servers that
 /// ignore the offset.
 // ponytail: every song stays in memory; page from the server if libraries outgrow this.
-const SONGS_AT_MOST: usize = 200_000;
+pub(crate) const SONGS_AT_MOST: usize = 200_000;
 /// How long typing in the filter pauses before the albums are filtered.
 const TYPING_PAUSE: Duration = Duration::from_millis(200);
 /// How long a notice, such as songs added to a playlist, stays up.
@@ -157,16 +157,16 @@ const HEADER_SIZE: f32 = 220.0;
 /// The size of a cover in a row of the tracks table.
 const LINE_COVER_SIZE: f32 = 42.0;
 /// Fonoteca's extension for the curated radio catalogue.
-const RADIO_CATALOGUE: &str = "fonotecaRadioCatalogue";
+pub(crate) const RADIO_CATALOGUE: &str = "fonotecaRadioCatalogue";
 /// Fonoteca's extension for motion covers.
 const MOTION: &str = "fonotecaAlbumMotion";
 /// Fonoteca's extension for composers and compositions.
-const COMPOSITIONS: &str = "fonotecaCompositions";
+pub(crate) const COMPOSITIONS: &str = "fonotecaCompositions";
 /// The version of that extension whose composers and compositions carry
 /// their plays.
 const COMPOSITION_PLAYS: i64 = 2;
 /// OpenSubsonic's extension for an artist's top songs by id, not name.
-const TOP_SONGS_BY_ID: &str = "topSongsByArtistId";
+pub(crate) const TOP_SONGS_BY_ID: &str = "topSongsByArtistId";
 /// The proposed OpenSubsonic extension for folders of playlists.
 const FOLDERS: &str = "playlistFolders";
 /// Fonoteca's extension for playlists whose songs the server picks by rules.
@@ -180,7 +180,7 @@ const GENRE_DESCRIPTIONS: i64 = 2;
 /// Fonoteca's extension for artists' banners.
 const ARTIST_BANNER: &str = "fonotecaArtistBanner";
 /// How many of an artist's top songs their page asks for.
-const TOP_SONGS: u32 = 10;
+pub(crate) const TOP_SONGS: u32 = 10;
 /// About how long the start of a biography or notes is, before More.
 const ABOUT_SHORT: usize = 320;
 

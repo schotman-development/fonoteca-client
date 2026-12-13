@@ -37,7 +37,7 @@ use crate::{
 use crate::{Icons, MenuEntry, network_outputs, quality, scrobble, sound, transcode, volume};
 
 /// The settings' volume leveling entries, in their order.
-const LEVELING: [Leveling; 3] = [Leveling::Off, Leveling::Track, Leveling::Album];
+pub(crate) const LEVELING: [Leveling; 3] = [Leveling::Off, Leveling::Track, Leveling::Album];
 /// The repeat button's states, in the order a press goes through them.
 const REPEAT: [Repeat; 3] = [Repeat::Off, Repeat::All, Repeat::One];
 /// How often the bar catches up with the player.
@@ -48,7 +48,7 @@ const TICK: Duration = Duration::from_millis(250);
 const DEVICE_CATCHES_UP: Duration = Duration::from_millis(1500);
 /// How many seconds play between saves of where the queue is, so the next
 /// start picks up close to where this one stopped.
-const SAVE_EVERY: f64 = 15.0;
+pub(crate) const SAVE_EVERY: f64 = 15.0;
 /// The now playing sheet's cover, which the bar shows too, and the covers
 /// of the queue under it, in logical pixels.
 const ART_SIZE: f32 = 400.0;
@@ -58,7 +58,7 @@ const LINE_COVER_SIZE: f32 = 40.0;
 // ponytail: a fixed window; page through it once queues that long need reordering.
 pub(crate) const QUEUE_SHOWN: usize = 100;
 /// The extension that names the song playing in a saved queue by its index.
-const INDEX_BASED_QUEUE: &str = "indexBasedQueue";
+pub(crate) const INDEX_BASED_QUEUE: &str = "indexBasedQueue";
 /// What the line under a station's name says.
 const LIVE_RADIO: &str = "Live radio";
 /// The width of the cover Control Center is given, in pixels.
@@ -846,7 +846,7 @@ const SYSTEM_DEFAULT_LISTED: bool = cfg!(target_os = "android");
 /// What the sound presets know the system's default by, where it is listed.
 /// No device's key is this short: they start with their host's name.
 #[cfg(not(target_family = "wasm"))]
-const SYSTEM_DEFAULT_KEY: &str = "default";
+pub(crate) const SYSTEM_DEFAULT_KEY: &str = "default";
 
 /// Puts the sound devices there are now in the now playing sheet's menu, with
 /// the one chosen marked. Looking for them can take a moment, so it happens
@@ -2470,17 +2470,17 @@ fn restore(ui: &AppWindow, browser: &browse::Shared, playing: &Shared) {
 }
 
 /// A queue saved on the server, whichever way it names the song playing.
-struct SavedQueue {
-    entry: Vec<opensubsonic::Child>,
+pub(crate) struct SavedQueue {
+    pub entry: Vec<opensubsonic::Child>,
     /// Where in `entry` the song playing is, if the server says.
-    current: Option<usize>,
+    pub current: Option<usize>,
     /// Milliseconds into that song.
-    position: Option<i64>,
+    pub position: Option<i64>,
 }
 
 /// The queue saved on the server, by index where the server can, so a song
 /// queued twice resumes at the right one.
-async fn load_saved_queue(
+pub(crate) async fn load_saved_queue(
     client: &opensubsonic::Client,
 ) -> opensubsonic::Result<Option<SavedQueue>> {
     if client.supports(INDEX_BASED_QUEUE) {
@@ -2561,7 +2561,7 @@ fn save(
 /// call (HTTP 404, 405 or 501), the protocol versions don't match (20, 30),
 /// the user may not (50) or the trial is over (60). A server that is down,
 /// restarting or out of reach is asked again with the next change.
-fn refuses_play_queues(error: &opensubsonic::Error) -> bool {
+pub(crate) fn refuses_play_queues(error: &opensubsonic::Error) -> bool {
     match error {
         opensubsonic::Error::Status(status) => matches!(status, 404 | 405 | 501),
         opensubsonic::Error::Api(problem) => matches!(problem.code, 20 | 30 | 50 | 60),
@@ -2571,7 +2571,7 @@ fn refuses_play_queues(error: &opensubsonic::Error) -> bool {
 
 /// Keeps which works of `queue` the sheet lists open on this device, for the
 /// queue saved on the server to open them again at the next start.
-fn remember_expanded_works(queue: &Queue) {
+pub(crate) fn remember_expanded_works(queue: &Queue) {
     let expanded = queue.expanded_works();
     let mut saved = prefs::load();
     if saved.expanded_works != expanded {
@@ -2657,11 +2657,11 @@ fn playable(
 }
 
 /// A seed no shuffle had before.
-fn seed() -> u64 {
+pub(crate) fn seed() -> u64 {
     RandomState::new().hash_one(())
 }
 
-fn tracks(queue: &Queue) -> Vec<Track> {
+pub(crate) fn tracks(queue: &Queue) -> Vec<Track> {
     queue.songs().map(track).collect()
 }
 
@@ -2690,12 +2690,12 @@ fn track(song: &Child) -> Track {
 /// Android's USB output can pass audio on untouched, which the player asks it
 /// for; elsewhere the device is opened as it is.
 #[cfg(target_os = "android")]
-fn new_player(device: Option<String>, fetch: playback::Fetch) -> Player {
+pub(crate) fn new_player(device: Option<String>, fetch: playback::Fetch) -> Player {
     Player::with_system(device, fetch, crate::bit_perfect::system())
 }
 
 #[cfg(not(any(target_os = "android", target_family = "wasm")))]
-fn new_player(device: Option<String>, fetch: playback::Fetch) -> Player {
+pub(crate) fn new_player(device: Option<String>, fetch: playback::Fetch) -> Player {
     let player = Player::new(device, fetch);
     player.set_exclusive_devices(prefs::load().exclusive_devices);
     player

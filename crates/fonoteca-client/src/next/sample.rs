@@ -307,7 +307,7 @@ impl Player for SamplePlayer {
             is_shuffled: transport.is_shuffled(),
             repeat: transport.repeat(),
             output_icon: self.sound.get().output().icon,
-            output_label: self.sound.get().output().name.into(),
+            output_label: self.sound.get().output().name,
             volume_label: self.sound.get().volume_label().into(),
             quality: self.sound.get().quality(),
         })
