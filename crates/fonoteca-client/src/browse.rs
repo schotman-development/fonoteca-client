@@ -65,7 +65,7 @@ mod top_rated;
 pub use stats::TEST_ROOTS as LISTENBRAINZ_ROOTS;
 pub(crate) mod matching;
 
-#[cfg(all(feature = "next", not(target_family = "wasm")))]
+#[cfg(feature = "next")]
 pub(crate) use ratings::after_press;
 pub(crate) use ratings::{rate, stars_of};
 

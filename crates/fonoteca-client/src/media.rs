@@ -11,15 +11,12 @@ use jni::{Env, JavaVM, NativeMethod, jni_sig, jni_str, native_method};
 use slint::ComponentHandle;
 
 use crate::AppWindow;
-use crate::now_playing::{Command, NowPlaying, Track};
 
 /// The activity, whose Java side runs the service, and the window the
 /// buttons act on: those of the app's latest start. Android may start it
 /// again in the same process, with a new activity, once the last one went.
 pub(crate) static ACTIVITY: RwLock<Option<Global<JObject<'static>>>> = RwLock::new(None);
 static WINDOW: Mutex<Option<slint::Weak<AppWindow>>> = Mutex::new(None);
-/// What the rewritten UI does with a button, in place of the old window's.
-static LISTENER: Mutex<Option<Box<dyn Fn(Command) + Send>>> = Mutex::new(None);
 
 /// The buttons, numbered as PlaybackService.java numbers them.
 const PLAY: jint = 0;
@@ -46,74 +43,6 @@ pub fn init(env: &mut Env, activity: &JObject) -> jni::errors::Result<()> {
 
 pub fn wire(ui: &AppWindow) {
     *WINDOW.lock().unwrap() = Some(ui.as_weak());
-}
-
-/// Has the buttons go to `on_command`, on the Java side's thread, as the
-/// desktop's media keys do.
-pub fn listen(on_command: impl Fn(Command) + Send + 'static) {
-    *LISTENER.lock().unwrap() = Some(Box::new(on_command));
-}
-
-/// What the notification shows, told as the desktop's controls are.
-#[derive(Default)]
-pub struct SystemControls {
-    /// Where the notification's own clock was last set, which it counts on from.
-    last: std::cell::RefCell<Option<Shown>>,
-}
-
-struct Shown {
-    track: Track,
-    playing: bool,
-    position: f64,
-    at: std::time::Instant,
-}
-
-/// How far the player may be from where the notification counts before it is set again.
-const DRIFT_ALLOWED: f64 = 2.0;
-
-impl SystemControls {
-    fn put(&self, track: &Track, playing: bool, position: f64) {
-        show(
-            &track.title,
-            &track.artist,
-            playing,
-            track.duration,
-            position,
-        );
-        *self.last.borrow_mut() = Some(Shown {
-            track: track.clone(),
-            playing,
-            position,
-            at: std::time::Instant::now(),
-        });
-    }
-}
-
-impl NowPlaying for SystemControls {
-    fn show(&self, track: &Track, playing: bool, position: f64) {
-        self.put(track, playing, position);
-    }
-
-    // Asked at every look of the player: only a change of state or a seek is worth a call.
-    fn set_state(&self, playing: bool, position: f64) {
-        let last = self.last.borrow();
-        let Some(shown) = last.as_ref() else { return };
-        let counted = if shown.playing {
-            shown.position + shown.at.elapsed().as_secs_f64()
-        } else {
-            shown.position
-        };
-        if shown.playing != playing || (counted - position).abs() > DRIFT_ALLOWED {
-            let track = shown.track.clone();
-            drop(last);
-            self.put(&track, playing, position);
-        }
-    }
-
-    fn clear(&self) {
-        *self.last.borrow_mut() = None;
-        hide();
-    }
 }
 
 /// Shows `title` by `artists` as playing or paused, `seconds` into
@@ -164,17 +93,6 @@ fn command<'local>(
     button: jint,
     seconds: jdouble,
 ) -> jni::errors::Result<()> {
-    if let Some(listener) = LISTENER.lock().unwrap().as_ref() {
-        match button {
-            PLAY => listener(Command::Play),
-            PAUSE => listener(Command::Pause),
-            NEXT => listener(Command::Next),
-            PREVIOUS => listener(Command::Previous),
-            SEEK => listener(Command::Seek(seconds)),
-            _ => {}
-        }
-        return Ok(());
-    }
     let Some(window) = WINDOW.lock().unwrap().clone() else {
         return Ok(());
     };

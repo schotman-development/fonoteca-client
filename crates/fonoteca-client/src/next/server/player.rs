@@ -3,7 +3,7 @@
 //! through `Player` and never know that the sample player is another one.
 
 mod engine;
-#[cfg(any(target_os = "macos", target_os = "android"))]
+#[cfg(target_os = "macos")]
 mod media_keys;
 mod queue;
 mod saved;
@@ -86,7 +86,7 @@ struct State {
     /// The waveform of the song `peaks_of`, empty while it is on its way or where there is none.
     peaks: Vec<f32>,
     peaks_of: Option<String>,
-    #[cfg(any(target_os = "macos", target_os = "android"))]
+    #[cfg(target_os = "macos")]
     media_keys: media_keys::MediaKeys,
 }
 
@@ -108,7 +108,7 @@ impl ServerPlayer {
 
     /// Takes what the engine says, tells the server what is heard and keeps the queue on it.
     fn tick(&self) {
-        #[cfg(any(target_os = "macos", target_os = "android"))]
+        #[cfg(target_os = "macos")]
         media_keys::obey(self);
         let mut guard = self.state();
         let state = &mut *guard;
@@ -119,9 +119,8 @@ impl ServerPlayer {
         }
         state.sound.watch_networks();
         state.show_synced_hearts();
-        #[cfg(any(target_os = "macos", target_os = "android"))]
+        #[cfg(target_os = "macos")]
         state.media_keys.tell(
-            state.station.as_ref(),
             state.current.and_then(|at| state.queue.get(at)),
             state.engine.is_some() && state.status.index.is_some(),
             &state.status,
@@ -172,7 +171,7 @@ impl State {
             is_seek_bar_simple: prefs::load().simple_seek_bar,
             peaks: Vec::new(),
             peaks_of: None,
-            #[cfg(any(target_os = "macos", target_os = "android"))]
+            #[cfg(target_os = "macos")]
             media_keys: media_keys::MediaKeys::listen(),
         }
     }

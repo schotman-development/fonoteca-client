@@ -37,9 +37,9 @@ mod network;
 mod network_outputs;
 #[cfg(not(target_family = "wasm"))]
 mod network_player;
-#[cfg(all(feature = "next", not(target_family = "wasm")))]
+#[cfg(feature = "next")]
 mod next;
-#[cfg(any(target_os = "macos", target_os = "android", test))]
+#[cfg(any(target_os = "macos", test))]
 mod now_playing;
 mod offline;
 #[cfg(not(target_family = "wasm"))]
@@ -47,7 +47,9 @@ mod opra;
 mod play;
 mod plays;
 mod prefs;
-#[cfg(not(target_family = "wasm"))]
+// The web preview of the new UI takes only the lists the settings offer.
+#[cfg(any(not(target_family = "wasm"), feature = "next"))]
+#[cfg_attr(target_family = "wasm", allow(dead_code))]
 mod quality;
 mod queue;
 mod queue_drag;
@@ -80,9 +82,8 @@ use store::StoreError;
 /// How a seek bar draws its waveform, which the workbench's need too.
 pub use waveform::path as waveform_path;
 
-/// The argument that starts the old UI, for one release after the rewritten one became the app.
-#[cfg(all(feature = "next", not(target_family = "wasm")))]
-const CLASSIC_FLAG: &str = "--classic";
+#[cfg(feature = "next")]
+pub use next::main as next_main;
 
 /// What the onboarding sets up, kept by [`store`].
 #[derive(Clone, Serialize, Deserialize)]
@@ -568,21 +569,7 @@ fn finish(ui: &AppWindow, browser: &browse::Shared, account: Account, client: Cl
     );
 }
 
-/// Runs the app until its window closes: the rewritten UI, or the old one where it is asked for
-/// with `--classic` or where the rewritten one only has sample data (the browser).
-pub fn start_app() -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(all(feature = "next", not(target_family = "wasm")))]
-    if !std::env::args().any(|argument| argument == CLASSIC_FLAG) {
-        return next::main();
-    }
-    main()
-}
-
-/// What the packaged `.desktop` file names as `StartupWMClass`, so the dock matches the window to its icon.
-#[cfg(target_os = "linux")]
-const DESKTOP_APP_ID: &str = "io.github.schotman_development.fonoteca";
-
-/// Runs the old UI until its window closes.
+/// Runs the app until its window closes.
 pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     // reqwest needs a tokio runtime natively; in the browser it uses fetch.
     #[cfg(not(target_family = "wasm"))]
@@ -597,7 +584,7 @@ pub fn main() -> Result<(), Box<dyn std::error::Error>> {
     // Desktop environments match the window to its .desktop file by this; it
     // needs the window system, so only once the window exists.
     #[cfg(target_os = "linux")]
-    slint::set_xdg_app_id(DESKTOP_APP_ID)?;
+    slint::set_xdg_app_id("io.github.schotman_development.fonoteca")?;
     // The window has to exist to be tagged, and run() would not return before it closes.
     #[cfg(target_os = "macos")]
     {
@@ -660,10 +647,6 @@ fn android_main(app: slint::android::AndroidApp) {
         let _ = prefs::FOLDER.set(folder);
     }
     slint::android::init(app).expect("Slint's Android backend");
-    // There is no command line to ask for the old UI on a phone.
-    #[cfg(feature = "next")]
-    next::main().expect("the app");
-    #[cfg(not(feature = "next"))]
     main().expect("the app");
 }
 

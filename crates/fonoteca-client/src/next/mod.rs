@@ -1,7 +1,5 @@
-//! The rewritten app, which `fonoteca-client` starts unless it is given `--classic`.
+//! The rewritten app, built beside the one it replaces and run as the `next` binary.
 
-#[cfg(target_os = "android")]
-mod android;
 mod command;
 mod ctx;
 mod feature;
@@ -48,21 +46,10 @@ pub fn main() -> Result<(), Box<dyn Error>> {
     let _runtime = runtime.enter();
 
     let ui = AppWindow::new()?;
-    #[cfg(target_os = "android")]
-    android::wire_back(&ui);
     if std::env::args().any(|argument| argument == SAMPLE_FLAG) {
         open_first_run(&ui);
     } else {
         open_saved_account(&ui)?;
-    }
-    // The window system must exist to name the window, so only once it does.
-    #[cfg(target_os = "linux")]
-    slint::set_xdg_app_id(crate::DESKTOP_APP_ID)?;
-    // The window has to exist to be tagged, and run() would not return before it closes.
-    #[cfg(target_os = "macos")]
-    {
-        ui.show()?;
-        crate::macos_colors::tag_windows_srgb();
     }
     ui.run()?;
     Ok(())

@@ -1,8 +1,8 @@
 # What does nothing real yet
 
-Controls and callbacks of the screens, on a server unless the line says sample (`fonoteca-client --sample`).
+Controls and callbacks of the screens, on a server (`next`) unless the line says sample (`next --sample`).
 
-`fonoteca-client` starts this UI on Linux, macOS and Android; `--classic` (read first, desktop only) starts the old one for one release. The browser build (Trunk, :8090) still runs the old UI: this one is not built for wasm, so its sample data is not served there. The cargo feature `next` is a default one; the separate `next` binary is gone.
+The rolling release still builds the old app: `next` is a second binary behind the cargo feature `next`, on no platform's package yet.
 
 ## Does nothing
 
@@ -30,8 +30,12 @@ Controls and callbacks of the screens, on a server unless the line says sample (
 
 - Escape, Back and F5 / Ctrl+R work. The old app's scroll keys (arrows, Page Up and Down, Space, Home, End) scroll every page that scrolls as a whole (`ui/design/scroll.slint`); Lyrics, the queue, Output devices and the horizontal strips take no scroll keys.
 - macOS media keys and Control Center are wired through the old app's `now_playing` and `desktop_media`, but have never been compiled or run: there is no macOS target here. A cover that is not fetched yet when a song starts is not sent later. A station announces nothing.
-- Android: `android_main` starts this UI. The notification and lock screen controls (play, pause, next, previous, seek), the back button and the downloads job's stop go through the player (`server/player/media_keys.rs`), `next/android.rs` and `KeptMusic`, over the old app's `media`, `back` and `download_job`. None of it has been compiled or run: the capped container has no Android NDK. A press is never told apart as a finger's, as this UI has no `Input.finger`. The job's stop halts the fetch but a page open at the time shows it only at its next visit.
+- Android has no notification because `next` has no Android entry point: `android_main` starts the old app.
 - Neither app searches the network for servers; only the one signed in to before is offered.
+
+## In the old app and not in this one
+
+- Android's notification and lock screen controls.
 
 ## Without the server, and what follows the server
 
