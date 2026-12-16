@@ -27,8 +27,15 @@ pub struct KeptMusic {
 
 impl KeptMusic {
     pub fn new() -> Self {
+        let downloads = Downloads::load();
+        // The notification's stop, as the old app's own is.
+        #[cfg(target_os = "android")]
+        crate::download_job::on_stop({
+            let downloads = downloads.clone();
+            move || downloads.halt("Downloads stopped.".to_owned())
+        });
         Self {
-            downloads: Downloads::load(),
+            downloads,
             has_resumed: Cell::new(false),
         }
     }

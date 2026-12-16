@@ -165,6 +165,9 @@ cargo run --release
 With Nix, `nix run github:schotman-development/fonoteca-client` builds and
 starts it on Linux.
 
+The app starts the new interface. For one release more, `fonoteca-client
+--classic` starts the previous one, in case something of it is missed.
+
 On Linux, saving the sign-in needs a Secret Service, such as GNOME Keyring,
 KWallet or KeePassXC. Without one, you sign in again on every start, and a
 ListenBrainz token is used until you quit. See
@@ -283,7 +286,8 @@ cargo test
 cargo clippy --all-targets
 ```
 
-The UI also runs in a browser. This builds it with [Trunk](https://trunkrs.dev)
+The previous interface also runs in a browser (the new one is not built for it
+yet). This builds it with [Trunk](https://trunkrs.dev)
 in a container and serves it on http://localhost:8090, rebuilding and reloading
 the page on every change:
 
