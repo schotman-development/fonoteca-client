@@ -57,6 +57,7 @@ export global PlaylistsPage {
     in-out property <string> dialog-name;
 
     callback entry-clicked(int);
+    callback entry-dropped(int, int);
     callback entry-menu-clicked(int, length, length);
     callback filters-clicked();
     callback more-clicked();
@@ -65,6 +66,11 @@ export global PlaylistsPage {
     callback new-smart-playlist-clicked();
     callback new-folder-clicked();
     callback rename-clicked();
+    in property <bool> selecting;
+    in property <string> selected-count;
+    callback select-clicked();
+    callback selection-menu-clicked();
+    callback selection-cleared();
     callback delete-clicked();
     callback play-now-clicked();
     callback play-next-clicked();
@@ -82,6 +88,9 @@ export global PlaylistPage {
     in property <string> facts;
     in property <[image]> covers;
     in property <bool> smart;
+    // The server lets no one rename or delete it; `fixed` when its songs cannot be changed either.
+    in property <bool> read-only;
+    in property <bool> fixed;
     in property <[PlaylistColumn]> columns;
     in property <[PlaylistSong]> songs;
     in property <bool> selecting;
@@ -124,6 +133,7 @@ export global PlaylistPage {
     callback go-to-album-clicked();
     callback go-to-artist-clicked();
     callback details-clicked();
+    callback rate-clicked();
     callback remove-from-playlist-clicked();
     callback tags-clicked();
     callback download-song-clicked();
@@ -156,6 +166,7 @@ export component PlaylistsRoute inherits PlaylistsScreen {
     dialog-name <=> PlaylistsPage.dialog-name;
 
     entry-clicked(index) => { PlaylistsPage.entry-clicked(index); }
+    entry-dropped(from, onto) => { PlaylistsPage.entry-dropped(from, onto); }
     entry-menu-clicked(index, x, y) => { PlaylistsPage.entry-menu-clicked(index, x, y); }
     filters-clicked => { PlaylistsPage.filters-clicked(); }
     more-clicked => { PlaylistsPage.more-clicked(); }
@@ -164,6 +175,11 @@ export component PlaylistsRoute inherits PlaylistsScreen {
     new-smart-playlist-clicked => { PlaylistsPage.new-smart-playlist-clicked(); }
     new-folder-clicked => { PlaylistsPage.new-folder-clicked(); }
     rename-clicked => { PlaylistsPage.rename-clicked(); }
+    selecting: PlaylistsPage.selecting;
+    selected-count: PlaylistsPage.selected-count;
+    select-clicked => { PlaylistsPage.select-clicked(); }
+    selection-menu-clicked => { PlaylistsPage.selection-menu-clicked(); }
+    selection-cleared => { PlaylistsPage.selection-cleared(); }
     delete-clicked => { PlaylistsPage.delete-clicked(); }
     play-now-clicked => { PlaylistsPage.play-now-clicked(); }
     play-next-clicked => { PlaylistsPage.play-next-clicked(); }
@@ -186,6 +202,8 @@ export component PlaylistRoute inherits PlaylistScreen {
     facts: PlaylistPage.facts;
     covers: PlaylistPage.covers;
     smart: PlaylistPage.smart;
+    read-only: PlaylistPage.read-only;
+    fixed: PlaylistPage.fixed;
     columns: PlaylistPage.columns;
     songs: PlaylistPage.songs;
     selecting: PlaylistPage.selecting;
@@ -229,6 +247,7 @@ export component PlaylistRoute inherits PlaylistScreen {
     go-to-album-clicked => { PlaylistPage.go-to-album-clicked(); }
     go-to-artist-clicked => { PlaylistPage.go-to-artist-clicked(); }
     details-clicked => { PlaylistPage.details-clicked(); }
+    rate-clicked => { PlaylistPage.rate-clicked(); }
     remove-from-playlist-clicked => { PlaylistPage.remove-from-playlist-clicked(); }
     tags-clicked => { PlaylistPage.tags-clicked(); }
     download-song-clicked => { PlaylistPage.download-song-clicked(); }

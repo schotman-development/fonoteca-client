@@ -15,6 +15,7 @@ import { CrumbPage } from "page.slint";
 import { GenreGrid, GenreSummary } from "grids.slint";
 import { TileSummary } from "../../media.slint";
 import { TileShelf } from "../../rows.slint";
+import { TileGrid, TileForm } from "../../media.slint";
 
 export { GenreSummary, TileSummary }
 
@@ -90,6 +91,11 @@ export component GenreScreen inherits PageSurface {
     in property <string> totals;
     in property <string> description;
     in property <string> source-name;
+    // Whether the description is cut, which More shows in full.
+    in property <bool> has-more;
+    // "See all" lays a shelf out as a grid, and takes it back.
+    in property <bool> all-albums;
+    in property <bool> all-artists;
     in property <[TileSummary]> albums;
     in property <[TileSummary]> artists;
     in property <[TileSummary]> stations;
@@ -99,8 +105,11 @@ export component GenreScreen inherits PageSurface {
     callback more-clicked();
     callback source-clicked();
     callback album-clicked(int);
+    callback album-menu-clicked(int);
     callback artist-clicked(int);
+    callback artist-menu-clicked(int);
     callback station-clicked(int);
+    callback station-menu-clicked(int);
     callback subgenre-clicked(int);
     callback albums-see-all-clicked();
     callback artists-see-all-clicked();
@@ -159,7 +168,7 @@ export component GenreScreen inherits PageSurface {
                     HorizontalLayout {
                         spacing: Theme.spacing-16;
                         alignment: start;
-                        Link {
+                        if root.has-more: Link {
                             size: LinkSize.small;
                             label: @tr("More");
                             clicked => {
@@ -174,7 +183,7 @@ export component GenreScreen inherits PageSurface {
                         }
                     }
                 }
-                if root.albums.length > 0: TileShelf {
+                if root.albums.length > 0 && !root.all-albums: TileShelf {
                     form: root.form;
                     title: @tr("Albums");
                     tiles: root.albums;
@@ -183,11 +192,35 @@ export component GenreScreen inherits PageSurface {
                     tile-clicked(index) => {
                         root.album-clicked(index);
                     }
+                    menu-clicked(index) => {
+                        root.album-menu-clicked(index);
+                    }
                     see-all-clicked => {
                         root.albums-see-all-clicked();
                     }
                 }
-                if root.artists.length > 0: TileShelf {
+                if root.albums.length > 0 && root.all-albums: VerticalLayout {
+                    ShelfHeading {
+                        form: root.phone ? Form.phone : Form.desktop;
+                        title: @tr("Albums");
+                        has-refresh: false;
+                        has-arrows: false;
+                        see-all-clicked => {
+                            root.albums-see-all-clicked();
+                        }
+                    }
+                    TileGrid {
+                        form: root.phone ? TileForm.phone-grid : TileForm.desktop;
+                        tiles: root.albums;
+                        tile-clicked(index) => {
+                            root.album-clicked(index);
+                        }
+                        menu-clicked(index) => {
+                            root.album-menu-clicked(index);
+                        }
+                    }
+                }
+                if root.artists.length > 0 && !root.all-artists: TileShelf {
                     form: root.form;
                     title: @tr("Artists");
                     artwork: TileArtwork.person;
@@ -197,8 +230,33 @@ export component GenreScreen inherits PageSurface {
                     tile-clicked(index) => {
                         root.artist-clicked(index);
                     }
+                    menu-clicked(index) => {
+                        root.artist-menu-clicked(index);
+                    }
                     see-all-clicked => {
                         root.artists-see-all-clicked();
+                    }
+                }
+                if root.artists.length > 0 && root.all-artists: VerticalLayout {
+                    ShelfHeading {
+                        form: root.phone ? Form.phone : Form.desktop;
+                        title: @tr("Artists");
+                        has-refresh: false;
+                        has-arrows: false;
+                        see-all-clicked => {
+                            root.artists-see-all-clicked();
+                        }
+                    }
+                    TileGrid {
+                        form: root.phone ? TileForm.phone-grid : TileForm.desktop;
+                        artwork: TileArtwork.person;
+                        tiles: root.artists;
+                        tile-clicked(index) => {
+                            root.artist-clicked(index);
+                        }
+                        menu-clicked(index) => {
+                            root.artist-menu-clicked(index);
+                        }
                     }
                 }
                 if root.stations.length > 0: TileShelf {
@@ -210,6 +268,9 @@ export component GenreScreen inherits PageSurface {
                     has-arrows: !root.phone;
                     tile-clicked(index) => {
                         root.station-clicked(index);
+                    }
+                    menu-clicked(index) => {
+                        root.station-menu-clicked(index);
                     }
                     see-all-clicked => {
                         root.stations-see-all-clicked();

@@ -5,8 +5,9 @@
 import { Margins } from "margins.slint";
 import { Theme } from "theme.slint";
 import { Exception } from "exceptions.slint";
-import { PageSurface, Sidebar, SidebarPage, TopBar, Trail, Breadcrumb, VerticalRule, PhoneTopBar, BottomBar, BottomBarPage } from "chrome.slint";
+import { PageSurface, Sidebar, SidebarPage, TopBar, Trail, Breadcrumb, VerticalRule, PhoneTopBar, BottomBar, BottomBarPage, ServerState, OfflineLine } from "chrome.slint";
 import { Form, MenuEntry, MenuHeading, MenuHeadingPlace, Panel } from "overlays.slint";
+import { FilterPanels } from "screens/albums/filters.slint";
 import { PlayerBar, MiniPlayer, PlayerSource, RepeatMode, SeekLook, PlayingTrack } from "player.slint";
 
 export struct CommandEntry {
@@ -28,6 +29,8 @@ export global SharedChrome {
     // The sidebar's playlist that is the page shown, or -1.
     in property <int> current-playlist: -1;
     in property <bool> commands-open;
+    // A frame of the playing album's motion cover, empty where the still cover is to be seen.
+    in property <image> bar-motion;
     in property <[CommandGroup]> commands;
     in property <bool> shuffled;
     in property <RepeatMode> repeat: RepeatMode.off;
@@ -47,6 +50,7 @@ export global SharedChrome {
     callback queue-clicked();
     callback output-clicked();
     callback volume-clicked();
+    callback volume-picked(int);
     callback signal-path-clicked();
     callback more-clicked();
     callback seeked(float);
@@ -99,6 +103,8 @@ export component PageFrame inherits PageSurface {
     in property <[CommandGroup]> commands: SharedChrome.commands;
     // The search page: its box takes the keyboard as the page appears.
     in property <bool> search-autofocus;
+    // The page draws the filters above its own list, so only their pickers float over it.
+    in property <bool> filters-in-page;
     callback page-selected(SidebarPage);
     callback tab-selected(BottomBarPage);
     callback playlist-selected(int);
@@ -225,13 +231,18 @@ export component PageFrame inherits PageSurface {
                     root.account();
                 }
             }
+            if ServerState.problem != "": OfflineLine {
+                try-again => {
+                    ServerState.try-again();
+                }
+            }
             VerticalLayout {
                 vertical-stretch: 1;
                 @children
             }
             if !root.is-phone: PlayerBar {
                 source: PlayerSource.track;
-                cover: root.playing-track.cover;
+                cover: SharedChrome.bar-motion.width > 0 ? SharedChrome.bar-motion : root.playing-track.cover;
                 title: root.playing-track.title;
                 subtitle: root.playing-track.artist;
                 playing: root.playing-track.is-playing;
@@ -243,6 +254,11 @@ export component PageFrame inherits PageSurface {
                 output-icon: root.playing-track.output-icon;
                 output-label: root.playing-track.output-label;
                 volume-label: root.playing-track.volume-label;
+                volume-percent: root.playing-track.volume-percent;
+                volume-muted: root.playing-track.volume-muted;
+                volume-picked(percent) => {
+                    SharedChrome.volume-picked(percent);
+                }
                 shuffled: root.shuffled;
                 repeat: root.repeat;
                 seek-look: root.seek-look;
@@ -281,7 +297,7 @@ export component PageFrame inherits PageSurface {
                 }
             }
             if root.is-phone: MiniPlayer {
-                cover: root.playing-track.cover;
+                cover: SharedChrome.bar-motion.width > 0 ? SharedChrome.bar-motion : root.playing-track.cover;
                 title: root.playing-track.title;
                 subtitle: root.playing-track.artist;
                 playing: root.playing-track.is-playing;
@@ -303,6 +319,13 @@ export component PageFrame inherits PageSurface {
                 }
             }
         }
+    }
+
+    FilterPanels {
+        width: root.width;
+        height: root.height;
+        form: root.form;
+        editor-in-page: root.filters-in-page;
     }
 
     if root.commands-open && !root.is-phone: CommandList {

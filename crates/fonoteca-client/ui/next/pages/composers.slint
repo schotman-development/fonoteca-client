@@ -15,6 +15,7 @@ export global ComposersPage {
     in property <string> sort-label: "Name";
     callback filter-edited(string);
     callback composer-clicked(int);
+    callback composer-menu-clicked(int);
     callback filters-clicked();
     callback sort-clicked();
 }
@@ -70,6 +71,7 @@ export component ComposersRoute inherits ComposersScreen {
     sort-label: ComposersPage.sort-label;
     changed filter-text => { ComposersPage.filter-edited(self.filter-text); }
     composer-clicked(row) => { ComposersPage.composer-clicked(row); }
+    composer-menu-clicked(row) => { ComposersPage.composer-menu-clicked(row); }
     filters-clicked => { ComposersPage.filters-clicked(); }
     sort-clicked => { ComposersPage.sort-clicked(); }
 }

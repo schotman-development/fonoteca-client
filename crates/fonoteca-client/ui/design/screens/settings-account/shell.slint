@@ -9,6 +9,7 @@ import { PageFrame } from "../../frame.slint";
 import { Form } from "../../overlays.slint";
 import { PlayerBar, PlayerSource, MiniPlayer } from "../../player.slint";
 import { PlayingTrack } from "../albums.slint";
+import { PageScroll } from "../../scroll.slint";
 
 export { PlayingTrack }
 
@@ -84,7 +85,7 @@ export component SettingsPage inherits VerticalLayout {
 
     vertical-stretch: 1;
 
-    Flickable {
+    PageScroll {
         // Set, not taken from the page, whose padding follows the window's width: the window would
         // take its limits from the page, and the page its width from the window. The column around
         // it gives it the width it has anyway.

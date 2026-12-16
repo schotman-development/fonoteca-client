@@ -257,6 +257,7 @@ export component SmartPlaylistScreen inherits SmartHistoryFrame {
         if root.kept-note != "": Text {
             text: root.kept-note;
             color: Theme.text-secondary;
+            wrap: word-wrap;
             font-size: Theme.font-size-15;
         }
         SmartPlaylistSaveLine {

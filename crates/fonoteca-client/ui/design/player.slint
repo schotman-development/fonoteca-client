@@ -6,7 +6,7 @@ import { Exception, Ink } from "exceptions.slint";
 import { Icon } from "icon.slint";
 import { Button, ButtonKind, ButtonSize, PlayButton, PlayButtonSize, SoundButton, Link, LinkSize, Switch } from "actions.slint";
 import { Cover, SignalDot, SignalQuality, StatusTone, Status, Avatar, AvatarSize } from "media.slint";
-import { Form, FieldSelect, ValueInput } from "overlays.slint";
+import { Form, FieldSelect, ValueInput, Panel } from "overlays.slint";
 
 // A layout puts a fixed-size item at the start of its cross axis; this sits it in the middle.
 component Middle inherits VerticalLayout {
@@ -27,6 +27,10 @@ export struct PlayingTrack {
     output-icon: string,
     output-label: string,
     volume-label: string,
+    volume-percent: int,
+    volume-muted: bool,
+    // Whether the output is a device on the network, the only one a phone offers a volume for.
+    output-remote: bool,
 }
 
 export enum PlayerSource { track, live, work }
@@ -47,6 +51,8 @@ export component SeekBar inherits Rectangle {
     callback seeked(float);
 
     property <bool> phone: root.form == Form.phone;
+    // A song with no waveform, or one still on its way, has the plain bar.
+    property <bool> plain: root.look == SeekLook.simple-bar || root.peaks.length == 0;
     property <length> plot-height: Theme.size-28;
     property <length> bar-pitch: Exception.waveform-pitch;
     property <length> bar-width: Exception.waveform-bar-width;
@@ -61,7 +67,7 @@ export component SeekBar inherits Rectangle {
         y: (parent.height - self.height) / 2;
         height: root.plot-height;
 
-        if root.look != SeekLook.simple-bar: Rectangle {
+        if !root.plain: Rectangle {
             for index in root.bar-count: Rectangle {
                 property <float> peak: clamp(root.peaks[floor(index * root.peaks.length / root.bar-count)], 0, 1);
 
@@ -80,7 +86,7 @@ export component SeekBar inherits Rectangle {
             }
         }
 
-        if root.look == SeekLook.simple-bar: Rectangle {
+        if root.plain: Rectangle {
             Rectangle {
                 y: (parent.height - self.height) / 2;
                 height: Exception.size-4;
@@ -89,6 +95,7 @@ export component SeekBar inherits Rectangle {
             }
 
             Rectangle {
+                x: 0;
                 y: (parent.height - self.height) / 2;
                 width: root.played-edge;
                 height: Exception.size-4;
@@ -120,6 +127,127 @@ export component SeekBar inherits Rectangle {
     }
 }
 
+// A slider from 0 to 100 percent: a press or a drag puts it there, the wheel moves it by one and the
+// arrow keys by five. A muted volume is drawn at 0.
+component VolumeSlider inherits Rectangle {
+    in property <int> percent;
+    in property <bool> muted;
+    callback picked(int);
+
+    property <float> fraction: root.muted ? 0 : clamp(root.percent / 100, 0, 1);
+
+    function at-pointer() -> int {
+        return round(clamp(touch.mouse-x / root.width, 0, 1) * 100);
+    }
+
+    height: Theme.size-32;
+    forward-focus: scope;
+    accessible-role: slider;
+    accessible-label: "Volume " + root.percent + " %";
+    accessible-value: root.percent;
+    accessible-value-minimum: 0;
+    accessible-value-maximum: 100;
+    accessible-action-increment => { root.picked(min(root.percent + 5, 100)); }
+    accessible-action-decrement => { root.picked(max(root.percent - 5, 0)); }
+
+    Rectangle {
+        y: (parent.height - self.height) / 2;
+        height: Exception.size-4;
+        background: Theme.border-strong;
+        border-radius: Theme.radius-2;
+    }
+    Rectangle {
+        x: 0;
+        y: (parent.height - self.height) / 2;
+        width: parent.width * root.fraction;
+        height: Exception.size-4;
+        background: Theme.accent-solid;
+        border-radius: Theme.radius-2;
+    }
+    Rectangle {
+        x: (parent.width - self.width) * root.fraction;
+        y: (parent.height - self.height) / 2;
+        width: Theme.size-12;
+        height: Theme.size-12;
+        background: Theme.accent-solid;
+        border-radius: self.width / 2;
+    }
+
+    scope := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if event.text == Key.RightArrow || event.text == Key.UpArrow {
+                root.picked(min(root.percent + 5, 100));
+                return accept;
+            }
+            if event.text == Key.LeftArrow || event.text == Key.DownArrow {
+                root.picked(max(root.percent - 5, 0));
+                return accept;
+            }
+            return reject;
+        }
+    }
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                root.picked(root.at-pointer());
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.picked(root.at-pointer());
+            }
+        }
+        scroll-event(event) => {
+            if event.delta-y == 0 {
+                return reject;
+            }
+            root.picked(clamp(root.percent + (event.delta-y > 0 ? 1 : -1), 0, 100));
+            return accept;
+        }
+    }
+}
+
+// The volume of the output in use: mute, the slider and the percent.
+export component VolumeRow inherits HorizontalLayout {
+    in property <int> percent;
+    in property <bool> muted;
+    callback mute-toggled();
+    callback picked(int);
+
+    height: Theme.size-48;
+    spacing: Theme.spacing-12;
+
+    Middle {
+        horizontal-stretch: 0;
+        Button {
+            kind: root.muted ? ButtonKind.active : ButtonKind.ghost;
+            size: ButtonSize.small;
+            icon: "volume";
+            label: root.muted ? "Unmute" : "Mute";
+            compact: true;
+            clicked => { root.mute-toggled(); }
+        }
+    }
+    Middle {
+        horizontal-stretch: 1;
+        VolumeSlider {
+            percent: root.percent;
+            muted: root.muted;
+            picked(percent) => { root.picked(percent); }
+        }
+    }
+    Text {
+        width: Theme.size-36;
+        text: root.percent + "%";
+        color: Theme.text-tertiary;
+        font-size: Theme.font-size-13;
+        vertical-alignment: center;
+        horizontal-alignment: right;
+    }
+}
+
 // Components/Client/Player bar. Track and Work show the transport over the seek bar; Live keeps only
 // what a stream can do. Work names its movement where a track names its artist. The design draws only
 // the wide bar: a narrower one shrinks its side blocks and, below that, closes up its controls.
@@ -141,6 +269,8 @@ export component PlayerBar inherits Rectangle {
     in property <string> output-icon: "loudspeaker";
     in property <string> output-label;
     in property <string> volume-label;
+    in property <int> volume-percent;
+    in property <bool> volume-muted;
     callback play-pause();
     callback previous();
     callback next();
@@ -148,7 +278,9 @@ export component PlayerBar inherits Rectangle {
     callback repeat-cycled();
     callback queue-clicked();
     callback output-clicked();
+    // The mute button of the volume panel.
     callback volume-clicked();
+    callback volume-picked(int);
     callback signal-path-clicked();
     callback more-clicked();
     callback seeked(float);
@@ -172,6 +304,28 @@ export component PlayerBar inherits Rectangle {
 
     height: Exception.size-80;
     background: Theme.surface-sidebar;
+
+    // Over the right end of the bar, above it.
+    volume-panel := PopupWindow {
+        x: root.width - self.width - root.edge;
+        y: -self.height - Theme.spacing-4;
+        width: 4 * Theme.size-72;
+        height: Theme.size-48 + 2 * Theme.spacing-8;
+        close-policy: PopupClosePolicy.close-on-click-outside;
+
+        Panel {
+            floating: true;
+            HorizontalLayout {
+                padding: Theme.spacing-8;
+                VolumeRow {
+                    percent: root.volume-percent;
+                    muted: root.volume-muted;
+                    mute-toggled => { root.volume-clicked(); }
+                    picked(percent) => { root.volume-picked(percent); }
+                }
+            }
+        }
+    }
 
     // Without a y a Rectangle sits in the middle of its parent, not on the top edge.
     Rectangle {
@@ -334,7 +488,7 @@ export component PlayerBar inherits Rectangle {
                 SoundButton {
                     icon: "volume";
                     label: root.volume-label;
-                    clicked => { root.volume-clicked(); }
+                    clicked => { volume-panel.show(); }
                 }
             }
             if root.compact: Middle {
@@ -354,7 +508,7 @@ export component PlayerBar inherits Rectangle {
                     icon: "volume";
                     label: root.volume-label;
                     compact: true;
-                    clicked => { root.volume-clicked(); }
+                    clicked => { volume-panel.show(); }
                 }
             }
             if !root.is-live: Middle {

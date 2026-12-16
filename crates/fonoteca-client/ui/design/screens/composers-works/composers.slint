@@ -10,6 +10,7 @@ import { TileArtwork } from "../../media.slint";
 import { PhoneFiltersLine } from "../../phone-filters.slint";
 import { Shell } from "../home-browse-search/shell.slint";
 import { TileSummary, TileGrid, TileForm } from "../../media.slint";
+import { PageScroll } from "../../scroll.slint";
 
 component ComposersContent inherits VerticalLayout {
     in property <Form> form;
@@ -21,6 +22,7 @@ component ComposersContent inherits VerticalLayout {
     in property <bool> filters-active;
     in property <string> sort-label: @tr("Name");
     callback composer-clicked(int);
+    callback composer-menu-clicked(int);
     callback filters-clicked();
     callback sort-clicked();
 
@@ -31,7 +33,7 @@ component ComposersContent inherits VerticalLayout {
     vertical-stretch: 1;
 
     // The filter box stays when nothing matches it, so that what was typed can be changed.
-    Flickable {
+    PageScroll {
         content-height: page.preferred-height;
         content-width: self.width;
 
@@ -92,6 +94,9 @@ component ComposersContent inherits VerticalLayout {
                 tile-clicked(index) => {
                     root.composer-clicked(index);
                 }
+                menu-clicked(index) => {
+                    root.composer-menu-clicked(index);
+                }
             }
         }
     }
@@ -104,6 +109,7 @@ export component ComposersScreen inherits Shell {
     in property <bool> filters-active;
     in property <string> sort-label: @tr("Name");
     callback composer-clicked(int);
+    callback composer-menu-clicked(int);
     callback filters-clicked();
     callback sort-clicked();
 
@@ -122,6 +128,9 @@ export component ComposersScreen inherits Shell {
         sort-label: root.sort-label;
         composer-clicked(index) => {
             root.composer-clicked(index);
+        }
+        composer-menu-clicked(index) => {
+            root.composer-menu-clicked(index);
         }
         filters-clicked => {
             root.filters-clicked();

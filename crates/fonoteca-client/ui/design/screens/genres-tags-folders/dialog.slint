@@ -23,6 +23,11 @@ export component TagDialog inherits DialogLayer {
         label: @tr("Name");
         text <=> root.name;
         autofocus: true;
+        accepted => {
+            if root.name != "" {
+                root.confirmed();
+            }
+        }
     }
     DialogButtons {
         form: root.form;

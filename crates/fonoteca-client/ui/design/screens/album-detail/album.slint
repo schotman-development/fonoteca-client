@@ -5,7 +5,7 @@ import { Margins } from "../../margins.slint";
 import { Theme } from "../../theme.slint";
 import { Exception } from "../../exceptions.slint";
 import { Link, LinkSize, StarRating } from "../../actions.slint";
-import { PageSurface, RecordHeader, RecordPicture } from "../../chrome.slint";
+import { PageSurface, RecordHeader, RecordPicture, ServerState } from "../../chrome.slint";
 import { Form, MenuEntry, MenuEntryKind, SheetHeading, FloatingMenu, Sheet } from "../../overlays.slint";
 import { ShelfHeading, SourceLine, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
 import { TileSummary, AlbumTile, MediaTile, TileArtwork, TileForm } from "../../media.slint";
@@ -13,8 +13,9 @@ import { PlayingTrack } from "../albums.slint";
 import { HomeScreen, LibraryFigures } from "../home-browse-search/home.slint";
 import { BannerEntry, RankingEntry } from "../home-browse-search/shelves.slint";
 import { AlbumEntry, DetailPage, AlbumActions, EntryList } from "parts.slint";
+import { ChoiceLines } from "../playlists/parts.slint";
 
-export enum AlbumMenu { none, play, more }
+export enum AlbumMenu { none, play, more, playlists, booklets }
 
 // A person on the record and what they did on it.
 export struct AlbumCredit {
@@ -110,7 +111,7 @@ component MoreWays inherits VerticalLayout {
             root.add-to-playlist-clicked();
         }
     }
-    MenuEntry {
+    if ServerState.has-tags: MenuEntry {
         form: root.form;
         label: @tr("Tags");
         triggered => {
@@ -173,6 +174,9 @@ export component AlbumScreen inherits PageSurface {
     in property <[AlbumCredit]> credits;
     in property <[TileSummary]> similar;
     in property <AlbumMenu> menu: AlbumMenu.none;
+    // The playlists the album can be added to, while the menu asks which.
+    in property <[string]> choices;
+    callback choice-picked(int);
     callback play-clicked();
     callback play-options-clicked();
     callback download-clicked();
@@ -184,9 +188,11 @@ export component AlbumScreen inherits PageSurface {
     callback entry-heart-clicked(int);
     callback entry-menu-clicked(int);
     callback credit-clicked(int);
+    callback credit-menu-clicked(int);
     callback credits-back-clicked();
     callback credits-forward-clicked();
     callback similar-clicked(int);
+    callback similar-menu-clicked(int);
     callback play-next-clicked();
     callback add-to-queue-clicked();
     callback shuffle-now-clicked();
@@ -346,6 +352,9 @@ export component AlbumScreen inherits PageSurface {
                             clicked => {
                                 root.credit-clicked(index);
                             }
+                            menu-clicked => {
+                                root.credit-menu-clicked(index);
+                            }
                         }
                     }
                 }
@@ -372,6 +381,9 @@ export component AlbumScreen inherits PageSurface {
                             source: album.cover;
                             clicked => {
                                 root.similar-clicked(index);
+                            }
+                            menu-clicked => {
+                                root.similar-menu-clicked(index);
                             }
                         }
                     }
@@ -425,6 +437,68 @@ export component AlbumScreen inherits PageSurface {
             }
             tags-clicked => {
                 root.tags-clicked();
+            }
+        }
+    }
+    if !root.is-phone && root.menu == AlbumMenu.booklets: FloatingMenu {
+        width: Exception.size-240;
+        anchor-x: actions.more-x;
+        anchor-y: actions.more-bottom + Theme.spacing-4;
+        room-width: root.width;
+        room-height: root.height;
+        ChoiceLines {
+            form: root.form;
+            choices: root.choices;
+            picked(index) => {
+                root.choice-picked(index);
+            }
+        }
+    }
+    if root.is-phone && root.menu == AlbumMenu.booklets: Sheet {
+        width: parent.width;
+        height: parent.height;
+        dismissed => {
+            root.menu-dismissed();
+        }
+        SheetHeading {
+            title: @tr("Booklet");
+        }
+        ChoiceLines {
+            form: root.form;
+            choices: root.choices;
+            picked(index) => {
+                root.choice-picked(index);
+            }
+        }
+    }
+    if !root.is-phone && root.menu == AlbumMenu.playlists: FloatingMenu {
+        width: Exception.size-240;
+        anchor-x: actions.more-x;
+        anchor-y: actions.more-bottom + Theme.spacing-4;
+        room-width: root.width;
+        room-height: root.height;
+        ChoiceLines {
+            form: root.form;
+            choices: root.choices;
+            picked(index) => {
+                root.choice-picked(index);
+            }
+        }
+    }
+    if root.is-phone && root.menu == AlbumMenu.playlists: Sheet {
+        width: parent.width;
+        height: parent.height;
+        dismissed => {
+            root.menu-dismissed();
+        }
+        SheetHeading {
+            title: @tr("Add to playlist");
+        }
+        ChoiceLines {
+            form: root.form;
+            choices: root.choices;
+            picked(index) => {
+                root.choice-picked(index);
             }
         }
     }

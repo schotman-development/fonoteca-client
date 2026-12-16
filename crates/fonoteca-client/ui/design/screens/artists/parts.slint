@@ -23,6 +23,7 @@ export component ReleaseSection inherits VerticalLayout {
     in property <Form> form;
     in property <TileSection> section;
     callback tile-clicked(int);
+    callback menu-clicked(int);
     callback see-all-clicked();
 
     ShelfHeading {
@@ -41,6 +42,9 @@ export component ReleaseSection inherits VerticalLayout {
         tiles: root.section.tiles;
         tile-clicked(index) => {
             root.tile-clicked(index);
+        }
+        menu-clicked(index) => {
+            root.menu-clicked(index);
         }
     }
 }

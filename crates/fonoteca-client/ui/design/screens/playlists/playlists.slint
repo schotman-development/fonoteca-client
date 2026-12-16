@@ -5,7 +5,7 @@
 import { Margins } from "../../margins.slint";
 import { Theme } from "../../theme.slint";
 import { Exception } from "../../exceptions.slint";
-import { PageSurface, EmptyState, PlaylistTitleControls } from "../../chrome.slint";
+import { PageSurface, EmptyState, PlaylistTitleControls, ServerState } from "../../chrome.slint";
 import { Form, MenuEntry, MenuEntryKind, SelectionBar, SelectionOffer } from "../../overlays.slint";
 import { PageTitle, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
 import { TileGrid, TileSummary, TileForm } from "../../media.slint";
@@ -55,6 +55,8 @@ export component PlaylistsScreen inherits PageSurface {
     in-out property <string> dialog-name;
 
     callback entry-clicked(int);
+    // The playlist tile dragged and the folder tile it was dropped on.
+    callback entry-dropped(int, int);
     // The tile and where its menu button is on the window.
     callback entry-menu-clicked(int, length, length);
     callback filters-clicked();
@@ -66,6 +68,7 @@ export component PlaylistsScreen inherits PageSurface {
     callback new-smart-playlist-clicked();
     callback new-folder-clicked();
     callback rename-clicked();
+    callback select-clicked();
     callback delete-clicked();
     callback play-now-clicked();
     callback play-next-clicked();
@@ -84,30 +87,31 @@ export component PlaylistsScreen inherits PageSurface {
     private property <length> page-margin: root.is-phone ? Theme.spacing-16 : Margins.page;
     private property <[MenuItem]> new-items: [
         { label: @tr("New playlist"), kind: MenuEntryKind.plain },
-        { label: @tr("New smart playlist"), kind: MenuEntryKind.plain },
-        { label: @tr("New folder"), kind: MenuEntryKind.plain },
+        { label: @tr("New smart playlist"), kind: MenuEntryKind.plain, hidden: !ServerState.has-smart-playlists },
+        { label: @tr("New folder"), kind: MenuEntryKind.plain, hidden: !ServerState.has-playlist-folders },
     ];
     private property <[MenuItem]> folder-items: [
         { label: @tr("New playlist"), kind: MenuEntryKind.plain },
-        { label: @tr("New smart playlist"), kind: MenuEntryKind.plain },
-        { label: @tr("New folder"), kind: MenuEntryKind.plain },
+        { label: @tr("New smart playlist"), kind: MenuEntryKind.plain, hidden: !ServerState.has-smart-playlists },
+        { label: @tr("New folder"), kind: MenuEntryKind.plain, hidden: !ServerState.has-playlist-folders },
         { label: @tr("Rename"), kind: MenuEntryKind.plain },
-        { label: @tr("Move to"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 4 },
+        { label: @tr("Move to"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 4, hidden: !ServerState.has-playlist-folders },
         { label: @tr("Delete"), kind: MenuEntryKind.danger },
     ];
     private property <[MenuItem]> tile-items: [
         { label: @tr("Play now"), kind: MenuEntryKind.plain },
         { label: @tr("Play next"), kind: MenuEntryKind.plain },
         { label: @tr("Add to queue"), kind: MenuEntryKind.plain },
-        { label: @tr("Move to folder"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 3 },
+        { label: @tr("Move to folder"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 3, hidden: !ServerState.has-playlist-folders },
+        { label: @tr("Select"), kind: MenuEntryKind.plain },
     ];
     private property <[MenuItem]> selection-items: [
         { label: @tr("Play now"), kind: MenuEntryKind.plain },
         { label: @tr("Play next"), kind: MenuEntryKind.plain },
         { label: @tr("Add to queue"), kind: MenuEntryKind.plain },
         { label: @tr("Add to playlist"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 3 },
-        { label: @tr("Tags"), kind: MenuEntryKind.plain },
-        { label: @tr("Move to folder"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 5 },
+        { label: @tr("Tags"), kind: MenuEntryKind.plain, hidden: !ServerState.has-tags },
+        { label: @tr("Move to folder"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 5, hidden: !ServerState.has-playlist-folders },
     ];
     private property <[MenuItem]> open-items: root.menu == PlaylistsMenu.new ? root.new-items
         : root.menu == PlaylistsMenu.folder ? root.folder-items
@@ -128,6 +132,7 @@ export component PlaylistsScreen inherits PageSurface {
             if index == 1 { root.play-next-clicked(); }
             if index == 2 { root.add-to-queue-clicked(); }
             if root.menu == PlaylistsMenu.tile && index == 3 { root.submenu-clicked(index); }
+            if root.menu == PlaylistsMenu.tile && index == 4 { root.select-clicked(); }
             if root.menu == PlaylistsMenu.selection && index == 3 { root.submenu-clicked(index); }
             if root.menu == PlaylistsMenu.selection && index == 4 { root.tags-clicked(); }
             if root.menu == PlaylistsMenu.selection && index == 5 { root.submenu-clicked(index); }
@@ -169,6 +174,11 @@ export component PlaylistsScreen inherits PageSurface {
                 tiles: root.entries;
                 wrap-titles: true;
                 selectable: root.selecting;
+                // A finger scrolls; only a mouse drags a playlist onto a folder.
+                movable: ServerState.has-playlist-folders && !root.is-phone;
+                tile-dropped(from, onto) => {
+                    root.entry-dropped(from, onto);
+                }
                 tile-clicked(index) => {
                     root.entry-clicked(index);
                 }

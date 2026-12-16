@@ -7,16 +7,17 @@ import { Theme } from "../theme.slint";
 import { Exception } from "../exceptions.slint";
 import { PageSurface, Sidebar, SidebarPage, TopBar, PhoneTopBar, BottomBar, BottomBarPage, Trail, VerticalRule, EmptyState } from "../chrome.slint";
 import { PageTitle } from "../rows.slint";
-import { Form, ListControls, FilterField, SheetHandle, SheetHeading, PickerSearch, TextField } from "../overlays.slint";
+import { Form, ListControls, FilterField, SheetHandle, SheetHeading, PickerSearch, TextField, MenuEntry, FloatingMenu } from "../overlays.slint";
 import { Button, ButtonKind, ButtonSize, Link } from "../actions.slint";
 import { PhoneFiltersLine } from "../phone-filters.slint";
 import { TileGrid, TileSummary, TileForm, SignalQuality } from "../media.slint";
 import { PlayerBar, PlayerSource, MiniPlayer, PlayingTrack } from "../player.slint";
 import { Panel, Sheet } from "../overlays.slint";
-import { FilterRule, FilterPicker, ListChoice, PickerValue, ChoiceList, ValueList, DesktopFilters, PhoneFilters } from "albums/filters.slint";
+import { FilterRule, FilterPicker, ListChoice, PickerValue, ChoiceList, FilterEditor, DesktopFilters } from "albums/filters.slint";
 
 import { PageFrame } from "../frame.slint";
-export { FilterRule, FilterPicker, ListChoice, PickerValue, PlayingTrack }
+import { PageScroll } from "../scroll.slint";
+export { FilterRule, FilterPicker, ListChoice, PickerValue, FilterEditor, PlayingTrack }
 
 export component AlbumsScreen inherits PageSurface {
     in property <Form> form <=> frame.form;
@@ -34,19 +35,6 @@ export component AlbumsScreen inherits PageSurface {
 
     // Filters: the editor above the grid (a sheet on the phone), and what it has open next.
     in property <bool> filters-active;
-    in property <bool> filters-open;
-    in property <string> match-label;
-    in property <bool> favorites-only;
-    in property <[FilterRule]> rules;
-    in property <FilterPicker> picker;
-    in property <string> picker-title;
-    in property <string> picker-placeholder;
-    in property <[PickerValue]> picker-values;
-    in property <[ListChoice]> preset-choices;
-    in property <[ListChoice]> field-choices;
-    in property <[ListChoice]> saved-filter-choices;
-    in-out property <string> picker-search;
-    in-out property <string> saved-filter-name;
 
     // The filter box narrowing the albums by words, and the scope the list is limited to (such as
     // a genre) with the way out of it.
@@ -64,26 +52,19 @@ export component AlbumsScreen inherits PageSurface {
     callback playlists-more <=> frame.playlists-more;
 
     callback album-clicked(int);
+    // A tile's menu (a sheet on the phone): the tile and where its button is, which the app keeps
+    // while the menu is open.
+    in property <string> tile-menu-title;
+    in property <bool> tile-menu-open;
+    in property <length> tile-menu-x;
+    in property <length> tile-menu-y;
+    callback tile-menu-clicked(int, length, length);
+    // 0 Play now, 1 Play next, 2 Add to queue, 3 Start radio.
+    callback tile-menu-picked(int);
+    callback tile-menu-dismissed();
     callback sort-clicked();
     callback sort-picked(int);
     callback filters-clicked();
-    callback filters-done();
-    callback filters-cleared();
-    callback match-clicked();
-    callback favorites-toggled(bool);
-    callback rule-field-clicked(int);
-    callback rule-operator-clicked(int);
-    callback rule-value-edited(int, string);
-    callback rule-value-clicked(int);
-    callback rule-removed(int);
-    callback rule-added();
-    callback saved-filters-clicked();
-    callback saved-filter-saved();
-    callback saved-filter-picked(int);
-    callback value-picked(int);
-    callback preset-picked(int);
-    callback field-picked(int);
-    callback picker-closed();
     callback scope-cleared();
 
     private property <bool> phone: root.form == Form.phone;
@@ -93,8 +74,6 @@ export component AlbumsScreen inherits PageSurface {
     // rule they belong to, and over the add-rule button.
     private property <bool> compact-filters: root.width < Theme.compact-actions-breakpoint;
     private property <length> controls-bottom: Exception.size-144;
-    // The narrow filters have a second line over the rules and a second line in each rule.
-    private property <length> first-rule-bottom: Exception.size-262 + (root.compact-filters ? 2 * Theme.size-48 : 0);
     private property <length> popup-right-x: root.width - Margins.page;
 
     frame := PageFrame {
@@ -103,8 +82,9 @@ export component AlbumsScreen inherits PageSurface {
         sidebar-page: SidebarPage.albums;
         bottom-bar-page: BottomBarPage.library;
         can-go-back: true;
+        filters-in-page: true;
 
-        if !root.phone:Flickable {
+        if !root.phone:PageScroll {
             vertical-stretch: 1;
             content-height: desktop-page.preferred-height;
             desktop-page := VerticalLayout {
@@ -133,38 +113,8 @@ export component AlbumsScreen inherits PageSurface {
                         }
                     }
                 }
-                if root.filters-open: DesktopFilters {
+                if FilterEditor.open: DesktopFilters {
                     compact: root.compact-filters;
-                    match-label: root.match-label;
-                    favorites-only: root.favorites-only;
-                    rules: root.rules;
-                    match-clicked => {
-                        root.match-clicked();
-                    }
-                    favorites-toggled(chosen) => {
-                        root.favorites-toggled(chosen);
-                    }
-                    saved-filters-clicked => {
-                        root.saved-filters-clicked();
-                    }
-                    rule-field-clicked(index) => {
-                        root.rule-field-clicked(index);
-                    }
-                    rule-operator-clicked(index) => {
-                        root.rule-operator-clicked(index);
-                    }
-                    rule-value-clicked(index) => {
-                        root.rule-value-clicked(index);
-                    }
-                    rule-removed(index) => {
-                        root.rule-removed(index);
-                    }
-                    rule-added => {
-                        root.rule-added();
-                    }
-                    cleared => {
-                        root.filters-cleared();
-                    }
                 }
                 if root.scope-label != "": HorizontalLayout {
                     height: Theme.size-40;
@@ -197,10 +147,13 @@ export component AlbumsScreen inherits PageSurface {
                     tile-clicked(index) => {
                         root.album-clicked(index);
                     }
+                    menu-clicked(index, at-x, at-y) => {
+                        root.tile-menu-clicked(index, at-x, at-y);
+                    }
                 }
             }
         }
-        if root.phone:Flickable {
+        if root.phone:PageScroll {
             vertical-stretch: 1;
             content-height: phone-page.preferred-height;
             phone-page := VerticalLayout {
@@ -265,7 +218,83 @@ export component AlbumsScreen inherits PageSurface {
                     tile-clicked(index) => {
                         root.album-clicked(index);
                     }
+                    menu-clicked(index, at-x, at-y) => {
+                        root.tile-menu-clicked(index, at-x, at-y);
+                    }
                 }
+            }
+        }
+    }
+
+    if !root.phone && root.tile-menu-open: FloatingMenu {
+        anchor-x: root.tile-menu-x;
+        anchor-y: root.tile-menu-y;
+        room-width: root.width;
+        room-height: root.height;
+        width: Exception.size-240;
+        VerticalLayout {
+            MenuEntry {
+                label: @tr("Play now");
+                triggered => {
+                    root.tile-menu-picked(0);
+                }
+            }
+            MenuEntry {
+                label: @tr("Play next");
+                triggered => {
+                    root.tile-menu-picked(1);
+                }
+            }
+            MenuEntry {
+                label: @tr("Add to queue");
+                triggered => {
+                    root.tile-menu-picked(2);
+                }
+            }
+            MenuEntry {
+                label: @tr("Start radio");
+                triggered => {
+                    root.tile-menu-picked(3);
+                }
+            }
+        }
+    }
+
+    if root.phone && root.tile-menu-open: Sheet {
+        width: root.width;
+        height: root.height;
+        dismissed => {
+            root.tile-menu-dismissed();
+        }
+        SheetHeading {
+            title: root.tile-menu-title;
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: @tr("Play now");
+            triggered => {
+                root.tile-menu-picked(0);
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: @tr("Play next");
+            triggered => {
+                root.tile-menu-picked(1);
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: @tr("Add to queue");
+            triggered => {
+                root.tile-menu-picked(2);
+            }
+        }
+        MenuEntry {
+            form: Form.phone;
+            label: @tr("Start radio");
+            triggered => {
+                root.tile-menu-picked(3);
             }
         }
     }
@@ -285,93 +314,6 @@ export component AlbumsScreen inherits PageSurface {
         }
     }
 
-    if !root.phone && root.filters-open && root.picker == FilterPicker.values: Panel {
-        floating: true;
-        x: min(Exception.size-640 + Theme.spacing-10, root.popup-right-x - self.width);
-        y: root.first-rule-bottom;
-        width: Exception.size-320;
-        height: min(self.preferred-height, root.height - self.y - Theme.spacing-8);
-        PickerSearch {
-            placeholder: root.picker-placeholder;
-            text <=> root.picker-search;
-        }
-        ValueList {
-            form: Form.desktop;
-            values: root.picker-values;
-            picked(index) => {
-                root.value-picked(index);
-            }
-        }
-    }
-
-    if !root.phone && root.filters-open && root.picker == FilterPicker.presets: Panel {
-        floating: true;
-        x: min(Exception.size-640 + Theme.spacing-10, root.popup-right-x - self.width);
-        y: root.first-rule-bottom + Theme.size-48 + Theme.size-48;
-        width: Exception.size-240;
-        height: min(self.preferred-height, root.height - self.y - Theme.spacing-8);
-        ChoiceList {
-            form: Form.desktop;
-            choices: root.preset-choices;
-            picked(index) => {
-                root.preset-picked(index);
-            }
-        }
-    }
-
-    if !root.phone && root.filters-open && root.picker == FilterPicker.fields: Panel {
-        floating: true;
-        x: min(Exception.size-440 + Theme.spacing-9, root.popup-right-x - self.width);
-        y: root.first-rule-bottom + Theme.spacing-8;
-        width: Exception.size-260;
-        height: min(self.preferred-height, root.height - self.y - Theme.spacing-8);
-        PickerSearch {
-            placeholder: "Search fields";
-            text <=> root.picker-search;
-        }
-        ChoiceList {
-            form: Form.desktop;
-            choices: root.field-choices;
-            picked(index) => {
-                root.field-picked(index);
-            }
-        }
-    }
-
-    if !root.phone && root.filters-open && root.picker == FilterPicker.saved-filters: Panel {
-        floating: true;
-        x: root.popup-right-x - self.width;
-        y: root.controls-bottom + Theme.size-64;
-        width: Exception.size-260;
-        height: min(self.preferred-height, root.height - self.y - Theme.spacing-8);
-        HorizontalLayout {
-            spacing: Theme.spacing-8;
-            padding: Theme.spacing-4;
-            TextField {
-                form: Form.desktop;
-                named: false;
-                compact: true;
-                placeholder: "Name these filters";
-                text <=> root.saved-filter-name;
-            }
-            Button {
-                kind: ButtonKind.secondary;
-                size: ButtonSize.small;
-                label: "Save";
-                clicked => {
-                    root.saved-filter-saved();
-                }
-            }
-        }
-        ChoiceList {
-            form: Form.desktop;
-            choices: root.saved-filter-choices;
-            picked(index) => {
-                root.saved-filter-picked(index);
-            }
-        }
-    }
-
     if root.phone && root.sort-open: Sheet {
         width: root.width;
         height: root.height;
@@ -381,151 +323,6 @@ export component AlbumsScreen inherits PageSurface {
             choices: root.sort-choices;
             picked(index) => {
                 root.sort-picked(index);
-            }
-        }
-    }
-
-    if root.phone && root.filters-open: Sheet {
-        width: root.width;
-        height: root.height;
-        SheetHeading {
-            title: "Filters";
-            Button {
-                kind: ButtonKind.ghost;
-                size: ButtonSize.large;
-                label: "Clear all";
-                clicked => {
-                    root.filters-cleared();
-                }
-            }
-            Button {
-                kind: ButtonKind.primary;
-                size: ButtonSize.large;
-                label: "Done";
-                clicked => {
-                    root.filters-done();
-                }
-            }
-        }
-        if root.picker == FilterPicker.none: VerticalLayout {
-            padding-left: Theme.spacing-16;
-            padding-right: Theme.spacing-16;
-            PhoneFilters {
-                match-label: root.match-label;
-                favorites-only: root.favorites-only;
-                rules: root.rules;
-                match-clicked => {
-                    root.match-clicked();
-                }
-                favorites-toggled(chosen) => {
-                    root.favorites-toggled(chosen);
-                }
-                saved-filters-clicked => {
-                    root.saved-filters-clicked();
-                }
-                rule-field-clicked(index) => {
-                    root.rule-field-clicked(index);
-                }
-                rule-operator-clicked(index) => {
-                    root.rule-operator-clicked(index);
-                }
-                rule-value-edited(index, text) => {
-                    root.rule-value-edited(index, text);
-                }
-                rule-removed(index) => {
-                    root.rule-removed(index);
-                }
-                rule-added => {
-                    root.rule-added();
-                }
-            }
-        }
-        if root.picker != FilterPicker.none: VerticalLayout {
-            HorizontalLayout {
-                padding-left: Theme.spacing-16;
-                padding-bottom: Theme.spacing-4;
-                alignment: start;
-                Button {
-                    kind: ButtonKind.ghost;
-                    size: ButtonSize.large;
-                    icon: "chevron-left";
-                    label: "Back to the filters";
-                    clicked => {
-                        root.picker-closed();
-                    }
-                }
-            }
-            HorizontalLayout {
-                height: Theme.size-48;
-                padding-left: Theme.spacing-16;
-                padding-right: Theme.spacing-16;
-                Text {
-                    text: root.picker-title;
-                    color: Theme.text-primary;
-                    font-size: Theme.font-size-22;
-                    font-weight: Theme.font-weight-semibold;
-                    vertical-alignment: center;
-                }
-            }
-            if root.picker == FilterPicker.values: VerticalLayout {
-                padding-left: Theme.spacing-16;
-                padding-right: Theme.spacing-16;
-                spacing: Theme.spacing-8;
-                FilterField {
-                    form: Form.phone;
-                    placeholder: root.picker-placeholder;
-                    text <=> root.picker-search;
-                }
-                ValueList {
-                    form: Form.phone;
-                    values: root.picker-values;
-                    picked(index) => {
-                        root.value-picked(index);
-                    }
-                }
-            }
-            if root.picker == FilterPicker.presets: ChoiceList {
-                form: Form.phone;
-                choices: root.preset-choices;
-                picked(index) => {
-                    root.preset-picked(index);
-                }
-            }
-            if root.picker == FilterPicker.fields: ChoiceList {
-                form: Form.phone;
-                choices: root.field-choices;
-                picked(index) => {
-                    root.field-picked(index);
-                }
-            }
-            if root.picker == FilterPicker.saved-filters: VerticalLayout {
-                HorizontalLayout {
-                    padding-left: Theme.spacing-16;
-                    padding-right: Theme.spacing-16;
-                    padding-bottom: Theme.spacing-8;
-                    spacing: Theme.spacing-8;
-                    TextField {
-                        form: Form.phone;
-                        label: "Name";
-                        placeholder: "Name these filters";
-                        text <=> root.saved-filter-name;
-                    }
-                    Button {
-                        kind: ButtonKind.secondary;
-                        size: ButtonSize.large;
-                        label: "Save";
-                        clicked => {
-                            root.saved-filter-saved();
-                        }
-                    }
-                }
-                ChoiceList {
-                    form: Form.phone;
-                    choices: root.saved-filter-choices;
-                    picked(index) => {
-                        root.saved-filter-picked(index);
-                    }
-                }
             }
         }
     }

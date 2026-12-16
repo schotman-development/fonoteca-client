@@ -8,16 +8,24 @@ import { Route, Step } from "route.slint";
 export global Chrome {
     in property <Step> step: Step.done;
     in property <Route> route: Route.home;
+    // The screen the queue was opened over, or the queue itself where there is none.
+    in property <Route> under: Route.queue;
+    // The screen drawn: a desktop's queue is a panel over the one under it.
+    out property <Route> page: self.route == Route.queue && self.form == Form.desktop ? self.under : self.route;
     // What the route is about, such as the album that was opened; empty when it is about nothing.
     in property <string> subject;
     in-out property <Form> form: Form.desktop;
     in property <[string]> playlists;
     in property <PlayingTrack> playing-track;
+    // The id of the song that plays, which a list marks.
+    in property <string> playing-id;
     in property <bool> can-go-back;
     in property <bool> can-go-forward;
     in property <string> toast-message;
     in property <ToastMeaning> toast-meaning: ToastMeaning.done;
 
     callback escape();
+    // F5 and Ctrl+R ask for the page anew, as a browser's do.
+    callback refresh();
     callback query-edited(string);
 }

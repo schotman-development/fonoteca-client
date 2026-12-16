@@ -9,7 +9,7 @@ import { PageSurface, Sidebar, SidebarPage, VerticalRule } from "../../chrome.sl
 import { Form } from "../../overlays.slint";
 import { Button, ButtonKind, ButtonSize } from "../../actions.slint";
 import { Cover } from "../../media.slint";
-import { NowPlayingHeading, NowPlayingCloseBar, PhoneSheetBar, SheetTools, PhoneNowPlayingControls, PhoneNowPlayingTools, PlayerBar, PlayerSource, RepeatMode, SeekLook } from "../../player.slint";
+import { NowPlayingHeading, NowPlayingCloseBar, PhoneSheetBar, SheetTools, PhoneNowPlayingControls, PhoneNowPlayingTools, PlayerBar, VolumeRow, PlayerSource, RepeatMode, SeekLook } from "../../player.slint";
 import { SignalQuality } from "../../media.slint";
 import { PlayingTrack } from "../albums.slint";
 import { LyricsContent, LyricsLineText, LyricsView } from "lyrics.slint";
@@ -39,6 +39,9 @@ export struct NowPlayingTrack {
     quality-label: string,
     output-icon: string,
     output-label: string,
+    volume-percent: int,
+    volume-muted: bool,
+    output-remote: bool,
 }
 
 // A phone's now playing: the cover, what plays, its controls and the tools at the foot.
@@ -58,8 +61,10 @@ export component NowPlayingPage inherits PageSurface {
     callback output-clicked();
     callback signal-path-clicked();
     callback queue-clicked();
+    in property <image> motion;
 
-    private property <length> cover-side: max(0px, min(root.width - 2 * Theme.spacing-16, root.height - Theme.size-48 - Theme.spacing-20 - 3 * Theme.spacing-32 - heading.preferred-height - controls.preferred-height - tools.preferred-height));
+    private property <length> cover-side: max(0px, min(root.width - 2 * Theme.spacing-16, root.height - Theme.size-48 - Theme.spacing-20 - 3 * Theme.spacing-32 - heading.preferred-height - controls.preferred-height - tools.preferred-height
+        - (root.track.output-remote ? Theme.size-48 : 0px)));
 
     VerticalLayout {
         padding-bottom: Theme.spacing-20;
@@ -79,7 +84,7 @@ export component NowPlayingPage inherits PageSurface {
                 Cover {
                     width: root.cover-side;
                     height: root.cover-side;
-                    source: root.track.cover;
+                    source: root.motion.width > 0 ? root.motion : root.track.cover;
                     corner-radius: Theme.radius-10;
                 }
             }
@@ -129,6 +134,18 @@ export component NowPlayingPage inherits PageSurface {
                 }
                 seeked(position) => {
                     root.seeked(position);
+                }
+            }
+            // A phone has its own volume buttons for its own sound, so only an output on the
+            // network gets a slider here.
+            if root.track.output-remote: VolumeRow {
+                percent: root.track.volume-percent;
+                muted: root.track.volume-muted;
+                mute-toggled => {
+                    SharedChrome.volume-clicked();
+                }
+                picked(percent) => {
+                    SharedChrome.volume-picked(percent);
                 }
             }
             tools := PhoneNowPlayingTools {
@@ -253,6 +270,7 @@ component DesktopSheet inherits PageSurface {
 component DesktopPlayback inherits PageSurface {
     in property <[string]> playlists;
     in property <PlayingTrack> playing-track;
+    in property <image> motion;
     in property <PlayerSource> source: PlayerSource.track;
     in property <LyricsContent> content;
     in property <[LyricsLineText]> lines;
@@ -284,7 +302,7 @@ component DesktopPlayback inherits PageSurface {
         VerticalLayout {
             DesktopSheet {
                 vertical-stretch: 1;
-                backdrop: root.playing-track.cover;
+                backdrop: root.motion.width > 0 ? root.motion : root.playing-track.cover;
                 lyrics-shown: root.lyrics-shown;
                 content: root.content;
                 lines: root.lines;
@@ -320,6 +338,11 @@ component DesktopPlayback inherits PageSurface {
                 output-icon: root.playing-track.output-icon;
                 output-label: root.playing-track.output-label;
                 volume-label: root.playing-track.volume-label;
+                volume-percent: root.playing-track.volume-percent;
+                volume-muted: root.playing-track.volume-muted;
+                volume-picked(percent) => {
+                    SharedChrome.volume-picked(percent);
+                }
                 shuffled: SharedChrome.shuffled;
                 repeat: SharedChrome.repeat;
                 seek-look: SharedChrome.seek-look;
@@ -366,6 +389,8 @@ export component NowPlayingScreen inherits PageSurface {
     in property <[string]> playlists;
     // The desktop's player bar and sheet backdrop.
     in property <PlayingTrack> playing-track;
+    // A frame of the album's motion cover, drawn in the still cover's place while there is one.
+    in property <image> motion;
     // What a phone's page shows; Live and Work are its source.
     in property <NowPlayingTrack> track;
     in property <bool> lyrics-shown: true;
@@ -394,6 +419,7 @@ export component NowPlayingScreen inherits PageSurface {
         height: root.height;
         playlists: root.playlists;
         playing-track: root.playing-track;
+        motion: root.motion;
         source: root.track.source;
         content: root.lyrics-content;
         lines: root.lyrics-lines;
@@ -419,6 +445,7 @@ export component NowPlayingScreen inherits PageSurface {
         width: root.width;
         height: root.height;
         track: root.track;
+        motion: root.motion;
         lyrics-shown: root.lyrics-shown;
         closed => {
             root.closed();

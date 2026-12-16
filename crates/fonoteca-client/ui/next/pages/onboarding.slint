@@ -9,6 +9,7 @@ export global OnboardingPage {
     in property <[FoundServer]> servers;
     in-out property <string> address;
     in-out property <SignInMethod> method: SignInMethod.api-key;
+    in property <bool> offers-method-choice: true;
     in property <bool> connection-is-plain;
     // The secrets are emptied whenever the step changes.
     in-out property <string> api-key;
@@ -57,6 +58,7 @@ export component OnboardingRoute {
         address: OnboardingPage.address;
         connection-is-plain: OnboardingPage.connection-is-plain;
         method <=> OnboardingPage.method;
+        offers-method-choice: OnboardingPage.offers-method-choice;
         api-key <=> OnboardingPage.api-key;
         username <=> OnboardingPage.username;
         password <=> OnboardingPage.password;
@@ -74,5 +76,6 @@ export component OnboardingRoute {
         connect-clicked => { OnboardingPage.connect-listenbrainz(); }
         back-clicked => { OnboardingPage.back(); }
         skip-clicked => { OnboardingPage.skip-listenbrainz(); }
+        token-help-clicked => { Platform.open-url("https://listenbrainz.org/settings/"); }
     }
 }

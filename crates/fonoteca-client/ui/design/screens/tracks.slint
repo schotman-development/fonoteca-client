@@ -5,15 +5,16 @@
 import { Margins } from "../margins.slint";
 import { Theme } from "../theme.slint";
 import { Exception } from "../exceptions.slint";
-import { Button, ButtonKind, ButtonSize, PlaySplitButton } from "../actions.slint";
-import { PageSurface, EmptyState } from "../chrome.slint";
-import { Form, FilterField, ListControls, NarrowingLine, MenuEntry, MenuEntryKind, MenuTick, SheetHandle, SheetHeading } from "../overlays.slint";
+import { Button, ButtonKind, ButtonSize, PlaySplitButton, StarRating } from "../actions.slint";
+import { PageSurface, EmptyState, ServerState } from "../chrome.slint";
+import { Form, SelectionBar, SelectionOffer, FilterField, ListControls, NarrowingLine, MenuEntry, MenuEntryKind, MenuTick, SheetHandle, SheetHeading } from "../overlays.slint";
 import { RowState, SortDirection, ColumnAlign, TableHeader, ColumnHeading, TableRow, PageTitle, PhoneListRow, PhoneLead, PhoneEnd } from "../rows.slint";
 import { PhoneFiltersLine } from "../phone-filters.slint";
 import { PlayingTrack } from "albums.slint";
 import { FloatingMenu, Panel, Sheet } from "../overlays.slint";
 import { TracksPage } from "tracks/page.slint";
 import { TrackDetails, TrackField, TrackDetailsLayer } from "tracks/details.slint";
+import { ChoiceLines } from "playlists/parts.slint";
 
 export { PlayingTrack, TrackDetails, TrackField }
 
@@ -26,6 +27,9 @@ export struct TrackColumn {
 }
 
 export struct TrackEntry {
+    id: string,
+    // From 0 to 5, drawn as stars in the Rating column.
+    rating: int,
     title: string,
     cover: image,
     state: RowState,
@@ -44,7 +48,7 @@ export struct ColumnChoice {
     shown: bool,
 }
 
-export enum TracksMenu { none, track, columns }
+export enum TracksMenu { none, track, columns, playlists, rating }
 
 export component TracksScreen inherits PageSurface {
     in property <Form> form <=> page.form;
@@ -62,12 +66,25 @@ export component TracksScreen inherits PageSurface {
     callback playlist-selected <=> page.playlist-selected;
 
     in property <string> track-count;
+    // The count and the empty state wait for the first answer.
+    in property <bool> loading;
     in property <[TrackColumn]> columns;
     in property <[TrackEntry]> tracks;
+    // The song that plays, which its row marks.
+    in property <string> playing-id;
+    // Which of a row's cells is its rating; negative where the table has no Rating column.
+    in property <int> rating-column: -1;
+    // What the selection bar says; empty while nothing is selected.
+    in property <string> selected-count;
+    callback rated(int, int);
+    callback selection-menu-clicked();
+    callback selection-cleared();
 
     in-out property <string> filter-text;
     // What the filters narrow the list to, one chip each.
     in property <[string]> filters;
+    // The link that keeps the filters as a smart playlist; empty draws none.
+    in property <string> smart-playlist-offer;
     in property <string> sort-label;
 
     // What is open over the list, and where a desktop menu hangs from the page's corner.
@@ -77,10 +94,14 @@ export component TracksScreen inherits PageSurface {
     in property <[ColumnChoice]> column-choices;
     // The song whose menu is open.
     in property <TrackEntry> menu-track;
+    // The playlists that song can be added to, while the menu asks which.
+    in property <[string]> choices;
+    callback choice-picked(int);
     in property <bool> details-open;
     in property <TrackDetails> details;
 
     callback sort-clicked();
+    callback end-neared();
     callback column-sorted(int);
     callback track-clicked(int);
     callback heart-clicked(int);
@@ -101,6 +122,9 @@ export component TracksScreen inherits PageSurface {
     callback start-radio-clicked();
     callback love-clicked();
     callback rate-clicked();
+    // The stars of the song whose menu is open, and a press on one of them.
+    in property <int> menu-rating;
+    callback rating-picked(int);
     callback go-to-album-clicked();
     callback go-to-artist-clicked();
     callback details-clicked();
@@ -113,11 +137,14 @@ export component TracksScreen inherits PageSurface {
 
     private property <bool> phone: root.form == Form.phone;
     private property <bool> compact-actions: root.width < Theme.compact-actions-breakpoint;
-    private property <bool> nothing-to-show: root.tracks.length == 0;
+    private property <bool> nothing-to-show: !root.loading && root.tracks.length == 0;
     private property <bool> narrowed: root.filters.length > 0;
     private property <Form> row-form: root.phone ? Form.phone : Form.desktop;
 
     page := TracksPage {
+        end-neared => {
+            root.end-neared();
+        }
         width: root.width;
         height: root.height;
         if !root.phone: VerticalLayout {
@@ -133,7 +160,7 @@ export component TracksScreen inherits PageSurface {
                 spacing: Theme.spacing-12;
                 PageTitle {
                     title: "Tracks";
-                    count: root.track-count;
+                    count: root.loading ? "" : root.track-count;
                     VerticalLayout {
                         alignment: center;
                         ListControls {
@@ -163,7 +190,7 @@ export component TracksScreen inherits PageSurface {
                 }
                 if root.narrowed: NarrowingLine {
                     filters: root.filters;
-                    offer: @tr("Save as smart playlist");
+                    offer: root.smart-playlist-offer;
                     filter-removed(index) => {
                         root.filter-removed(index);
                     }
@@ -195,7 +222,7 @@ export component TracksScreen inherits PageSurface {
                     }
                 }
                 for entry[index] in root.tracks: TableRow {
-                    state: entry.state;
+                    state: entry.id == root.playing-id && entry.state == RowState.default ? RowState.playing : entry.state;
                     title: entry.title;
                     cover: entry.cover;
                     loved: entry.loved;
@@ -210,7 +237,18 @@ export component TracksScreen inherits PageSurface {
                     menu-clicked => {
                         root.menu-clicked(index);
                     }
-                    for cell[cell-index] in entry.cells: Text {
+                    for cell[cell-index] in entry.cells: HorizontalLayout {
+                        width: root.columns[cell-index + 1].width;
+                        if cell-index == root.rating-column: VerticalLayout {
+                            alignment: center;
+                            StarRating {
+                                rating: entry.rating;
+                                rated(stars) => {
+                                    root.rated(index, stars);
+                                }
+                            }
+                        }
+                        if cell-index != root.rating-column: Text {
                         width: root.columns[cell-index + 1].width;
                         max-height: Theme.size-40;
                         text: cell;
@@ -220,6 +258,7 @@ export component TracksScreen inherits PageSurface {
                         vertical-alignment: center;
                         wrap: word-wrap;
                         overflow: elide;
+                    }
                     }
                 }
             }
@@ -239,7 +278,7 @@ export component TracksScreen inherits PageSurface {
                 PageTitle {
                     form: Form.phone;
                     title: "Tracks";
-                    count: root.track-count;
+                    count: root.loading ? "" : root.track-count;
                 }
                 HorizontalLayout {
                     spacing: Theme.spacing-8;
@@ -283,7 +322,7 @@ export component TracksScreen inherits PageSurface {
                 if root.narrowed: NarrowingLine {
                     form: Form.phone;
                     filters: root.filters;
-                    offer: @tr("Save as smart playlist");
+                    offer: root.smart-playlist-offer;
                     filter-removed(index) => {
                         root.filter-removed(index);
                     }
@@ -304,7 +343,8 @@ export component TracksScreen inherits PageSurface {
                 lead: PhoneLead.square-cover;
                 two-lines: true;
                 wraps: true;
-                playing: entry.state == RowState.playing;
+                playing: entry.state == RowState.playing || entry.id == root.playing-id;
+                selected: entry.state == RowState.selected;
                 title: entry.title;
                 detail: entry.detail;
                 note: entry.length;
@@ -319,6 +359,21 @@ export component TracksScreen inherits PageSurface {
                     root.menu-clicked(index);
                 }
             }
+        }
+    }
+
+    if root.selected-count != "": SelectionBar {
+        form: root.form;
+        offers: SelectionOffer.menu;
+        count: root.selected-count;
+        width: self.preferred-width;
+        x: (root.width - self.width) / 2 + (root.phone ? 0px : (Exception.size-240 + Theme.spacing-1) / 2);
+        y: root.height - self.height - (root.phone ? Theme.spacing-136 + Theme.spacing-16 : Exception.size-80 + Theme.spacing-24);
+        menu-clicked => {
+            root.selection-menu-clicked();
+        }
+        cleared => {
+            root.selection-cleared();
         }
     }
 
@@ -391,7 +446,7 @@ export component TracksScreen inherits PageSurface {
                     root.add-to-playlist-clicked();
                 }
             }
-            MenuEntry {
+            if ServerState.has-tags: MenuEntry {
                 label: @tr("Tags");
                 triggered => {
                     root.tags-clicked();
@@ -407,6 +462,77 @@ export component TracksScreen inherits PageSurface {
                 label: @tr("Select");
                 triggered => {
                     root.select-clicked();
+                }
+            }
+        }
+    }
+
+    if !root.phone && root.menu == TracksMenu.playlists: FloatingMenu {
+        anchor-x: root.menu-x;
+        anchor-y: root.menu-y;
+        room-width: root.width;
+        room-height: root.height;
+        width: Exception.size-240;
+        ChoiceLines {
+            form: root.form;
+            choices: root.choices;
+            picked(index) => {
+                root.choice-picked(index);
+            }
+        }
+    }
+
+    if root.phone && root.menu == TracksMenu.playlists: Sheet {
+        width: root.width;
+        height: root.height;
+        dismissed => {
+            root.menu-dismissed();
+        }
+        SheetHeading {
+            title: @tr("Add to playlist");
+        }
+        ChoiceLines {
+            form: Form.phone;
+            choices: root.choices;
+            picked(index) => {
+                root.choice-picked(index);
+            }
+        }
+    }
+
+    if !root.phone && root.menu == TracksMenu.rating: FloatingMenu {
+        anchor-x: root.menu-x;
+        anchor-y: root.menu-y;
+        room-width: root.width;
+        room-height: root.height;
+        width: Exception.size-240;
+        HorizontalLayout {
+            alignment: center;
+            StarRating {
+                rating: root.menu-rating;
+                rated(stars) => {
+                    root.rating-picked(stars);
+                }
+            }
+        }
+    }
+
+    if root.phone && root.menu == TracksMenu.rating: Sheet {
+        width: root.width;
+        height: root.height;
+        dismissed => {
+            root.menu-dismissed();
+        }
+        SheetHeading {
+            title: @tr("Rate");
+        }
+        HorizontalLayout {
+            alignment: center;
+            StarRating {
+                phone: true;
+                rating: root.menu-rating;
+                rated(stars) => {
+                    root.rating-picked(stars);
                 }
             }
         }
@@ -517,7 +643,7 @@ export component TracksScreen inherits PageSurface {
                 root.add-to-playlist-clicked();
             }
         }
-        MenuEntry {
+        if ServerState.has-tags: MenuEntry {
             form: Form.phone;
             label: @tr("Tags");
             triggered => {

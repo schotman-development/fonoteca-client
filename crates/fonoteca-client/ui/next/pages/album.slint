@@ -13,6 +13,8 @@ export global AlbumPage {
     in property <string> names;
     in property <string> facts;
     in property <image> art;
+    // A frame of the album's motion cover, which takes the place of the art while there is one.
+    in property <image> motion;
     in property <string> about;
     in property <string> source-name;
     in property <string> download-icon: "download";
@@ -22,6 +24,8 @@ export global AlbumPage {
     in property <[AlbumCredit]> credits;
     in property <[TileSummary]> similar;
     in property <AlbumMenu> menu;
+    in property <[string]> choices;
+    callback choice-picked(int);
     callback play-clicked();
     callback play-options-clicked();
     callback download-clicked();
@@ -33,9 +37,11 @@ export global AlbumPage {
     callback entry-heart-clicked(int);
     callback entry-menu-clicked(int);
     callback credit-clicked(int);
+    callback credit-menu-clicked(int);
     callback credits-back-clicked();
     callback credits-forward-clicked();
     callback similar-clicked(int);
+    callback similar-menu-clicked(int);
     callback play-next-clicked();
     callback add-to-queue-clicked();
     callback shuffle-now-clicked();
@@ -59,7 +65,7 @@ export component AlbumRoute inherits AlbumScreen {
     title: AlbumPage.title;
     names: AlbumPage.names;
     facts: AlbumPage.facts;
-    art: AlbumPage.art;
+    art: AlbumPage.motion.width > 0 ? AlbumPage.motion : AlbumPage.art;
     about: AlbumPage.about;
     source-name: AlbumPage.source-name;
     download-icon: AlbumPage.download-icon;
@@ -81,9 +87,11 @@ export component AlbumRoute inherits AlbumScreen {
     entry-heart-clicked(row) => { AlbumPage.entry-heart-clicked(row); }
     entry-menu-clicked(row) => { AlbumPage.entry-menu-clicked(row); }
     credit-clicked(row) => { AlbumPage.credit-clicked(row); }
+    credit-menu-clicked(row) => { AlbumPage.credit-menu-clicked(row); }
     credits-back-clicked => { AlbumPage.credits-back-clicked(); }
     credits-forward-clicked => { AlbumPage.credits-forward-clicked(); }
     similar-clicked(row) => { AlbumPage.similar-clicked(row); }
+    similar-menu-clicked(row) => { AlbumPage.similar-menu-clicked(row); }
     play-next-clicked => { AlbumPage.play-next-clicked(); }
     add-to-queue-clicked => { AlbumPage.add-to-queue-clicked(); }
     shuffle-now-clicked => { AlbumPage.shuffle-now-clicked(); }
@@ -94,6 +102,8 @@ export component AlbumRoute inherits AlbumScreen {
     add-to-playlist-clicked => { AlbumPage.add-to-playlist-clicked(); }
     tags-clicked => { AlbumPage.tags-clicked(); }
     menu-dismissed => { AlbumPage.menu-dismissed(); }
+    choices: AlbumPage.choices;
+    choice-picked(index) => { AlbumPage.choice-picked(index); }
 }
 
 export component ClassicalAlbumRoute inherits ClassicalAlbumScreen {
@@ -107,7 +117,7 @@ export component ClassicalAlbumRoute inherits ClassicalAlbumScreen {
     title: AlbumPage.title;
     names: AlbumPage.names;
     facts: AlbumPage.facts;
-    art: AlbumPage.art;
+    art: AlbumPage.motion.width > 0 ? AlbumPage.motion : AlbumPage.art;
     download-icon: AlbumPage.download-icon;
     entries: AlbumPage.entries;
 

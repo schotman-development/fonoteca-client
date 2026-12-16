@@ -21,6 +21,7 @@ export global HomePage {
     in-out property <int> ranking-page;
     in property <[BannerEntry]> created-for-you;
     callback tile-clicked(HomeShelf, int);
+    callback tile-menu-clicked(HomeShelf, int);
     callback see-all-clicked(HomeShelf);
     callback refresh-clicked(HomeShelf);
     callback ranking-clicked(int, int);
@@ -53,6 +54,7 @@ export component HomeRoute inherits HomeScreen {
     created-for-you: HomePage.created-for-you;
 
     tile-clicked(shelf, index) => { HomePage.tile-clicked(shelf, index); }
+    tile-menu-clicked(shelf, index) => { HomePage.tile-menu-clicked(shelf, index); }
     see-all-clicked(shelf) => { HomePage.see-all-clicked(shelf); }
     refresh-clicked(shelf) => { HomePage.refresh-clicked(shelf); }
     ranking-clicked(ranking, index) => { HomePage.ranking-clicked(ranking, index); }

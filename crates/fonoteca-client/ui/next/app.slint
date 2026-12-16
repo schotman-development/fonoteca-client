@@ -1,20 +1,26 @@
 import { Palette } from "std-widgets.slint";
 import { Theme } from "../design/theme.slint";
 import { Margins } from "../design/margins.slint";
+import { PageKey, PageKeys } from "../design/scroll.slint";
 import { Form } from "../design/overlays.slint";
 import { ToastLayer } from "../design/screens/downloads-dialogs-toast/toast.slint";
 import { Chrome } from "chrome.slint";
 import { SharedChrome } from "../design/frame.slint";
 import { Step } from "route.slint";
 import { Routes } from "routes.slint";
+import { ActionMenu, ActionRoute, ActionShape } from "menu.slint";
 import { OnboardingRoute } from "pages/onboarding.slint";
 
 export { Chrome } from "chrome.slint";
+export { PageKey, PageKeys } from "../design/scroll.slint";
 export { SharedChrome } from "../design/frame.slint";
+export { ServerState } from "../design/chrome.slint";
 export { Route, Step } from "route.slint";
+export { ActionMenu, ActionLine, ActionShape } from "menu.slint";
 export { AccountPage } from "pages/account.slint";
 export { AlbumPage, AlbumEntry, AlbumCredit, AlbumMenu } from "pages/album.slint";
 export { AlbumsPage } from "pages/albums.slint";
+export { FilterEditor } from "../design/screens/albums/filters.slint";
 export { ArtistsPage } from "pages/artists.slint";
 export { BookletPage } from "pages/booklet.slint";
 export { ArtistPage, ArtistTab, ArtistFact, TopTrack, TileSection } from "pages/artist.slint";
@@ -28,6 +34,7 @@ export { HubsPage, BrowseCounts, LibraryCounts } from "pages/hubs.slint";
 export { OnboardingPage, FoundServer, ServerSearch, SignInMethod } from "pages/onboarding.slint";
 export { PlayerPage } from "pages/player.slint";
 export { PlaylistsPage, PlaylistPage, PlaylistsMenu, PlaylistMenu, PlaylistDialog, PlaylistColumn, PlaylistSong, SmartPlaylistPage, SmartRule } from "pages/playlists.slint";
+export { TileDrag } from "../design/media.slint";
 export { RadioPage, Station, StationShelfData, LanguageChoice } from "pages/radio.slint";
 export { SearchPage, SearchSection, TrackResult, CompositionResult } from "pages/search.slint";
 export { SettingsPage } from "pages/settings.slint";
@@ -74,9 +81,29 @@ export component AppWindow inherits Window {
         focus-on-tab-navigation: false;
         init => { self.focus(); }
         key-pressed(event) => {
-            if event.text == Key.Escape {
+            if event.text == Key.Escape || event.text == Key.Back {
                 Chrome.escape();
                 return accept;
+            }
+            if event.text == Key.F5 || (event.modifiers.control && (event.text == "r" || event.text == "\u{12}")) {
+                Chrome.refresh();
+                return accept;
+            }
+            // A page scrolls by keys only when nothing is open over it and nothing takes the key.
+            if Chrome.step == Step.done && ActionMenu.shape == ActionShape.none {
+                let key = event.text == Key.DownArrow ? PageKey.line-down
+                    : event.text == Key.UpArrow ? PageKey.line-up
+                    : event.text == Key.PageDown || (event.text == Key.Space && !event.modifiers.shift) ? PageKey.page-down
+                    : event.text == Key.PageUp || (event.text == Key.Space && event.modifiers.shift) ? PageKey.page-up
+                    : event.text == Key.Home ? PageKey.top
+                    : event.text == Key.End ? PageKey.bottom
+                    : PageKey.line-down;
+                let is-scroll-key = event.text == Key.DownArrow || event.text == Key.UpArrow || event.text == Key.PageDown || event.text == Key.PageUp || event.text == Key.Space || event.text == Key.Home || event.text == Key.End;
+                if is-scroll-key {
+                    PageKeys.key = key;
+                    PageKeys.presses += 1;
+                    return accept;
+                }
             }
             return reject;
         }
@@ -89,6 +116,11 @@ export component AppWindow inherits Window {
             width: root.width;
             height: root.height;
         }
+    }
+
+    if ActionMenu.shape != ActionShape.none: ActionRoute {
+        width: root.width;
+        height: root.height;
     }
 
     if Chrome.toast-message != "": ToastLayer {

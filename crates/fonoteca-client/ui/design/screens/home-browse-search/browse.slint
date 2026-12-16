@@ -1,5 +1,5 @@
 // Client/Browse · Phone: the places that are not the library itself.
-import { SidebarPage, BottomBarPage } from "../../chrome.slint";
+import { SidebarPage, BottomBarPage, ServerState } from "../../chrome.slint";
 import { Form } from "../../overlays.slint";
 import { Shell } from "shell.slint";
 import { HubEntry, HubList } from "hub-list.slint";
@@ -16,21 +16,29 @@ export component BrowseScreen inherits Shell {
     in property <BrowseCounts> counts;
     callback place-clicked(SidebarPage);
 
-    private property <[HubEntry]> entries: [
+    private property <[HubEntry]> all-entries: [
         { icon: "genre", title: "Genres", note: root.counts.genres },
         { icon: "tag", title: "Tags", note: root.counts.tags },
         { icon: "radio", title: "Radio", note: root.counts.radio },
         { icon: "history", title: "History", note: root.counts.history },
         { icon: "download", title: "Downloads", note: root.counts.downloads },
     ];
-    private property <[SidebarPage]> places: [SidebarPage.genres, SidebarPage.tags, SidebarPage.radio, SidebarPage.history, SidebarPage.downloads];
+    private property <[SidebarPage]> all-places: [SidebarPage.genres, SidebarPage.tags, SidebarPage.radio, SidebarPage.history, SidebarPage.downloads];
+    private property <[HubEntry]> untagged-entries: [
+        { icon: "genre", title: "Genres", note: root.counts.genres },
+        { icon: "radio", title: "Radio", note: root.counts.radio },
+        { icon: "history", title: "History", note: root.counts.history },
+        { icon: "download", title: "Downloads", note: root.counts.downloads },
+    ];
+    private property <[SidebarPage]> untagged-places: [SidebarPage.genres, SidebarPage.radio, SidebarPage.history, SidebarPage.downloads];
+    private property <[SidebarPage]> places: ServerState.has-tags ? root.all-places : root.untagged-places;
 
     form: Form.phone;
     bottom-bar-page: BottomBarPage.browse;
 
     HubList {
         title: "Browse";
-        entries: root.entries;
+        entries: ServerState.has-tags ? root.all-entries : root.untagged-entries;
         entry-clicked(index) => {
             root.place-clicked(root.places[index]);
         }

@@ -4,7 +4,7 @@
 // page; a phone's is a sheet of its own.
 import { Theme } from "../../theme.slint";
 import { Exception, Ink } from "../../exceptions.slint";
-import { PageSurface, VerticalRule } from "../../chrome.slint";
+import { PageSurface, PanelSurface, VerticalRule } from "../../chrome.slint";
 import { Form, MenuEntry, MenuEntryKind, SelectionBar, SelectionOffer, SheetHandle } from "../../overlays.slint";
 import { QueueRowKind, QueueRowState, QueueRow, QueueMovementRow, QueueHeading, QueuePanelHeader, QueueInsertionLine, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
 import { Cover } from "../../media.slint";
@@ -172,6 +172,8 @@ component QueueActions inherits VerticalLayout {
 
 export component QueueScreen inherits PageSurface {
     in property <Form> form: Form.desktop;
+    // Whether the host shows the page the queue was opened over, and this draws the panel alone.
+    in property <bool> over-page;
     in property <[string]> playlists;
     in property <PlayingTrack> playing-track;
     in property <[QueueEntry]> entries;
@@ -220,8 +222,10 @@ export component QueueScreen inherits PageSurface {
     private property <length> desktop-panel-x: root.width - root.desktop-panel-width;
     private property <length> selection-bar-y: root.height - Exception.size-80 - Theme.size-48 - Theme.spacing-24;
 
+    background: root.over-page ? transparent : Theme.surface-page;
+
     // The page the queue was opened over is left to the host: a conditional element cannot hold @children.
-    if !root.phone: Shell {
+    if !root.phone && !root.over-page: Shell {
         width: root.width;
         height: root.height;
         playlists: root.playlists;
@@ -238,7 +242,7 @@ export component QueueScreen inherits PageSurface {
         height: root.height - Exception.size-80;
         VerticalRule { }
         // Named for the layout test, which looks past what the panel covers.
-        queue-panel := PageSurface {
+        queue-panel := PanelSurface {
             VerticalLayout {
                 QueuePanelHeader {
                     clear-clicked => {

@@ -10,6 +10,7 @@ import { TileArtwork } from "../../media.slint";
 import { Shell, CommandGroup } from "shell.slint";
 import { TileSummary } from "../../media.slint";
 import { TileShelf } from "../../rows.slint";
+import { PageScroll } from "../../scroll.slint";
 
 export struct TrackResult {
     title: string,
@@ -34,6 +35,7 @@ component ResultTiles inherits VerticalLayout {
     in property <[TileSummary]> tiles;
     in property <TileArtwork> artwork: TileArtwork.cover;
     callback tile-clicked(int);
+    callback menu-clicked(int);
 
     in property <length> side;
     padding-left: root.side;
@@ -47,12 +49,15 @@ component ResultTiles inherits VerticalLayout {
         has-refresh: false;
         has-arrows: false;
         tile-clicked(index) => { root.tile-clicked(index); }
+        menu-clicked(index) => { root.menu-clicked(index); }
     }
 }
 
-component SearchResults inherits Flickable {
+component SearchResults inherits PageScroll {
     in property <Form> form;
     in property <string> query;
+    // Nothing matching is said only once the answers are in.
+    in property <bool> loading;
     in property <[TileSummary]> artists;
     in property <[TileSummary]> albums;
     in property <[TrackResult]> tracks;
@@ -62,6 +67,7 @@ component SearchResults inherits Flickable {
     in property <[TileSummary]> saved-stations;
     in property <[TileSummary]> radio-directory;
     callback tile-clicked(SearchSection, int);
+    callback tile-menu-clicked(SearchSection, int);
     callback track-clicked(int);
     callback track-menu-clicked(int);
     callback track-loved-toggled(int);
@@ -71,7 +77,7 @@ component SearchResults inherits Flickable {
 
     private property <bool> is-phone: root.form == Form.phone;
     private property <Form> row-form: root.is-phone ? Form.phone : Form.desktop;
-    private property <bool> nothing-found: root.query != "" && root.artists.length + root.albums.length + root.tracks.length + root.composers.length + root.compositions.length + root.playlists.length + root.saved-stations.length + root.radio-directory.length == 0;
+    private property <bool> nothing-found: !root.loading && root.query != "" && root.artists.length + root.albums.length + root.tracks.length + root.composers.length + root.compositions.length + root.playlists.length + root.saved-stations.length + root.radio-directory.length == 0;
     private property <length> section-side: root.is-phone ? Theme.spacing-16 : Margins.page;
 
     vertical-stretch: 1;
@@ -92,8 +98,8 @@ component SearchResults inherits Flickable {
                 message: "Nothing matches.";
             }
         }
-        if root.artists.length > 0: ResultTiles { form: root.form; side: root.section-side; title: "Artists"; tiles: root.artists; artwork: TileArtwork.person; tile-clicked(index) => { root.tile-clicked(SearchSection.artists, index); } }
-        if root.albums.length > 0: ResultTiles { form: root.form; side: root.section-side; title: "Albums"; tiles: root.albums; tile-clicked(index) => { root.tile-clicked(SearchSection.albums, index); } }
+        if root.artists.length > 0: ResultTiles { form: root.form; side: root.section-side; title: "Artists"; tiles: root.artists; artwork: TileArtwork.person; tile-clicked(index) => { root.tile-clicked(SearchSection.artists, index); } menu-clicked(index) => { root.tile-menu-clicked(SearchSection.artists, index); } }
+        if root.albums.length > 0: ResultTiles { form: root.form; side: root.section-side; title: "Albums"; tiles: root.albums; tile-clicked(index) => { root.tile-clicked(SearchSection.albums, index); } menu-clicked(index) => { root.tile-menu-clicked(SearchSection.albums, index); } }
         if root.tracks.length > 0: VerticalLayout {
             VerticalLayout {
                 padding-left: root.section-side;
@@ -175,6 +181,7 @@ component SearchResults inherits Flickable {
 }
 
 export component SearchScreen inherits Shell {
+    in property <bool> loading;
     in property <[TileSummary]> artists;
     in property <[TileSummary]> albums;
     in property <[TrackResult]> tracks;
@@ -184,6 +191,7 @@ export component SearchScreen inherits Shell {
     in property <[TileSummary]> saved-stations;
     in property <[TileSummary]> radio-directory;
     callback tile-clicked(SearchSection, int);
+    callback tile-menu-clicked(SearchSection, int);
     callback track-clicked(int);
     callback track-menu-clicked(int);
     callback track-loved-toggled(int);
@@ -222,6 +230,7 @@ export component SearchScreen inherits Shell {
     SearchResults {
         form: root.form;
         query: root.query;
+        loading: root.loading;
         artists: root.artists;
         albums: root.albums;
         tracks: root.tracks;
@@ -231,6 +240,7 @@ export component SearchScreen inherits Shell {
         saved-stations: root.saved-stations;
         radio-directory: root.radio-directory;
         tile-clicked(section, index) => { root.tile-clicked(section, index); }
+        tile-menu-clicked(section, index) => { root.tile-menu-clicked(section, index); }
         track-clicked(index) => { root.track-clicked(index); }
         track-menu-clicked(index) => { root.track-menu-clicked(index); }
         track-loved-toggled(index) => { root.track-loved-toggled(index); }

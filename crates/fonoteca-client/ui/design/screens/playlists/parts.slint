@@ -13,6 +13,7 @@ import { RowState, SortDirection, ColumnAlign, TableHeader, ColumnHeading, Table
 import { MediaTile, TileArtwork, TileForm, BadgeMeaning } from "../../media.slint";
 import { PlayingTrack } from "../albums.slint";
 import { FloatingMenu, Scrim } from "../../overlays.slint";
+import { PageScroll } from "../../scroll.slint";
 
 export { PlayingTrack }
 
@@ -21,6 +22,8 @@ export struct MenuItem {
     label: string,
     kind: MenuEntryKind,
     submenu-open: bool,
+    // Left out of the menu; its place stays, so the lines after it keep their numbers.
+    hidden: bool,
 }
 
 // The page frame with the Playlists page lit; the children are what scrolls.
@@ -47,7 +50,7 @@ export component PlaylistsPage inherits PageSurface {
         sidebar-page: SidebarPage.playlists;
         bottom-bar-page: BottomBarPage.library;
         can-go-back: true;
-        scroller := Flickable {
+        scroller := PageScroll {
             vertical-stretch: 1;
             // Left to itself the height that scrolls lags behind children that arrive later.
             content-height: column.height;
@@ -68,13 +71,15 @@ export component ActionLines inherits VerticalLayout {
     in property <[MenuItem]> items;
     callback picked(int);
 
-    for item[index] in root.items: MenuEntry {
-        form: root.form;
-        kind: item.kind;
-        label: item.label;
-        submenu-open: item.submenu-open;
-        triggered => {
-            root.picked(index);
+    for item[index] in root.items: VerticalLayout {
+        if !item.hidden: MenuEntry {
+            form: root.form;
+            kind: item.kind;
+            label: item.label;
+            submenu-open: item.submenu-open;
+            triggered => {
+                root.picked(index);
+            }
         }
     }
 }

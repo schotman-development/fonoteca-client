@@ -625,9 +625,15 @@ export component RuleRow inherits GridLayout {
 export component PhoneRule inherits VerticalLayout {
     in property <string> field;
     in property <string> operator;
+    // The comparison takes no value, so the box is left out.
+    in property <bool> valueless;
+    // The value shows and opens a list when pressed, instead of being typed.
+    in property <bool> opens-picker;
+    in property <string> placeholder;
     in-out property <string> value;
     callback field-clicked();
     callback operator-clicked();
+    callback value-clicked();
     callback removed();
 
     spacing: Theme.spacing-8;
@@ -638,7 +644,10 @@ export component PhoneRule inherits VerticalLayout {
         FieldSelect { form: Form.phone; text: root.operator; horizontal-stretch: 1; clicked => { root.operator-clicked(); } }
     }
     HorizontalLayout {
-        Rectangle {
+        if root.valueless: Rectangle {
+            horizontal-stretch: 1;
+        }
+        if !root.valueless: Rectangle {
             background: Theme.surface-field;
             border-radius: Theme.radius-8;
             border-color: Theme.border-default;
@@ -649,8 +658,16 @@ export component PhoneRule inherits VerticalLayout {
                 padding-right: Exception.spacing-13;
                 padding-top: Theme.spacing-12;
                 padding-bottom: Theme.spacing-12;
-                FieldInput { text <=> root.value; font-size: Theme.font-size-16; }
+                if !root.opens-picker: FieldInput { text <=> root.value; placeholder: root.placeholder; font-size: Theme.font-size-16; }
+                if root.opens-picker: Text {
+                    text: root.value == "" ? root.placeholder : root.value;
+                    color: root.value == "" ? Theme.text-tertiary : Theme.text-primary;
+                    font-size: Theme.font-size-16;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
             }
+            if root.opens-picker: TouchArea { clicked => { root.value-clicked(); } }
         }
         Rectangle {
             width: Theme.size-48;
@@ -807,6 +824,9 @@ component ScrollingContent inherits Flickable {
 // The raised box of a floating menu, a picker or editor, a phone sheet (rounded at its top only)
 // or a dialog (rounder, no hairline). It answers clicks itself, so a click inside never reaches
 // the Scrim behind it.
+// A transparent layer the size of a page, which floating boxes are placed on by x and y.
+export component FloatingLayer inherits Rectangle { }
+
 export component Panel inherits Rectangle {
     in property <bool> floating;
     in property <bool> sheet;
@@ -1036,7 +1056,7 @@ export component Toast inherits Rectangle {
     private property <bool> phone: root.form == Form.phone;
     private property <bool> failed: root.meaning == ToastMeaning.error;
     // A name in the message is cut once the toast is as wide as an error's.
-    private property <length> widest: root.phone ? Theme.size-380 : Theme.size-372;
+    private property <length> widest: root.phone ? Theme.size-380 : Theme.size-403;
     private property <float> phase: mod(animation-tick() / 1s, 1);
 
     height: root.failed ? row.preferred-height : root.phone ? Theme.size-48 : Theme.size-40;

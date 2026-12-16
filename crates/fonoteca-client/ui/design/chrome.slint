@@ -10,6 +10,18 @@ import { Button, ButtonKind, ButtonSize, BottomBarItem } from "actions.slint";
 import { Form, CommandCenter, FieldSelect, TextField } from "overlays.slint";
 import { Cover, CoverShape, Mosaic, SkeletonLine } from "media.slint";
 
+// What the server offers and whether it answers, which the sidebar, the hubs, Home, the menus and
+// the frame follow. All is offered until the app says otherwise.
+export global ServerState {
+    in property <bool> has-compositions: true;
+    in property <bool> has-tags: true;
+    in property <bool> has-playlist-folders: true;
+    in property <bool> has-smart-playlists: true;
+    // Why the server isn't there, empty while it answers.
+    in property <string> problem;
+    callback try-again();
+}
+
 // A layout that keeps its child at its own height, in the middle of a row.
 component Middle inherits VerticalLayout {
     alignment: center;
@@ -19,6 +31,11 @@ component Middle inherits VerticalLayout {
 // The page colour behind a screen. A screen inherits this instead of Rectangle, which screens may not use.
 export component PageSurface inherits Rectangle {
     background: Theme.surface-page;
+}
+
+// A page surface that keeps a press from reaching what lies under it, as a side panel's does.
+export component PanelSurface inherits PageSurface {
+    TouchArea { }
 }
 
 // The line between the sidebar and the page.
@@ -260,6 +277,19 @@ export component Sidebar inherits Rectangle {
         { icon: "work", label: "Compositions", page: SidebarPage.compositions },
         { icon: "folder", label: "Folders", page: SidebarPage.folders },
     ];
+    private property <[SidebarEntry]> untagged-browse-entries: [
+        { icon: "home", label: "Home", page: SidebarPage.home },
+        { icon: "genre", label: "Genres", page: SidebarPage.genres },
+        { icon: "radio", label: "Radio", page: SidebarPage.radio },
+        { icon: "history", label: "History", page: SidebarPage.history },
+        { icon: "download", label: "Downloads", page: SidebarPage.downloads },
+    ];
+    private property <[SidebarEntry]> plain-library-entries: [
+        { icon: "album", label: "Albums", page: SidebarPage.albums },
+        { icon: "artist", label: "Artists", page: SidebarPage.artists },
+        { icon: "track", label: "Tracks", page: SidebarPage.tracks },
+        { icon: "folder", label: "Folders", page: SidebarPage.folders },
+    ];
 
     // Fixed, so a layout never stretches it past the drawn 240.
     min-width: Exception.size-240;
@@ -276,7 +306,7 @@ export component Sidebar inherits Rectangle {
 
             SidebarBrand { }
             SidebarGroupHeading { label: "Browse"; }
-            for entry in root.browse-entries: NavItem {
+            for entry in ServerState.has-tags ? root.browse-entries : root.untagged-browse-entries: NavItem {
                 icon: entry.icon;
                 label: entry.label;
                 active: root.current-page == entry.page;
@@ -286,7 +316,7 @@ export component Sidebar inherits Rectangle {
             }
             Rectangle { height: Theme.size-12; }
             SidebarGroupHeading { label: "Library"; }
-            for entry in root.library-entries: NavItem {
+            for entry in ServerState.has-compositions ? root.library-entries : root.plain-library-entries: NavItem {
                 icon: entry.icon;
                 label: entry.label;
                 active: root.current-page == entry.page;
@@ -1097,6 +1127,40 @@ export component EmptyState inherits VerticalLayout {
         font-size: root.form == Form.phone ? Theme.font-size-16 : Theme.font-size-15;
         horizontal-alignment: center;
         wrap: word-wrap;
+    }
+}
+
+// The line over every page while the server doesn't answer and the pages show what was kept.
+export component OfflineLine inherits HorizontalLayout {
+    callback try-again();
+
+    padding: Theme.spacing-12;
+    padding-left: Margins.page;
+    padding-right: Margins.page;
+    spacing: Theme.spacing-12;
+
+    Middle {
+        Icon {
+            name: "server-off";
+            size: Theme.size-20;
+            colour: Theme.text-tertiary;
+        }
+    }
+    Text {
+        horizontal-stretch: 1;
+        text: ServerState.problem;
+        wrap: word-wrap;
+        color: Theme.text-secondary;
+        font-size: Theme.font-size-15;
+        vertical-alignment: center;
+    }
+    Button {
+        kind: ButtonKind.primary;
+        size: ButtonSize.medium;
+        label: "Try again";
+        clicked => {
+            root.try-again();
+        }
     }
 }
 

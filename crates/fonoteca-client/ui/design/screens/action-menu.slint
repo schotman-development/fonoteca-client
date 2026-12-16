@@ -1,0 +1,164 @@
+// The menu, the question and the song details that hang over any page: what a "..." button opens
+// where the page's own design draws no menu. Composed from base components only.
+import { Theme } from "../theme.slint";
+import { Exception } from "../exceptions.slint";
+import { Form, MenuEntry, MenuEntryKind, MenuHeading, MenuTick, FloatingMenu, Sheet, SheetHeading, Scrim, DialogAction } from "../overlays.slint";
+import { StarRating } from "../actions.slint";
+import { PageSurface } from "../chrome.slint";
+import { TagDialog } from "genres-tags-folders/dialog.slint";
+import { TrackDetails, TrackDetailsLayer } from "tracks/details.slint";
+
+export { TrackDetails }
+
+export struct ActionLine {
+    label: string,
+    kind: MenuEntryKind,
+    // A line that is on or off, such as a tag the songs carry.
+    tick: bool,
+    checked: bool,
+}
+
+export enum ActionShape { none, menu, question, details }
+
+component ActionLines inherits VerticalLayout {
+    in property <Form> form;
+    in property <[ActionLine]> lines;
+    // Negative where there are no stars to press.
+    in property <int> stars;
+    callback picked(int);
+    callback rated(int);
+
+    if root.stars >= 0: HorizontalLayout {
+        alignment: center;
+        StarRating {
+            rating: root.stars;
+            phone: root.form == Form.phone;
+            rated(stars) => {
+                root.rated(stars);
+            }
+        }
+    }
+    for line[index] in root.lines: VerticalLayout {
+        if line.tick: MenuTick {
+            form: root.form;
+            label: line.label;
+            checked: line.checked;
+            toggled => {
+                root.picked(index);
+            }
+        }
+        if !line.tick: MenuEntry {
+            form: root.form;
+            kind: line.kind;
+            label: line.label;
+            triggered => {
+                root.picked(index);
+            }
+        }
+    }
+}
+
+export component ActionLayer inherits PageSurface {
+    in property <Form> form;
+    in property <ActionShape> shape;
+    in property <string> title;
+    in property <[ActionLine]> lines;
+    in property <int> stars: -1;
+    // Hung from the foot of the window, where the player bar is.
+    in property <bool> low;
+    in property <string> note;
+    in property <bool> has-name-field;
+    in-out property <string> name;
+    in property <DialogAction> action;
+    in property <string> action-label;
+    in property <TrackDetails> details;
+    callback picked(int);
+    callback rated(int);
+    callback confirmed();
+    callback dismissed();
+    callback field-clicked(int);
+
+    background: transparent;
+
+    if root.shape == ActionShape.menu && root.form == Form.desktop: Scrim {
+        width: parent.width;
+        height: parent.height;
+        background: transparent;
+        dismissed => {
+            root.dismissed();
+        }
+        FloatingMenu {
+            anchor-x: parent.width - Exception.size-240 - Theme.spacing-80;
+            anchor-y: root.low ? parent.height : Theme.size-52 + Theme.size-112;
+            room-width: parent.width;
+            room-height: parent.height - (root.low ? Exception.size-80 : 0px);
+            width: Exception.size-240;
+            VerticalLayout {
+                MenuHeading {
+                    label: root.title;
+                }
+                ActionLines {
+                    form: Form.desktop;
+                    lines: root.lines;
+                    stars: root.stars;
+                    picked(index) => {
+                        root.picked(index);
+                    }
+                    rated(stars) => {
+                        root.rated(stars);
+                    }
+                }
+            }
+        }
+    }
+    if root.shape == ActionShape.menu && root.form == Form.phone: Sheet {
+        width: parent.width;
+        height: parent.height;
+        dismissed => {
+            root.dismissed();
+        }
+        SheetHeading {
+            title: root.title;
+        }
+        ActionLines {
+            form: Form.phone;
+            lines: root.lines;
+            stars: root.stars;
+            picked(index) => {
+                root.picked(index);
+            }
+            rated(stars) => {
+                root.rated(stars);
+            }
+        }
+    }
+    if root.shape == ActionShape.question: TagDialog {
+        width: parent.width;
+        height: parent.height;
+        form: root.form;
+        title: root.title;
+        note: root.note;
+        has-name-field: root.has-name-field;
+        name <=> root.name;
+        action: root.action;
+        action-label: root.action-label;
+        confirmed => {
+            root.confirmed();
+        }
+        cancelled => {
+            root.dismissed();
+        }
+    }
+    if root.shape == ActionShape.details: TrackDetailsLayer {
+        width: parent.width;
+        height: parent.height;
+        form: root.form;
+        details: root.details;
+        field-clicked(index) => {
+            root.field-clicked(index);
+        }
+        closed => {
+            root.dismissed();
+        }
+    }
+}

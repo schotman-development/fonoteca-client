@@ -7,6 +7,7 @@ import { SidebarPage, BottomBarPage, RecordHeader, RecordPicture } from "../../c
 import { Form } from "../../overlays.slint";
 import { RowState, PerformanceRow } from "../../rows.slint";
 import { Shell } from "../home-browse-search/shell.slint";
+import { PageScroll } from "../../scroll.slint";
 
 export struct PerformanceEntry {
     album: string,
@@ -36,7 +37,7 @@ export component CompositionScreen inherits Shell {
     sidebar-page: SidebarPage.compositions;
     bottom-bar-page: BottomBarPage.library;
 
-    flick := Flickable {
+    flick := PageScroll {
         content-height: page.preferred-height;
         content-width: self.width;
 

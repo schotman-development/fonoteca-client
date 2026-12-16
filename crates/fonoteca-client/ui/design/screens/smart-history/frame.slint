@@ -8,6 +8,7 @@ import { Form } from "../../overlays.slint";
 import { PageSurface, Sidebar, SidebarPage, TopBar, PhoneTopBar, BottomBar, BottomBarPage, Trail, Breadcrumb, VerticalRule } from "../../chrome.slint";
 import { PlayerBar, MiniPlayer } from "../../player.slint";
 import { PlayingTrack } from "../albums.slint";
+import { PageScroll } from "../../scroll.slint";
 
 export component SmartHistoryFrame inherits PageSurface {
     in property <Form> form <=> frame.form;
@@ -39,7 +40,7 @@ export component SmartHistoryFrame inherits PageSurface {
         bottom-bar-page: BottomBarPage.browse;
         can-go-back: true;
 
-        scroller := Flickable {
+        scroller := PageScroll {
             vertical-stretch: 1;
             // A scrolling area takes its size from what it holds, so it would be as narrow as the page's widest line.
             width: root.page-width;

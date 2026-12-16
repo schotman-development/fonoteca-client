@@ -262,6 +262,7 @@ component Shelves inherits VerticalLayout {
     in property <[TileSection]> sections;
     callback tile-clicked(int, int);
     callback see-all-clicked(int);
+    callback menu-clicked(int, int);
 
     private property <bool> is-phone: root.form == Form.phone;
 
@@ -286,6 +287,9 @@ component Shelves inherits VerticalLayout {
         tile-clicked(index) => {
             root.tile-clicked(section-index, index);
         }
+        menu-clicked(index) => {
+            root.menu-clicked(section-index, index);
+        }
     }
 }
 
@@ -294,6 +298,7 @@ component Releases inherits VerticalLayout {
     in property <Form> form;
     in property <[TileSection]> sections;
     callback tile-clicked(int, int);
+    callback menu-clicked(int, int);
     callback see-all-clicked(int);
 
     private property <bool> is-phone: root.form == Form.phone;
@@ -310,6 +315,9 @@ component Releases inherits VerticalLayout {
         section: section;
         tile-clicked(index) => {
             root.tile-clicked(section-index, index);
+        }
+        menu-clicked(index) => {
+            root.menu-clicked(section-index, index);
         }
         see-all-clicked => {
             root.see-all-clicked(section-index);
@@ -376,10 +384,13 @@ export component ArtistScreen inherits PageSurface {
     callback show-more-clicked();
     // The kind of shelf is by place: overview shelves first, then the shelves of About.
     callback overview-tile-clicked(int, int);
+    callback overview-menu-clicked(int, int);
     callback overview-see-all-clicked(int);
     callback about-tile-clicked(int, int);
+    callback about-menu-clicked(int, int);
     callback about-see-all-clicked(int);
     callback release-clicked(int, int);
+    callback release-menu-clicked(int, int);
     callback release-see-all-clicked(int);
 
     private property <bool> is-phone: root.form == Form.phone;
@@ -499,6 +510,9 @@ export component ArtistScreen inherits PageSurface {
             tile-clicked(section, index) => {
                 root.overview-tile-clicked(section, index);
             }
+            menu-clicked(section, index) => {
+                root.overview-menu-clicked(section, index);
+            }
             see-all-clicked(section) => {
                 root.overview-see-all-clicked(section);
             }
@@ -519,6 +533,9 @@ export component ArtistScreen inherits PageSurface {
             tile-clicked(section, index) => {
                 root.about-tile-clicked(section, index);
             }
+            menu-clicked(section, index) => {
+                root.about-menu-clicked(section, index);
+            }
             see-all-clicked(section) => {
                 root.about-see-all-clicked(section);
             }
@@ -528,6 +545,9 @@ export component ArtistScreen inherits PageSurface {
             sections: root.release-sections;
             tile-clicked(section, index) => {
                 root.release-clicked(section, index);
+            }
+            menu-clicked(section, index) => {
+                root.release-menu-clicked(section, index);
             }
             see-all-clicked(section) => {
                 root.release-see-all-clicked(section);

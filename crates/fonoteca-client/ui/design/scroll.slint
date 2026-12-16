@@ -1,0 +1,29 @@
+import { Theme } from "theme.slint";
+
+// A key that scrolls the page: the arrows a line, Page Up and Down and Space a page, Home and End
+// to the ends.
+export enum PageKey { line-up, line-down, page-up, page-down, top, bottom }
+
+// The window says which key was pressed and counts the presses, so a repeated key still reaches
+// the page that is scrolling.
+export global PageKeys {
+    in-out property <int> presses;
+    in-out property <PageKey> key;
+}
+
+// What scrolls a whole page, for the keys the window hands on.
+export component PageScroll inherits Flickable {
+    private property <int> presses: PageKeys.presses;
+    private property <length> line: Theme.size-48;
+    private property <length> page: max(self.line, self.height - self.line);
+
+    changed presses => {
+        let by = PageKeys.key == PageKey.line-down ? -self.line
+            : PageKeys.key == PageKey.line-up ? self.line
+            : PageKeys.key == PageKey.page-down ? -self.page
+            : PageKeys.key == PageKey.page-up ? self.page
+            : PageKeys.key == PageKey.top ? self.content-height
+            : -self.content-height;
+        self.content-y = clamp(self.content-y + by, min(0px, self.height - self.content-height), 0px);
+    }
+}

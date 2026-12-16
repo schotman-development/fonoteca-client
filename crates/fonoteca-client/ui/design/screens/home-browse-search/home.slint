@@ -2,7 +2,8 @@
 // played, the listening rankings of a period, ListenBrainz's playlists and the saved stations.
 import { Margins } from "../../margins.slint";
 import { Theme } from "../../theme.slint";
-import { SidebarPage, BottomBarPage } from "../../chrome.slint";
+import { Exception } from "../../exceptions.slint";
+import { SidebarPage, BottomBarPage, ServerState } from "../../chrome.slint";
 import { Form } from "../../overlays.slint";
 import { PageTitle, FigureCard, ShelfHeading, RankedPicture } from "../../rows.slint";
 import { Pill, PhonePill, SlideDots } from "../../actions.slint";
@@ -12,6 +13,7 @@ import { Shell } from "shell.slint";
 import { BannerEntry, RankingEntry, BannerShelf, RankingColumn } from "shelves.slint";
 import { TileSummary } from "../../media.slint";
 import { TileShelf } from "../../rows.slint";
+import { PageScroll } from "../../scroll.slint";
 
 export struct LibraryFigures {
     artists: string,
@@ -37,8 +39,8 @@ component LibraryFigureCards inherits VerticalLayout {
         FigureCard { form: root.row-form; icon: "artist"; value: root.figures.artists; unit: "artists"; }
         FigureCard { form: root.row-form; icon: "album"; value: root.figures.albums; unit: "albums"; }
         FigureCard { form: root.row-form; icon: "track"; value: root.figures.tracks; unit: "tracks"; }
-        FigureCard { form: root.row-form; icon: "composer"; value: root.figures.composers; unit: "composers"; }
-        FigureCard { form: root.row-form; icon: "work"; value: root.figures.compositions; unit: "compositions"; }
+        if ServerState.has-compositions: FigureCard { form: root.row-form; icon: "composer"; value: root.figures.composers; unit: "composers"; }
+        if ServerState.has-compositions: FigureCard { form: root.row-form; icon: "work"; value: root.figures.compositions; unit: "compositions"; }
     }
     // Each row shares the width among its own cards, so none is too narrow for its words.
     if !root.is-two-up && root.is-wrapped: VerticalLayout {
@@ -49,13 +51,22 @@ component LibraryFigureCards inherits VerticalLayout {
             FigureCard { form: root.row-form; icon: "album"; value: root.figures.albums; unit: "albums"; }
             FigureCard { form: root.row-form; icon: "track"; value: root.figures.tracks; unit: "tracks"; }
         }
-        HorizontalLayout {
+        if ServerState.has-compositions: HorizontalLayout {
             spacing: Theme.spacing-16;
             FigureCard { form: root.row-form; icon: "composer"; value: root.figures.composers; unit: "composers"; }
             FigureCard { form: root.row-form; icon: "work"; value: root.figures.compositions; unit: "compositions"; }
         }
     }
-    if root.is-two-up: GridLayout {
+    if root.is-two-up && !ServerState.has-compositions: VerticalLayout {
+        spacing: Theme.spacing-12;
+        HorizontalLayout {
+            spacing: Theme.spacing-12;
+            FigureCard { form: root.row-form; icon: "artist"; value: root.figures.artists; unit: "artists"; }
+            FigureCard { form: root.row-form; icon: "album"; value: root.figures.albums; unit: "albums"; }
+        }
+        FigureCard { form: root.row-form; icon: "track"; value: root.figures.tracks; unit: "tracks"; }
+    }
+    if root.is-two-up && ServerState.has-compositions: GridLayout {
         spacing: Theme.spacing-12;
         Row {
             FigureCard { form: root.row-form; icon: "artist"; value: root.figures.artists; unit: "artists"; }
@@ -71,7 +82,7 @@ component LibraryFigureCards inherits VerticalLayout {
     }
 }
 
-component HomeContent inherits Flickable {
+component HomeContent inherits PageScroll {
     in property <Form> form;
     in property <length> window-width;
     in property <string> title;
@@ -93,6 +104,7 @@ component HomeContent inherits Flickable {
     in-out property <int> ranking-page;
     in property <[BannerEntry]> created-for-you;
     callback tile-clicked(HomeShelf, int);
+    callback tile-menu-clicked(HomeShelf, int);
     callback see-all-clicked(HomeShelf);
     callback refresh-clicked(HomeShelf);
     callback ranking-clicked(int, int);
@@ -106,8 +118,11 @@ component HomeContent inherits Flickable {
 
     vertical-stretch: 1;
     content-height: page.preferred-height;
+    // Empty shelves would otherwise narrow the page, and the frame around it, to the figure cards.
+    max-width: Exception.unbounded;
 
     page := VerticalLayout {
+        width: root.width;
         padding-top: root.is-phone ? Theme.spacing-4 : Theme.spacing-8;
         padding-bottom: root.is-phone ? Theme.spacing-16 : Theme.spacing-24;
         padding-left: root.is-phone ? Theme.spacing-16 : Margins.page;
@@ -136,6 +151,7 @@ component HomeContent inherits Flickable {
             has-refresh: false;
             has-arrows: !root.is-phone;
             tile-clicked(index) => { root.tile-clicked(HomeShelf.recently-added, index); }
+            menu-clicked(index) => { root.tile-menu-clicked(HomeShelf.recently-added, index); }
         }
         TileShelf {
             form: root.form;
@@ -145,6 +161,7 @@ component HomeContent inherits Flickable {
             has-refresh: false;
             has-arrows: !root.is-phone;
             tile-clicked(index) => { root.tile-clicked(HomeShelf.last-played-albums, index); }
+            menu-clicked(index) => { root.tile-menu-clicked(HomeShelf.last-played-albums, index); }
         }
         TileShelf {
             form: root.form;
@@ -154,6 +171,7 @@ component HomeContent inherits Flickable {
             has-refresh: false;
             has-arrows: !root.is-phone;
             tile-clicked(index) => { root.tile-clicked(HomeShelf.top-rated-albums, index); }
+            menu-clicked(index) => { root.tile-menu-clicked(HomeShelf.top-rated-albums, index); }
         }
         TileShelf {
             form: root.form;
@@ -164,6 +182,7 @@ component HomeContent inherits Flickable {
             has-refresh: false;
             has-arrows: !root.is-phone;
             tile-clicked(index) => { root.tile-clicked(HomeShelf.last-listened-artists, index); }
+            menu-clicked(index) => { root.tile-menu-clicked(HomeShelf.last-listened-artists, index); }
         }
         VerticalLayout {
             spacing: Theme.spacing-12;
@@ -242,6 +261,7 @@ component HomeContent inherits Flickable {
             has-arrows: !root.is-phone;
             see-all-clicked => { root.see-all-clicked(HomeShelf.saved-stations); }
             tile-clicked(index) => { root.tile-clicked(HomeShelf.saved-stations, index); }
+            menu-clicked(index) => { root.tile-menu-clicked(HomeShelf.saved-stations, index); }
         }
     }
 }
@@ -264,6 +284,7 @@ export component HomeScreen inherits Shell {
     in-out property <int> ranking-page;
     in property <[BannerEntry]> created-for-you;
     callback tile-clicked(HomeShelf, int);
+    callback tile-menu-clicked(HomeShelf, int);
     callback see-all-clicked(HomeShelf);
     callback refresh-clicked(HomeShelf);
     callback ranking-clicked(int, int);
@@ -291,6 +312,7 @@ export component HomeScreen inherits Shell {
         ranking-page <=> root.ranking-page;
         created-for-you: root.created-for-you;
         tile-clicked(shelf, index) => { root.tile-clicked(shelf, index); }
+        tile-menu-clicked(shelf, index) => { root.tile-menu-clicked(shelf, index); }
         see-all-clicked(shelf) => { root.see-all-clicked(shelf); }
         refresh-clicked(shelf) => { root.refresh-clicked(shelf); }
         ranking-clicked(ranking, index) => { root.ranking-clicked(ranking, index); }

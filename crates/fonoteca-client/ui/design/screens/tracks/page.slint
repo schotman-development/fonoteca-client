@@ -4,6 +4,7 @@ import { Form } from "../../overlays.slint";
 import { PageSurface, SidebarPage, BottomBarPage } from "../../chrome.slint";
 import { PlayingTrack } from "../../player.slint";
 import { PageFrame } from "../../frame.slint";
+import { PageScroll } from "../../scroll.slint";
 
 export component TracksPage inherits PageSurface {
     in property <Form> form <=> frame.form;
@@ -19,6 +20,8 @@ export component TracksPage inherits PageSurface {
     callback sidebar-page-selected <=> frame.page-selected;
     callback bottom-bar-page-selected <=> frame.tab-selected;
     callback playlist-selected <=> frame.playlist-selected;
+    // Scrolled to within a few screens' worth of rows of the foot of what is drawn.
+    callback end-neared();
 
     frame := PageFrame {
         width: root.width;
@@ -27,7 +30,13 @@ export component TracksPage inherits PageSurface {
         bottom-bar-page: BottomBarPage.library;
         can-go-back: true;
 
-        Flickable {
+        flick := PageScroll {
+            property <bool> is-near-end: self.content-height + self.content-y < 3 * self.height;
+            changed is-near-end => {
+                if self.is-near-end {
+                    root.end-neared();
+                }
+            }
             vertical-stretch: 1;
             // Left to itself the Flickable guesses its height without knowing how the rows wrap, and
             // centres the taller page in it, above its own top.

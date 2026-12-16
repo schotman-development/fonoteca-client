@@ -13,6 +13,7 @@ export global ArtistsPage {
     in property <string> sort-label: "Name";
     callback filter-edited(string);
     callback artist-clicked(int);
+    callback artist-menu-clicked(int);
     callback filters-clicked();
     callback sort-clicked();
     callback filter-removed(int);
@@ -37,6 +38,7 @@ export component ArtistsRoute inherits ArtistsScreen {
     sort-label: ArtistsPage.sort-label;
     changed filter-text => { ArtistsPage.filter-edited(self.filter-text); }
     artist-clicked(row) => { ArtistsPage.artist-clicked(row); }
+    artist-menu-clicked(row) => { ArtistsPage.artist-menu-clicked(row); }
     filters-clicked => { ArtistsPage.filters-clicked(); }
     sort-clicked => { ArtistsPage.sort-clicked(); }
     filter-removed(row) => { ArtistsPage.filter-removed(row); }

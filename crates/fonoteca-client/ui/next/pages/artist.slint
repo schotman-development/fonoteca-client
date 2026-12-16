@@ -5,6 +5,7 @@ import { Chrome } from "../chrome.slint";
 export { ArtistTab, ArtistFact, TopTrack, TileSection }
 
 export global ArtistPage {
+    in property <string> source-url;
     in property <ArtistTab> tab: ArtistTab.overview;
     in property <bool> more-open;
     in property <image> banner;
@@ -27,16 +28,18 @@ export global ArtistPage {
     callback more-clicked();
     callback rated(int);
     callback read-more-clicked();
-    callback source-clicked();
     callback track-clicked(int);
     callback track-heart-clicked(int);
     callback track-menu-clicked(int);
     callback show-more-clicked();
     callback overview-tile-clicked(int, int);
+    callback overview-menu-clicked(int, int);
     callback overview-see-all-clicked(int);
     callback about-tile-clicked(int, int);
+    callback about-menu-clicked(int, int);
     callback about-see-all-clicked(int);
     callback release-clicked(int, int);
+    callback release-menu-clicked(int, int);
     callback release-see-all-clicked(int);
 }
 
@@ -69,15 +72,20 @@ export component ArtistRoute inherits ArtistScreen {
     more-clicked => { ArtistPage.more-clicked(); }
     rated(stars) => { ArtistPage.rated(stars); }
     read-more-clicked => { ArtistPage.read-more-clicked(); }
-    source-clicked => { ArtistPage.source-clicked(); }
+    source-clicked => {
+        if ArtistPage.source-url != "" { Platform.open-url(ArtistPage.source-url); }
+    }
     track-clicked(row) => { ArtistPage.track-clicked(row); }
     track-heart-clicked(row) => { ArtistPage.track-heart-clicked(row); }
     track-menu-clicked(row) => { ArtistPage.track-menu-clicked(row); }
     show-more-clicked => { ArtistPage.show-more-clicked(); }
     overview-tile-clicked(section, row) => { ArtistPage.overview-tile-clicked(section, row); }
+    overview-menu-clicked(section, row) => { ArtistPage.overview-menu-clicked(section, row); }
     overview-see-all-clicked(section) => { ArtistPage.overview-see-all-clicked(section); }
     about-tile-clicked(section, row) => { ArtistPage.about-tile-clicked(section, row); }
+    about-menu-clicked(section, row) => { ArtistPage.about-menu-clicked(section, row); }
     about-see-all-clicked(section) => { ArtistPage.about-see-all-clicked(section); }
     release-clicked(section, row) => { ArtistPage.release-clicked(section, row); }
+    release-menu-clicked(section, row) => { ArtistPage.release-menu-clicked(section, row); }
     release-see-all-clicked(section) => { ArtistPage.release-see-all-clicked(section); }
 }

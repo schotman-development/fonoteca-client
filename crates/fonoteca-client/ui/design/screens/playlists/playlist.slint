@@ -6,7 +6,7 @@
 import { Margins } from "../../margins.slint";
 import { Theme } from "../../theme.slint";
 import { Exception } from "../../exceptions.slint";
-import { PageSurface, RecordHeader, RecordPicture } from "../../chrome.slint";
+import { PageSurface, RecordHeader, RecordPicture, ServerState } from "../../chrome.slint";
 import { Form, MenuEntry, MenuEntryKind, SheetHeading, SelectionBar, SelectionOffer } from "../../overlays.slint";
 import { RowState, ColumnsLine, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
 import { PlaylistsPage, PlayingTrack, MenuItem, ActionLines, ChoiceLines, HangingActions, PlaylistDialog, PlaylistDialogLayer, PlaylistActions, PlaylistColumn, PlaylistSong, SongList } from "parts.slint";
@@ -41,6 +41,8 @@ export component PlaylistScreen inherits PageSurface {
     in property <bool> smart;
     in property <[PlaylistColumn]> columns;
     in property <[PlaylistSong]> songs;
+    in property <bool> read-only;
+    in property <bool> fixed;
     in property <bool> selecting;
     in property <string> selected-count;
     in property <PlaylistMenu> menu: PlaylistMenu.none;
@@ -82,6 +84,7 @@ export component PlaylistScreen inherits PageSurface {
     callback go-to-album-clicked();
     callback go-to-artist-clicked();
     callback details-clicked();
+    callback rate-clicked();
     callback remove-from-playlist-clicked();
     callback tags-clicked();
     callback download-song-clicked();
@@ -104,9 +107,9 @@ export component PlaylistScreen inherits PageSurface {
         { label: @tr("Shuffle last"), kind: MenuEntryKind.plain },
     ];
     private property <[MenuItem]> more-items: [
-        { label: @tr("Rename"), kind: MenuEntryKind.plain },
-        { label: @tr("Move to folder"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 1 },
-        { label: @tr("Delete"), kind: MenuEntryKind.danger },
+        { label: @tr("Rename"), kind: MenuEntryKind.plain, hidden: root.read-only },
+        { label: @tr("Move to folder"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 1, hidden: !ServerState.has-playlist-folders },
+        { label: @tr("Delete"), kind: MenuEntryKind.danger, hidden: root.read-only },
     ];
     private property <[MenuItem]> song-items: [
         { label: @tr("Play from here"), kind: MenuEntryKind.plain },
@@ -114,13 +117,13 @@ export component PlaylistScreen inherits PageSurface {
         { label: @tr("Add to queue"), kind: MenuEntryKind.plain },
         { label: @tr("Start radio"), kind: MenuEntryKind.plain },
         { label: @tr("Love"), kind: MenuEntryKind.plain },
-        { label: @tr("Rate"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 5 },
+        { label: @tr("Rate"), kind: MenuEntryKind.submenu },
         { label: @tr("Go to album"), kind: MenuEntryKind.plain },
         { label: @tr("Go to artist"), kind: MenuEntryKind.plain },
         { label: @tr("Details"), kind: MenuEntryKind.plain },
         { label: @tr("Add to playlist"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 9 },
-        { label: @tr("Remove from playlist"), kind: MenuEntryKind.plain },
-        { label: @tr("Tags"), kind: MenuEntryKind.plain },
+        { label: @tr("Remove from playlist"), kind: MenuEntryKind.plain, hidden: root.fixed },
+        { label: @tr("Tags"), kind: MenuEntryKind.plain, hidden: !ServerState.has-tags },
         { label: @tr("Download"), kind: MenuEntryKind.plain },
         { label: @tr("Select"), kind: MenuEntryKind.plain },
     ];
@@ -129,7 +132,7 @@ export component PlaylistScreen inherits PageSurface {
         { label: @tr("Play next"), kind: MenuEntryKind.plain },
         { label: @tr("Add to queue"), kind: MenuEntryKind.plain },
         { label: @tr("Add to playlist"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 3 },
-        { label: @tr("Tags"), kind: MenuEntryKind.plain },
+        { label: @tr("Tags"), kind: MenuEntryKind.plain, hidden: !ServerState.has-tags },
     ];
     private property <[MenuItem]> open-items: root.menu == PlaylistMenu.play ? root.play-items
         : root.menu == PlaylistMenu.more ? root.more-items
@@ -162,7 +165,8 @@ export component PlaylistScreen inherits PageSurface {
             if index == 2 { root.add-to-queue-clicked(); }
             if index == 3 { root.start-radio-clicked(); }
             if index == 4 { root.love-clicked(); }
-            if index == 5 || index == 9 { root.submenu-clicked(index); }
+            if index == 5 { root.rate-clicked(); }
+            if index == 9 { root.submenu-clicked(index); }
             if index == 6 { root.go-to-album-clicked(); }
             if index == 7 { root.go-to-artist-clicked(); }
             if index == 8 { root.details-clicked(); }

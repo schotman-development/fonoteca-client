@@ -1,5 +1,5 @@
 // Client/Library · Phone: the library's own lists.
-import { SidebarPage, BottomBarPage } from "../../chrome.slint";
+import { SidebarPage, BottomBarPage, ServerState } from "../../chrome.slint";
 import { Form } from "../../overlays.slint";
 import { Shell } from "shell.slint";
 import { HubEntry, HubList } from "hub-list.slint";
@@ -18,7 +18,7 @@ export component LibraryScreen inherits Shell {
     in property <LibraryCounts> counts;
     callback place-clicked(SidebarPage);
 
-    private property <[HubEntry]> entries: [
+    private property <[HubEntry]> all-entries: [
         { icon: "playlist", title: "Playlists", note: root.counts.playlists },
         { icon: "album", title: "Albums", note: root.counts.albums },
         { icon: "artist", title: "Artists", note: root.counts.artists },
@@ -27,14 +27,23 @@ export component LibraryScreen inherits Shell {
         { icon: "work", title: "Compositions", note: root.counts.compositions },
         { icon: "folder", title: "Folders", note: root.counts.folders },
     ];
-    private property <[SidebarPage]> places: [SidebarPage.playlists, SidebarPage.albums, SidebarPage.artists, SidebarPage.tracks, SidebarPage.composers, SidebarPage.compositions, SidebarPage.folders];
+    private property <[SidebarPage]> all-places: [SidebarPage.playlists, SidebarPage.albums, SidebarPage.artists, SidebarPage.tracks, SidebarPage.composers, SidebarPage.compositions, SidebarPage.folders];
+    private property <[HubEntry]> plain-entries: [
+        { icon: "playlist", title: "Playlists", note: root.counts.playlists },
+        { icon: "album", title: "Albums", note: root.counts.albums },
+        { icon: "artist", title: "Artists", note: root.counts.artists },
+        { icon: "track", title: "Tracks", note: root.counts.tracks },
+        { icon: "folder", title: "Folders", note: root.counts.folders },
+    ];
+    private property <[SidebarPage]> plain-places: [SidebarPage.playlists, SidebarPage.albums, SidebarPage.artists, SidebarPage.tracks, SidebarPage.folders];
+    private property <[SidebarPage]> places: ServerState.has-compositions ? root.all-places : root.plain-places;
 
     form: Form.phone;
     bottom-bar-page: BottomBarPage.library;
 
     HubList {
         title: "Library";
-        entries: root.entries;
+        entries: ServerState.has-compositions ? root.all-entries : root.plain-entries;
         entry-clicked(index) => {
             root.place-clicked(root.places[index]);
         }

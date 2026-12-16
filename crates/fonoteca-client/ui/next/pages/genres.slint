@@ -11,6 +11,10 @@ export global GenresPage {
     in property <string> totals;
     in property <string> description;
     in property <string> source-name;
+    in property <string> source-url;
+    in property <bool> has-more;
+    in property <bool> all-albums;
+    in property <bool> all-artists;
     in property <[TileSummary]> albums;
     in property <[TileSummary]> artists;
     in property <[TileSummary]> stations;
@@ -19,10 +23,12 @@ export global GenresPage {
     callback genre-clicked(int);
     callback parent-clicked(int);
     callback more-clicked();
-    callback source-clicked();
     callback album-clicked(int);
+    callback album-menu-clicked(int);
     callback artist-clicked(int);
+    callback artist-menu-clicked(int);
     callback station-clicked(int);
+    callback station-menu-clicked(int);
     callback subgenre-clicked(int);
     callback albums-see-all-clicked();
     callback artists-see-all-clicked();
@@ -53,6 +59,9 @@ export component GenreRoute inherits GenreScreen {
     totals: GenresPage.totals;
     description: GenresPage.description;
     source-name: GenresPage.source-name;
+    has-more: GenresPage.has-more;
+    all-albums: GenresPage.all-albums;
+    all-artists: GenresPage.all-artists;
     albums: GenresPage.albums;
     artists: GenresPage.artists;
     stations: GenresPage.stations;
@@ -60,10 +69,15 @@ export component GenreRoute inherits GenreScreen {
 
     parent-clicked(index) => { GenresPage.parent-clicked(index); }
     more-clicked => { GenresPage.more-clicked(); }
-    source-clicked => { GenresPage.source-clicked(); }
+    source-clicked => {
+        if GenresPage.source-url != "" { Platform.open-url(GenresPage.source-url); }
+    }
     album-clicked(index) => { GenresPage.album-clicked(index); }
+    album-menu-clicked(index) => { GenresPage.album-menu-clicked(index); }
     artist-clicked(index) => { GenresPage.artist-clicked(index); }
+    artist-menu-clicked(index) => { GenresPage.artist-menu-clicked(index); }
     station-clicked(index) => { GenresPage.station-clicked(index); }
+    station-menu-clicked(index) => { GenresPage.station-menu-clicked(index); }
     subgenre-clicked(index) => { GenresPage.subgenre-clicked(index); }
     albums-see-all-clicked => { GenresPage.albums-see-all-clicked(); }
     artists-see-all-clicked => { GenresPage.artists-see-all-clicked(); }

@@ -2,6 +2,7 @@
 import { Theme } from "../../theme.slint";
 import { PageTitle, HubRow } from "../../rows.slint";
 import { Form } from "../../overlays.slint";
+import { PageScroll } from "../../scroll.slint";
 
 export struct HubEntry {
     icon: string,
@@ -10,7 +11,7 @@ export struct HubEntry {
     note: string,
 }
 
-export component HubList inherits Flickable {
+export component HubList inherits PageScroll {
     in property <string> title;
     in property <[HubEntry]> entries;
     callback entry-clicked(int);

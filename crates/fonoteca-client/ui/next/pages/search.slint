@@ -5,6 +5,7 @@ import { Chrome } from "../chrome.slint";
 export { SearchSection, TrackResult, CompositionResult }
 
 export global SearchPage {
+    in property <bool> loading;
     in property <[TileSummary]> artists;
     in property <[TileSummary]> albums;
     in property <[TrackResult]> tracks;
@@ -15,6 +16,7 @@ export global SearchPage {
     in property <[TileSummary]> radio-directory;
     callback query-edited(string);
     callback tile-clicked(SearchSection, int);
+    callback tile-menu-clicked(SearchSection, int);
     callback track-clicked(int);
     callback track-menu-clicked(int);
     callback track-loved-toggled(int);
@@ -24,6 +26,7 @@ export global SearchPage {
 }
 
 export component SearchRoute inherits SearchScreen {
+    loading: SearchPage.loading;
     form: Chrome.form;
     playlists: Chrome.playlists;
     playing-track: Chrome.playing-track;
@@ -44,6 +47,7 @@ export component SearchRoute inherits SearchScreen {
     // A phone types in its own field, which the shell's watch over the top bar leaves out.
     changed query => { SearchPage.query-edited(self.query); }
     tile-clicked(section, index) => { SearchPage.tile-clicked(section, index); }
+    tile-menu-clicked(section, index) => { SearchPage.tile-menu-clicked(section, index); }
     track-clicked(index) => { SearchPage.track-clicked(index); }
     track-menu-clicked(index) => { SearchPage.track-menu-clicked(index); }
     track-loved-toggled(index) => { SearchPage.track-loved-toggled(index); }

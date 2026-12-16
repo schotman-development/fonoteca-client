@@ -1,9 +1,12 @@
 import { QueueScreen, QueueEntry, QueueMenuEntry, NowPlayingScreen, LyricsScreen, NowPlayingTrack, LyricsContent, LyricsLineText, OutputDevicesScreen, SignalPathScreen, OutputDevice, SignalStep } from "../../design/screens/playback.slint";
 import { SharedChrome } from "../../design/frame.slint";
+import { Route } from "../route.slint";
 import { Chrome } from "../chrome.slint";
 
 export global PlayerPage {
     in property <NowPlayingTrack> track;
+    // A frame of the playing album's motion cover, empty where the still cover is to be seen.
+    in property <image> motion;
     in property <bool> lyrics-shown: true;
     in property <LyricsContent> lyrics-content: LyricsContent.none;
     in property <[LyricsLineText]> lyrics-lines;
@@ -52,6 +55,7 @@ export component NowPlayingRoute inherits NowPlayingScreen {
     playing-track: Chrome.playing-track;
 
     track: PlayerPage.track;
+    motion: PlayerPage.motion;
     lyrics-shown: PlayerPage.lyrics-shown;
     lyrics-content: PlayerPage.lyrics-content;
     lyrics-lines: PlayerPage.lyrics-lines;
@@ -63,6 +67,7 @@ export component NowPlayingRoute inherits NowPlayingScreen {
     line-clicked(index) => { PlayerPage.line-clicked(index); }
     retried => { PlayerPage.retried(); }
     favourite-toggled => { PlayerPage.favourite-toggled(); }
+    more-clicked => { SharedChrome.more-clicked(); }
     play-pause => { SharedChrome.play-pause(); }
     previous => { SharedChrome.previous(); }
     next => { SharedChrome.next(); }
@@ -97,6 +102,7 @@ export component QueueRoute inherits QueueScreen {
     can-go-back: Chrome.can-go-back;
     can-go-forward: Chrome.can-go-forward;
 
+    over-page: Chrome.page != Route.queue;
     entries: PlayerPage.entries;
     dragged: PlayerPage.dragged;
     drop-before: PlayerPage.drop-before;

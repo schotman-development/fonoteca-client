@@ -146,12 +146,17 @@ export component Mosaic inherits Rectangle {
     border-radius: root.corner-radius;
     clip: true;
 
-    for index in 4: Cover {
-        x: mod(index, 2) * root.width / 2;
-        y: floor(index / 2) * root.height / 2;
-        width: root.width / 2;
-        height: root.height / 2;
-        source: root.covers[index];
+    // One cover fills the picture; two or three are repeated to fill the four quarters.
+    private property <int> count: root.covers.length;
+    private property <int> columns: root.count == 1 ? 1 : 2;
+
+    for index in root.columns * root.columns: Cover {
+        x: mod(index, root.columns) * self.width;
+        y: floor(index / root.columns) * self.height;
+        width: root.width / root.columns;
+        height: root.height / root.columns;
+        // Two go corner to corner, or each would be a stripe.
+        source: root.covers[root.count == 2 ? mod(index + floor(index / 2), 2) : mod(index, max(1, root.count))];
         corner-radius: 0px;
     }
 }
@@ -586,6 +591,13 @@ export struct TileSummary {
     selected: bool,
 }
 
+// The tile being dragged, as its index in the grid it is in, while a drag is in flight; and what
+// every drag carries, set once at start, as Slint starts no drag without it.
+export global TileDrag {
+    in-out property <int> from: -1;
+    in property <data-transfer> data;
+}
+
 // Tiles as many to a row as the width holds, so a screen never chunks its own rows. Tiles are
 // placed by hand because a grid layout's column count would depend on its own width. A phone grid
 // takes the form TileForm.phone-grid. While `loading`, rows of empty tiles fade out.
@@ -598,7 +610,11 @@ export component TileGrid inherits Rectangle {
     in property <bool> loading;
     // Selection mode: the tiles show their round marks.
     in property <bool> selectable;
+    // Whether a mouse can drag a tile that is not a folder onto one that is.
+    in property <bool> movable;
     callback tile-clicked(int);
+    // The tile dragged and the folder tile it was dropped on.
+    callback tile-dropped(int, int);
     // The tile and where its menu button is on the window, so the glue can hang the menu from it.
     callback menu-clicked(int, length, length);
 
@@ -633,23 +649,49 @@ export component TileGrid inherits Rectangle {
             form: root.form;
             opacity: 1 - 0.7 * floor(index / root.columns) / root.loading-rows;
         }
-        if !root.loading: MediaTile {
-            form: root.form;
-            artwork: root.tiles[index].is-folder ? TileArtwork.folder : root.tiles[index].covers.length > 0 ? TileArtwork.mosaic : root.artwork;
-            selectable: root.selectable;
-            selected: root.tiles[index].selected;
-            wrap-title: root.wrap-titles;
-            title: root.tiles[index].title;
-            detail: root.tiles[index].detail;
-            initials: root.tiles[index].initials;
-            source: root.tiles[index].cover;
-            covers: root.tiles[index].covers;
-            icon-name: root.tiles[index].icon-name;
-            has-badge: root.tiles[index].has-badge;
-            badge: root.tiles[index].badge;
-            clicked => { root.tile-clicked(index); }
-            menu-clicked => {
-                root.menu-clicked(index, self.absolute-position.x + self.width - Theme.spacing-10 - Exception.menu-size, self.absolute-position.y + root.tile-width - Theme.spacing-10 + Theme.spacing-4);
+        if !root.loading: drag := DragArea {
+            width: parent.width;
+            height: parent.height;
+            enabled: root.movable && !root.selectable && !root.tiles[index].is-folder;
+            allow-move: true;
+            data: TileDrag.data;
+            changed dragging => {
+                if self.dragging {
+                    TileDrag.from = index;
+                }
+            }
+            drag-finished => { TileDrag.from = -1; }
+            MediaTile {
+                width: parent.width;
+                height: parent.height;
+                opacity: drag.dragging ? 0.4 : 1;
+                form: root.form;
+                artwork: root.tiles[index].is-folder ? TileArtwork.folder : root.tiles[index].covers.length > 0 ? TileArtwork.mosaic : root.artwork;
+                selectable: root.selectable;
+                selected: root.tiles[index].selected;
+                wrap-title: root.wrap-titles;
+                title: root.tiles[index].title;
+                detail: root.tiles[index].detail;
+                initials: root.tiles[index].initials;
+                source: root.tiles[index].cover;
+                covers: root.tiles[index].covers;
+                icon-name: root.tiles[index].icon-name;
+                has-badge: root.tiles[index].has-badge;
+                badge: root.tiles[index].badge;
+                clicked => { root.tile-clicked(index); }
+                menu-clicked => {
+                    root.menu-clicked(index, self.absolute-position.x + self.width - Theme.spacing-10 - Exception.menu-size, self.absolute-position.y + root.tile-width - Theme.spacing-10 + Theme.spacing-4);
+                }
+            }
+        }
+        if !root.loading && root.movable && root.tiles[index].is-folder: DropArea {
+            width: parent.width;
+            height: parent.height;
+            can-drop(event) => TileDrag.from >= 0 ? event.proposed-action : DragAction.none;
+            dropped(event) => {
+                root.tile-dropped(TileDrag.from, index);
+                TileDrag.from = -1;
+                return event.proposed-action;
             }
         }
     }

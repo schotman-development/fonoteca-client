@@ -1,0 +1,44 @@
+import { DialogAction } from "../design/overlays.slint";
+import { ActionLayer, ActionLine, ActionShape, TrackDetails } from "../design/screens/action-menu.slint";
+import { Chrome } from "chrome.slint";
+
+export { ActionLine, ActionShape }
+
+export global ActionMenu {
+    in property <ActionShape> shape;
+    in property <string> title;
+    in property <[ActionLine]> lines;
+    in property <int> stars: -1;
+    in property <bool> low;
+    in property <string> note;
+    in property <bool> has-name-field;
+    in-out property <string> name;
+    in property <DialogAction> action;
+    in property <string> action-label;
+    in property <TrackDetails> details;
+    callback picked(int);
+    callback rated(int);
+    callback confirmed();
+    callback dismissed();
+    callback field-clicked(int);
+}
+
+export component ActionRoute inherits ActionLayer {
+    form: Chrome.form;
+    shape: ActionMenu.shape;
+    title: ActionMenu.title;
+    lines: ActionMenu.lines;
+    stars: ActionMenu.stars;
+    low: ActionMenu.low;
+    note: ActionMenu.note;
+    has-name-field: ActionMenu.has-name-field;
+    name <=> ActionMenu.name;
+    action: ActionMenu.action;
+    action-label: ActionMenu.action-label;
+    details: ActionMenu.details;
+    picked(index) => { ActionMenu.picked(index); }
+    rated(stars) => { ActionMenu.rated(stars); }
+    confirmed => { ActionMenu.confirmed(); }
+    dismissed => { ActionMenu.dismissed(); }
+    field-clicked(index) => { ActionMenu.field-clicked(index); }
+}

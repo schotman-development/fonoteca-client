@@ -318,7 +318,10 @@ export component BottomBarItem {
     in property <bool> active;
     callback clicked();
 
-    width: Exception.size-103;
+    // Narrower than the four side by side, each gives way alike.
+    min-width: 0px;
+    preferred-width: Exception.size-103;
+    max-width: Exception.size-103;
     height: Theme.size-48;
 
     VerticalLayout {
