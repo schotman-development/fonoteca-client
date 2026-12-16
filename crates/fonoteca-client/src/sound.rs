@@ -40,7 +40,7 @@ pub(crate) const NEW_BAND: EqBand = EqBand {
 };
 /// How long typing pauses before what was typed is heard: each change
 /// opens the track again where it is.
-const SETTLE: Duration = Duration::from_millis(400);
+pub(crate) const SETTLE: Duration = Duration::from_millis(400);
 /// The presets picker's first entry, which processes nothing.
 pub(crate) const NO_PRESET: &str = "No preset";
 /// How often the player gets the EQ while a point is being dragged. Each

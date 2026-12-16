@@ -14,17 +14,17 @@ use crate::queue::Queue;
 use crate::{AppWindow, Page, browse, prefs};
 
 /// How many songs a lookup asks for.
-const BATCH_SIZE: u32 = 50;
+pub(crate) const BATCH_SIZE: u32 = 50;
 /// A radio asks for more when this few songs are left after the one playing.
 const RUNNING_LOW: usize = 5;
 // The lookup takes seconds, so the window shows a spinner with this and stays usable.
-const SEARCHING: &str = "Looking for songs that sound alike…";
+pub(crate) const SEARCHING: &str = "Looking for songs that sound alike…";
 // The server answers with none until it has analysed the library.
-const NOTHING_YET: &str = "Nothing to compare yet.";
-const RUN_OUT: &str = "There are no more songs that sound alike to play.";
+pub(crate) const NOTHING_YET: &str = "Nothing to compare yet.";
+pub(crate) const RUN_OUT: &str = "There are no more songs that sound alike to play.";
 
 /// What a radio is started from.
-enum Seed {
+pub(crate) enum Seed {
     Song(String),
     /// An album, and its first song, which stands for it where the server
     /// compares songs by their sound.
@@ -37,20 +37,20 @@ enum Seed {
 
 /// What the radio or auto play has queued so far, and whether it asks for more.
 #[derive(Default)]
-pub(super) struct Following {
+pub(crate) struct Following {
     /// The ids of the songs queued, so that none comes twice.
-    heard: HashSet<String>,
+    pub(crate) heard: HashSet<String>,
     /// Whether the queue is a radio's, which goes on without the setting.
-    radio: bool,
-    asking: bool,
+    pub(crate) radio: bool,
+    pub(crate) asking: bool,
     /// Whether the last answer had nothing new, after which it stops asking
     /// until songs are queued.
-    run_out: bool,
+    pub(crate) run_out: bool,
 }
 
 impl Following {
     /// A radio that begins with `first_play`.
-    fn radio(first_play: &[Child]) -> Self {
+    pub(crate) fn radio(first_play: &[Child]) -> Self {
         let mut following = Following {
             radio: true,
             ..Following::default()
@@ -63,7 +63,7 @@ impl Following {
 
     /// Whether to ask for more songs now: `ahead` songs are left after the
     /// one playing, and `ended` says the queue played to its end.
-    fn wants_more(&self, auto_play: bool, ahead: usize, ended: bool) -> bool {
+    pub(crate) fn wants_more(&self, auto_play: bool, ahead: usize, ended: bool) -> bool {
         if self.asking || self.run_out {
             return false;
         }
@@ -75,7 +75,7 @@ impl Following {
 
     /// The songs of `found` not queued before, each once, which are queued
     /// now.
-    fn fresh(&mut self, found: Vec<Child>) -> Vec<Child> {
+    pub(crate) fn fresh(&mut self, found: Vec<Child>) -> Vec<Child> {
         found
             .into_iter()
             .filter(|song| self.heard.insert(song.id.clone()))
@@ -83,7 +83,7 @@ impl Following {
     }
 
     /// Songs were queued that this didn't ask for, so it may find more.
-    pub(super) fn reopen(&mut self) {
+    pub(crate) fn reopen(&mut self) {
         self.run_out = false;
     }
 }
@@ -271,12 +271,12 @@ fn top_up_arrived(
     }
 }
 
-fn not_fetched(error: &opensubsonic::Error) -> String {
+pub(crate) fn not_fetched(error: &opensubsonic::Error) -> String {
     format!("Songs that sound alike couldn't be fetched: {error}")
 }
 
 /// What `link` names, which a radio plays first, and the songs like it.
-async fn first_play_and_similar(
+pub(crate) async fn first_play_and_similar(
     client: &Client,
     kept: &crate::offline::Downloads,
     offline: bool,
@@ -303,7 +303,7 @@ async fn first_play_and_similar(
 /// Where it compares songs by their sound, a song's and an album's (by its
 /// first song) go by that; else its `getSimilarSongs` answers for a song and
 /// an album, and `getSimilarSongs2` for an artist.
-async fn similar_to(client: &Client, seed: &Seed) -> opensubsonic::Result<Vec<Child>> {
+pub(crate) async fn similar_to(client: &Client, seed: &Seed) -> opensubsonic::Result<Vec<Child>> {
     match seed {
         Seed::Song(id) => client.similar_songs(id, BATCH_SIZE).await,
         Seed::Album {

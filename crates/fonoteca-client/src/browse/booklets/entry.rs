@@ -7,14 +7,14 @@ const SCANS_TITLE: &str = "Scans";
 
 /// One tile of the shelf, read page by page.
 #[derive(Debug, PartialEq)]
-pub(super) enum Entry {
+pub(crate) enum Entry {
     /// The pictures, a page each, in the server's order. Never empty.
     Scans(Vec<Booklet>),
     Document(Booklet),
 }
 
 impl Entry {
-    pub(super) fn title(&self) -> &str {
+    pub(crate) fn title(&self) -> &str {
         match self {
             Entry::Scans(_) => SCANS_TITLE,
             Entry::Document(document) => &document.name,
@@ -23,7 +23,7 @@ impl Entry {
 
     /// What a tile says under the title: the kind of a document, and how
     /// many pages there are.
-    pub(super) fn caption(&self) -> String {
+    pub(crate) fn caption(&self) -> String {
         let pages = match self.page_count() {
             Some(1) => Some("1 page".to_owned()),
             Some(count) => Some(format!("{count} pages")),
@@ -45,7 +45,7 @@ impl Entry {
     /// How many pages there are to turn. A document the server could not
     /// count has no count, and is turned until the server says there is no
     /// such page.
-    pub(super) fn page_count(&self) -> Option<u32> {
+    pub(crate) fn page_count(&self) -> Option<u32> {
         match self {
             Entry::Scans(scans) => Some(scans.len() as u32),
             Entry::Document(document) => document.pages.map(|pages| pages.max(1)),
@@ -54,7 +54,7 @@ impl Entry {
 
     /// The booklet, and the page of it, that the server draws for page
     /// `page`, counted from 1 and no further than the count.
-    pub(super) fn source(&self, page: u32) -> (&str, u32) {
+    pub(crate) fn source(&self, page: u32) -> (&str, u32) {
         match self {
             Entry::Scans(scans) => (&scans[page as usize - 1].id, 1),
             Entry::Document(document) => (&document.id, page),
@@ -77,7 +77,7 @@ fn is_scan(item: &Booklet) -> bool {
 
 /// The shelf for an album's files: the documents in the server's order, with
 /// the scans where the first of them was.
-pub(super) fn shelf(items: Vec<Booklet>) -> Vec<Entry> {
+pub(crate) fn shelf(items: Vec<Booklet>) -> Vec<Entry> {
     let first_scan = items.iter().position(is_scan);
     let (scans, documents): (Vec<_>, Vec<_>) = items.into_iter().partition(is_scan);
     let mut entries: Vec<Entry> = documents.into_iter().map(Entry::Document).collect();

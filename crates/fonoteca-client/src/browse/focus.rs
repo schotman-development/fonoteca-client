@@ -629,7 +629,7 @@ fn presets_plays(b: &Browser, page: Page) -> Vec<i64> {
 
 /// Has the filter say what the preset is: the top of the most played, or the
 /// time back that things were added in.
-fn apply_preset(condition: &mut Condition, label: &str, plays: &[i64]) {
+pub(crate) fn apply_preset(condition: &mut Condition, label: &str, plays: &[i64]) {
     condition.typed = None;
     if let Some(threshold) = top_threshold(plays, label) {
         condition.operator = Operator::GreaterThan;
@@ -1204,8 +1204,13 @@ fn chips_of(
 
 /// The genres of each artist's albums, and how often they were played.
 fn artist_facts(b: &Browser) -> Vec<ArtistFacts> {
+    artist_facts_of(&b.artists, &b.library)
+}
+
+/// What each of `artists` is told apart by on the artists page, from the albums of the library.
+pub(crate) fn artist_facts_of(artists: &[ArtistID3], albums: &[AlbumID3]) -> Vec<ArtistFacts> {
     let mut by_link: HashMap<String, ArtistFacts> = HashMap::new();
-    for album in &b.library {
+    for album in albums {
         let genres = album_genres(album);
         for name in album_names(album) {
             let facts = by_link.entry(name.link.into()).or_default();
@@ -1217,7 +1222,7 @@ fn artist_facts(b: &Browser) -> Vec<ArtistFacts> {
             }
         }
     }
-    (b.artists.iter())
+    (artists.iter())
         .map(|artist: &ArtistID3| ArtistFacts {
             name: artist.name.clone(),
             albums: artist.album_count,

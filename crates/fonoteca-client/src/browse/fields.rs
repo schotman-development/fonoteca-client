@@ -15,15 +15,15 @@ use crate::smart::Field as SongField;
 use super::album_names;
 use crate::{Name, Page};
 
-pub(super) const BASICS: &str = "Basics";
-pub(super) const MUSIC: &str = "Music";
-pub(super) const AUDIO: &str = "Audio";
-pub(super) const PLAYS: &str = "Plays and dates";
-pub(super) const TAGS: &str = "Tags";
-pub(super) const LIBRARY: &str = "Library";
+pub(crate) const BASICS: &str = "Basics";
+pub(crate) const MUSIC: &str = "Music";
+pub(crate) const AUDIO: &str = "Audio";
+pub(crate) const PLAYS: &str = "Plays and dates";
+pub(crate) const TAGS: &str = "Tags";
+pub(crate) const LIBRARY: &str = "Library";
 
 /// The headings of the "Add filter" menu, in the order it lists them.
-pub(super) const GROUPS: [&str; 6] = [BASICS, MUSIC, AUDIO, PLAYS, TAGS, LIBRARY];
+pub(crate) const GROUPS: [&str; 6] = [BASICS, MUSIC, AUDIO, PLAYS, TAGS, LIBRARY];
 
 const LOSSLESS_SUFFIXES: [&str; 9] = [
     "flac", "alac", "wav", "aif", "aiff", "ape", "wv", "dsf", "dff",
@@ -36,7 +36,7 @@ const PRODUCTION_ROLES: [&str; 3] = ["producer", "engineer", "mixer"];
 /// What an artist is told apart by on the artists page: the artist's own
 /// facts, the genres of their albums and how often those were played.
 #[derive(Clone, Default)]
-pub(super) struct ArtistFacts {
+pub(crate) struct ArtistFacts {
     pub name: String,
     pub albums: Option<i64>,
     pub music_brainz_id: Option<String>,
@@ -45,7 +45,7 @@ pub(super) struct ArtistFacts {
     pub starred: bool,
 }
 
-pub(super) const ALBUM_FIELDS: &[Field<AlbumID3>] = &[
+pub(crate) const ALBUM_FIELDS: &[Field<AlbumID3>] = &[
     text("title", "Title", BASICS, |album, _| {
         FieldValue::Texts(vec![album.name.clone()])
     }),
@@ -124,7 +124,7 @@ pub(super) const ALBUM_FIELDS: &[Field<AlbumID3>] = &[
     }),
 ];
 
-pub(super) const SONG_FIELDS: &[Field<Child>] = &[
+pub(crate) const SONG_FIELDS: &[Field<Child>] = &[
     text("title", "Title", BASICS, |song, now| {
         SongField::Title.value_of(song, now)
     }),
@@ -242,7 +242,7 @@ pub(super) const SONG_FIELDS: &[Field<Child>] = &[
     }),
 ];
 
-pub(super) const ARTIST_FIELDS: &[Field<ArtistFacts>] = &[
+pub(crate) const ARTIST_FIELDS: &[Field<ArtistFacts>] = &[
     text("title", "Name", BASICS, |artist, _| {
         FieldValue::Texts(vec![artist.name.clone()])
     }),
@@ -267,7 +267,7 @@ pub(super) const ARTIST_FIELDS: &[Field<ArtistFacts>] = &[
     }),
 ];
 
-pub(super) const COMPOSER_FIELDS: &[Field<Composer>] = &[
+pub(crate) const COMPOSER_FIELDS: &[Field<Composer>] = &[
     text("title", "Name", BASICS, |composer, _| {
         FieldValue::Texts(vec![composer.name.clone()])
     }),
@@ -290,7 +290,7 @@ pub(super) const COMPOSER_FIELDS: &[Field<Composer>] = &[
     }),
 ];
 
-pub(super) const COMPOSITION_FIELDS: &[Field<Composition>] = &[
+pub(crate) const COMPOSITION_FIELDS: &[Field<Composition>] = &[
     text("title", "Title", BASICS, |piece, _| {
         FieldValue::Texts(vec![piece.name.clone()])
     }),
@@ -358,7 +358,7 @@ pub(super) const COMPOSITION_FIELDS: &[Field<Composition>] = &[
     }),
 ];
 
-pub(super) const PLAYLIST_FIELDS: &[Field<Playlist>] = &[
+pub(crate) const PLAYLIST_FIELDS: &[Field<Playlist>] = &[
     text("title", "Name", BASICS, |playlist, _| {
         FieldValue::Texts(vec![playlist.name.clone()])
     }),
@@ -418,7 +418,7 @@ const COMPOSITION_DEFAULTS: &[&str] = &["composer", "era", "period", "form", "ke
 const PLAYLIST_DEFAULTS: &[&str] = &["owner", "public", "songCount", "duration"];
 
 /// The page's name in the saved preferences, for the pages that have a Focus.
-pub(super) fn key(page: Page) -> Option<&'static str> {
+pub(crate) fn key(page: Page) -> Option<&'static str> {
     match page {
         Page::Albums => Some("albums"),
         Page::Tracks => Some("tracks"),
@@ -431,7 +431,7 @@ pub(super) fn key(page: Page) -> Option<&'static str> {
 }
 
 /// What the fields of the page are called and hold.
-pub(super) fn infos_of(page: Page) -> Vec<Info> {
+pub(crate) fn infos_of(page: Page) -> Vec<Info> {
     match page {
         Page::Albums => infos(ALBUM_FIELDS),
         Page::Tracks => infos(SONG_FIELDS),
@@ -444,7 +444,7 @@ pub(super) fn infos_of(page: Page) -> Vec<Info> {
 }
 
 /// The keys of the fields the page's panel opens with a filter of.
-pub(super) fn defaults_of(page: Page) -> &'static [&'static str] {
+pub(crate) fn defaults_of(page: Page) -> &'static [&'static str] {
     match page {
         Page::Albums => ALBUM_DEFAULTS,
         Page::Tracks => SONG_DEFAULTS,
@@ -472,7 +472,7 @@ fn decade_of(year: Option<i64>) -> FieldValue {
     FieldValue::Texts(year.and_then(decade).into_iter().collect())
 }
 
-pub(super) fn album_genres(album: &AlbumID3) -> Vec<String> {
+pub(crate) fn album_genres(album: &AlbumID3) -> Vec<String> {
     genres_or_one(&album.genres, &album.genre)
 }
 

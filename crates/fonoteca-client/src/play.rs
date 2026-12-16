@@ -23,7 +23,7 @@ use playback::{ExclusiveOffer, NetworkProtocol, OutputDevice, OutputKind};
 use playback::{Gain, Leveling, Player, Quality, Repeat, Step, Track};
 use slint::{ComponentHandle, Image, Model, ModelRc, SharedString, Timer, TimerMode, VecModel};
 
-mod similar;
+pub(crate) mod similar;
 
 use crate::active::Active;
 use crate::queue::{Moved, Plan, Queue, Row, Shape, plan, run_from};
@@ -45,13 +45,13 @@ const TICK: Duration = Duration::from_millis(250);
 /// How long after the slider moved a device on the network is taken to still
 /// be catching up with it, in which what it says is not the listener's knob.
 #[cfg(not(target_family = "wasm"))]
-const DEVICE_CATCHES_UP: Duration = Duration::from_millis(1500);
+pub(crate) const DEVICE_CATCHES_UP: Duration = Duration::from_millis(1500);
 /// How many seconds play between saves of where the queue is, so the next
 /// start picks up close to where this one stopped.
 pub(crate) const SAVE_EVERY: f64 = 15.0;
 /// The now playing sheet's cover, which the bar shows too, and the covers
 /// of the queue under it, in logical pixels.
-const ART_SIZE: f32 = 400.0;
+pub(crate) const ART_SIZE: f32 = 400.0;
 const LINE_COVER_SIZE: f32 = 40.0;
 /// How many songs of the queue the now playing sheet lists, from the one
 /// playing on.

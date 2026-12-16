@@ -20,10 +20,10 @@ use crate::{AppWindow, SmartRuleRow, prefs};
 const PREVIEW_LINES: usize = 6;
 const SECONDS_PER_HOUR: u64 = 3600;
 /// The version of the smart playlists extension that has groups of rules.
-const GROUPS_VERSION: i64 = 2;
+pub(crate) const GROUPS_VERSION: i64 = 2;
 /// The error code for rules the server refuses.
 const REFUSED_RULES: i64 = 10;
-const NO_GROUPS_ON_SERVER: &str = "Your server keeps flat rules only, and these have groups. You can still keep the songs they pick as a normal playlist.";
+pub(crate) const NO_GROUPS_ON_SERVER: &str = "Your server keeps flat rules only, and these have groups. You can still keep the songs they pick as a normal playlist.";
 
 /// What the editor holds: the draft, and the rows it shows.
 #[derive(Default)]
@@ -184,7 +184,7 @@ fn render(ui: &AppWindow, browser: &Shared) {
 }
 
 /// What the groups of the rules are, for the rows that can't show them.
-fn groups_line(draft: &Draft) -> String {
+pub(crate) fn groups_line(draft: &Draft) -> String {
     match draft.groups.len() {
         0 => String::new(),
         groups => format!(
@@ -441,7 +441,7 @@ fn save(ui: &AppWindow, browser: &Shared) {
 /// stays as it was, so nothing typed is lost. Making a playlist is never
 /// tried again by the client: where no answer came, the server may have made
 /// it, and a second try would make it twice.
-fn refusal_text(error: &opensubsonic::Error, making: bool) -> String {
+pub(crate) fn refusal_text(error: &opensubsonic::Error, making: bool) -> String {
     match error {
         opensubsonic::Error::Api(refused) if refused.code == REFUSED_RULES => format!(
             "Your server refused these rules: {} Nothing is lost: change them here and save again.",

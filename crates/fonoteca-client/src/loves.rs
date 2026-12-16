@@ -446,7 +446,7 @@ pub struct State {
 impl State {
     /// Whether the caller may sync now; if one is under way, it will run
     /// again when it is done.
-    fn begin(&mut self) -> bool {
+    pub(crate) fn begin(&mut self) -> bool {
         if self.is_running {
             self.is_wanted_again = true;
             return false;
@@ -456,7 +456,7 @@ impl State {
     }
 
     /// Whether to sync again.
-    fn end(&mut self) -> bool {
+    pub(crate) fn end(&mut self) -> bool {
         self.is_running = false;
         std::mem::take(&mut self.is_wanted_again)
     }
@@ -500,7 +500,7 @@ pub fn sync(ui: &AppWindow, browser: &Shared) {
     .expect("the event loop is running");
 }
 
-fn report(outcome: &Outcome) {
+pub(crate) fn report(outcome: &Outcome) {
     for problem in &outcome.problems {
         eprintln!("ListenBrainz loves: {problem}");
     }
@@ -513,7 +513,12 @@ fn report(outcome: &Outcome) {
 }
 
 /// Syncs, or does nothing without a ListenBrainz token.
-async fn run(server: &Client, name: String, found: &Found, answers: &Answers) -> Option<Outcome> {
+pub(crate) async fn run(
+    server: &Client,
+    name: String,
+    found: &Found,
+    answers: &Answers,
+) -> Option<Outcome> {
     let (listenbrainz, user) = crate::browse::created_for::account().await?;
     let name = match name.is_empty() {
         false => name,
@@ -539,7 +544,7 @@ async fn run(server: &Client, name: String, found: &Found, answers: &Answers) ->
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
     use std::sync::{Arc, Mutex};
@@ -665,7 +670,7 @@ mod tests {
 
     /// Answers each request with `answer(request line, body)`, a status and
     /// a body, and logs the request line and the body.
-    fn serve(
+    pub(crate) fn serve(
         answer: impl Fn(&str, &str) -> (u16, String) + Send + 'static,
     ) -> (String, Arc<Mutex<Vec<String>>>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -742,7 +747,7 @@ mod tests {
     /// A ListenBrainz that loves `loves` (recording, title, artist) and
     /// answers every feedback with `feedback_status`, unless the recording
     /// is in `refused`, which gets a 400.
-    fn listenbrainz_with(
+    pub(crate) fn listenbrainz_with(
         loves: Vec<(&'static str, &'static str, &'static str)>,
         feedback_status: u16,
         refused: &'static [&'static str],
@@ -779,7 +784,7 @@ mod tests {
     }
 
     /// A server whose library is `library`, with `starred` of it starred.
-    fn server_with(
+    pub(crate) fn server_with(
         library: Vec<Child>,
         starred: Vec<&'static str>,
     ) -> (String, Arc<Mutex<Vec<String>>>) {
@@ -803,7 +808,7 @@ mod tests {
         })
     }
 
-    fn library() -> Vec<Child> {
+    pub(crate) fn library() -> Vec<Child> {
         vec![
             song("s1", "Familiar", "Nils Frahm", Some("r1")),
             song("s3", "Ritual", "Jon Hopkins", Some("r3")),

@@ -18,7 +18,7 @@ pub(crate) fn stars_of(rating: Option<i64>) -> i32 {
 /// The rating a press on star `pressed` leaves an item rated `current`
 /// stars: that star, or none when it already is the rating, which is how a
 /// rating is taken back.
-fn after_press(current: i32, pressed: i32) -> u8 {
+pub(crate) fn after_press(current: i32, pressed: i32) -> u8 {
     let pressed = pressed.clamp(1, MOST_STARS);
     if pressed == current { 0 } else { pressed as u8 }
 }

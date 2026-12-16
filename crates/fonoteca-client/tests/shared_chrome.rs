@@ -78,6 +78,13 @@ const PHONE: (f32, f32) = (412.0, 900.0);
 const TOP_BAR_HEIGHT: f32 = 52.0;
 /// Smaller than the smallest thing that takes a click.
 const CLICK_EVERY: usize = 12;
+const PLAYER_BAR_HEIGHT: f32 = 80.0;
+/// From the top of the player bar up to the middle of the volume panel.
+const ABOVE_THE_BAR: f32 = 36.0;
+/// From the right edge leftwards to the mute button of the volume panel.
+const MUTE_FROM_RIGHT: f32 = 280.0;
+/// The right end of the bar, where the button opening that panel stands.
+const VOLUME_REACH: usize = 336;
 
 const PLAYER_BAR: [&str; 11] = [
     "play-pause",
@@ -142,14 +149,33 @@ fn listen(shared: &SharedChrome) -> Heard {
     heard
 }
 
+fn click(host: &ScreenHost, x: usize, y: f32) {
+    let position = LogicalPosition::new(x as f32, y);
+    let button = PointerEventButton::Left;
+    let window = host.window();
+    window.dispatch_event(WindowEvent::PointerPressed { position, button });
+    window.dispatch_event(WindowEvent::PointerReleased { position, button });
+}
+
 fn click_all_over(host: &ScreenHost, (width, height): (f32, f32)) {
     for y in (0..height as usize).step_by(CLICK_EVERY) {
         for x in (0..width as usize).step_by(CLICK_EVERY) {
-            let position = LogicalPosition::new(x as f32, y as f32);
-            let button = PointerEventButton::Left;
-            let window = host.window();
-            window.dispatch_event(WindowEvent::PointerPressed { position, button });
-            window.dispatch_event(WindowEvent::PointerReleased { position, button });
+            click(host, x, y as f32);
+        }
+    }
+}
+
+/// The bar's volume button only opens a panel, and the mute in it is what reaches `SharedChrome`:
+/// each click on the right end of the bar is followed by one where the mute lies, and then by one far
+/// away, which closes the panel before the next.
+fn click_the_volume_panel(host: &ScreenHost, (width, height): (f32, f32)) {
+    let bar_top = height - PLAYER_BAR_HEIGHT;
+    let mute_x = (width - MUTE_FROM_RIGHT) as usize;
+    for y in (bar_top as usize..height as usize).step_by(CLICK_EVERY) {
+        for x in (width as usize - VOLUME_REACH..width as usize).step_by(CLICK_EVERY) {
+            click(host, x, y as f32);
+            click(host, mute_x, bar_top - ABOVE_THE_BAR);
+            click(host, 0, 0.0);
         }
     }
 }
@@ -185,6 +211,7 @@ fn every_chrome_click_reaches_shared_chrome() {
     for (shown, name) in (0..).zip(FRAMED_SCREENS) {
         let (host, heard) = show(shown, DESKTOP);
         click_all_over(&host, DESKTOP);
+        click_the_volume_panel(&host, DESKTOP);
         let mut silent = missing(&heard, &[&PLAYER_BAR[..], &TRAIL[..]].concat());
         // Its trail is drawn with one step, which it marks as the page shown.
         silent.retain(|&click| !(name == "Radio genre" && click == "crumb"));
@@ -200,6 +227,7 @@ fn every_chrome_click_reaches_shared_chrome() {
     }
     let (host, heard) = show(NOW_PLAYING, DESKTOP);
     click_all_over(&host, DESKTOP);
+    click_the_volume_panel(&host, DESKTOP);
     let silent = missing(&heard, &PLAYER_BAR);
     if !silent.is_empty() {
         lost.push(format!("Now playing, desktop: {silent:?}"));

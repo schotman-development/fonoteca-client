@@ -33,7 +33,7 @@ pub(super) fn years(begin: Option<i64>, end: Option<i64>) -> String {
 /// The one line under a tile's name: the years, then the roles, either
 /// alone where the other is missing. One line, so a long list of roles is
 /// cut at its end and the years stay.
-fn detail_line(relation: &ArtistRelation) -> String {
+pub(crate) fn detail_line(relation: &ArtistRelation) -> String {
     let years = years(relation.begin, relation.end);
     let roles = relation.roles.join(", ");
     [years, roles]

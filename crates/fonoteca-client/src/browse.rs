@@ -45,25 +45,28 @@ use crate::{
 };
 
 pub(crate) mod artist_page;
-mod artist_relations;
-mod booklets;
+#[cfg_attr(not(feature = "next"), allow(unreachable_pub))]
+pub(crate) mod artist_relations;
+pub(crate) mod booklets;
 pub(crate) mod created_for;
 mod credits;
-mod fields;
-mod focus;
+pub(crate) mod fields;
+pub(crate) mod focus;
 mod freshness;
 pub(crate) mod listens;
 pub(crate) mod played;
 mod ratings;
 pub(crate) mod search;
 pub(crate) mod similar_albums;
-mod smart;
+pub(crate) mod smart;
 pub(crate) mod stats;
 mod top_rated;
 #[cfg(test)]
 pub use stats::TEST_ROOTS as LISTENBRAINZ_ROOTS;
 pub(crate) mod matching;
 
+#[cfg(feature = "next")]
+pub(crate) use ratings::after_press;
 pub(crate) use ratings::{rate, stars_of};
 
 /// The newest albums on the home page, and the albums played last.
@@ -127,7 +130,7 @@ pub(crate) const LIBRARY_AT_MOST: usize = 50_000;
 // ponytail: every song stays in memory; page from the server if libraries outgrow this.
 pub(crate) const SONGS_AT_MOST: usize = 200_000;
 /// How long typing in the filter pauses before the albums are filtered.
-const TYPING_PAUSE: Duration = Duration::from_millis(200);
+pub(crate) const TYPING_PAUSE: Duration = Duration::from_millis(200);
 /// How long a notice, such as songs added to a playlist, stays up.
 const NOTICE_TIME: Duration = Duration::from_secs(3);
 /// How often the pages' answers are saved when they changed. The browser
@@ -153,13 +156,13 @@ const TILE_SIZE: f32 = 300.0;
 const GENRE_SIZE: f32 = 800.0;
 /// The widest a genre page's banner gets, the page's own most width.
 const BANNER_SIZE: f32 = 1600.0;
-const HEADER_SIZE: f32 = 220.0;
+pub(crate) const HEADER_SIZE: f32 = 220.0;
 /// The size of a cover in a row of the tracks table.
 const LINE_COVER_SIZE: f32 = 42.0;
 /// Fonoteca's extension for the curated radio catalogue.
 pub(crate) const RADIO_CATALOGUE: &str = "fonotecaRadioCatalogue";
 /// Fonoteca's extension for motion covers.
-const MOTION: &str = "fonotecaAlbumMotion";
+pub(crate) const MOTION: &str = "fonotecaAlbumMotion";
 /// Fonoteca's extension for composers and compositions.
 pub(crate) const COMPOSITIONS: &str = "fonotecaCompositions";
 /// The version of that extension whose composers and compositions carry
@@ -168,11 +171,11 @@ const COMPOSITION_PLAYS: i64 = 2;
 /// OpenSubsonic's extension for an artist's top songs by id, not name.
 pub(crate) const TOP_SONGS_BY_ID: &str = "topSongsByArtistId";
 /// The proposed OpenSubsonic extension for folders of playlists.
-const FOLDERS: &str = "playlistFolders";
+pub(crate) const FOLDERS: &str = "playlistFolders";
 /// Fonoteca's extension for playlists whose songs the server picks by rules.
-const SMART_PLAYLISTS: &str = "fonotecaSmartPlaylists";
+pub(crate) const SMART_PLAYLISTS: &str = "fonotecaSmartPlaylists";
 /// Fonoteca's extension for the user's own tags.
-const TAGS: &str = "fonotecaTags";
+pub(crate) const TAGS: &str = "fonotecaTags";
 /// Fonoteca's extension for the genres each genre sits under.
 const GENRE_TREE: &str = "fonotecaGenres";
 /// The version of that extension whose genres carry descriptions.
@@ -8608,26 +8611,17 @@ fn motion_cover(
         let Ok(bytes) = client.get_album_motion(&album, Some(size)).await else {
             return;
         };
-        let bytes: Rc<[u8]> = bytes.into();
-        let (Some(mut frames), true) = (motion_frames(&bytes), wanted()) else {
+        let (Some(mut motion), true) = (Motion::new(bytes), wanted()) else {
             return;
         };
-        let Some(Ok(first)) = frames.next() else {
-            return;
-        };
-        let interval = Duration::from(first.delay()).max(Duration::from_millis(10));
         if let Some(ui) = weak.upgrade() {
-            show(&ui, picture(first));
+            show(&ui, motion.first.clone());
         }
         let kept = browser.borrow();
         let timer = timer(&kept);
-        timer.start(TimerMode::Repeated, interval, move || {
-            let next = frames.next().or_else(|| {
-                frames = motion_frames(&bytes)?;
-                frames.next()
-            });
-            if let (Some(ui), Some(Ok(frame))) = (weak.upgrade(), next) {
-                show(&ui, picture(frame));
+        timer.start(TimerMode::Repeated, motion.interval, move || {
+            if let (Some(ui), Some(frame)) = (weak.upgrade(), motion.next_frame()) {
+                show(&ui, frame);
             }
         });
         if !moving() {
@@ -8635,6 +8629,40 @@ fn motion_cover(
         }
     })
     .expect("the event loop is running");
+}
+
+/// A motion cover being played: its first frame, how long each stays, and the ones after it,
+/// decoded as they are asked for so that only the file stays in memory.
+pub(crate) struct Motion {
+    pub first: Image,
+    pub interval: Duration,
+    bytes: Rc<[u8]>,
+    frames: Frames<'static>,
+}
+
+impl Motion {
+    /// None when `bytes` are no animated WebP with a frame in it.
+    pub fn new(bytes: Vec<u8>) -> Option<Self> {
+        let bytes: Rc<[u8]> = bytes.into();
+        let mut frames = motion_frames(&bytes)?;
+        let first = frames.next()?.ok()?;
+        let interval = Duration::from(first.delay()).max(Duration::from_millis(10));
+        Some(Self {
+            first: picture(first),
+            interval,
+            bytes,
+            frames,
+        })
+    }
+
+    /// The frame after the last one given, from the start again after the last.
+    pub fn next_frame(&mut self) -> Option<Image> {
+        let next = self.frames.next().or_else(|| {
+            self.frames = motion_frames(&self.bytes)?;
+            self.frames.next()
+        });
+        Some(picture(next?.ok()?))
+    }
 }
 
 fn motion_frames(bytes: &Rc<[u8]>) -> Option<Frames<'static>> {

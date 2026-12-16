@@ -86,7 +86,7 @@ async fn words_from_server(client: Option<Arc<Client>>, song: &Child) -> Result<
 
 /// What LRCLIB has for `song`, from this device when it was asked about
 /// before. A failed ask is not kept, so the next play asks again.
-async fn words_from_lrclib(song: &Child) -> Option<Lyrics> {
+pub(crate) async fn words_from_lrclib(song: &Child) -> Option<Lyrics> {
     let asked = asked_about(song)?;
     let key = kept::key(asked);
     if let Some(lyrics) = kept::load(&key) {

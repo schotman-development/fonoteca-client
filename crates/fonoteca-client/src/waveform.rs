@@ -10,7 +10,7 @@ use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 
 use crate::{AppWindow, Waveform};
 
-const EXTENSION: &str = "fonotecaWaveform";
+pub(crate) const EXTENSION: &str = "fonotecaWaveform";
 /// The error a song without a waveform answers with.
 const NO_SUCH_WAVEFORM: i64 = 70;
 /// The room a bar takes in logical pixels, its gap included: about what
@@ -74,7 +74,7 @@ pub fn show(
 
 /// The loudest of the song's levels; None for a song with no sound in it,
 /// which has no waveform to draw.
-fn loudest_level(levels: &[f32]) -> Option<f32> {
+pub(crate) fn loudest_level(levels: &[f32]) -> Option<f32> {
     let peak = levels.iter().copied().fold(0.0, f32::max);
     (peak > 0.0).then_some(peak)
 }

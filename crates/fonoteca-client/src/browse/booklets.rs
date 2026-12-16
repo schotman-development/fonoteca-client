@@ -10,7 +10,7 @@ use self::entry::Entry;
 use self::loads::TileLoads;
 use super::*;
 
-mod entry;
+pub(crate) mod entry;
 mod loads;
 
 /// How many full-size pages are kept decoded, the one on screen and its
