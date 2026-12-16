@@ -19,12 +19,6 @@ debug = "line-tables-only"
 inherits = "dev"
 debug = true
 
-# The Rust Slint makes of the whole new UI is one huge crate. At the full
-# optimisation the Nix build's rustc was killed for memory on a 16 GB runner;
-# its code only wires properties, the drawing is in slint itself.
-[profile.release.package.fonoteca-next-ui]
-opt-level = 1
-
 [workspace.package]
 version = "0.0.0"
 edition = "2024"
