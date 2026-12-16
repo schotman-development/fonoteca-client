@@ -9,9 +9,10 @@ use std::sync::Arc;
 use opensubsonic::{Child, Client};
 
 use crate::next::source::SourceError;
-
 /// Big enough for the widest tile on a sharp screen; the smaller pictures are scaled down from it.
-const COVER_PIXELS: u32 = 512;
+use crate::plays::KEPT_COVER_PIXELS as COVER_PIXELS;
+use crate::plays::cover_id_of_file;
+
 const COVERS_AT_ONCE: usize = 6;
 /// Covers a call waits for, so the first screenful has its pictures. The rest come in the
 /// background and show from the next look, as a picture that is not there yet is not kept blank.
@@ -57,12 +58,7 @@ impl Covers {
 
     fn id_at(&self, path: &str) -> Option<String> {
         let relative = Path::new(path).strip_prefix(&self.folder).ok()?.to_str()?;
-        let name = relative.strip_suffix(&format!("-{COVER_PIXELS}.png"))?;
-        let bytes = (0..name.len())
-            .step_by(2)
-            .map(|at| u8::from_str_radix(name.get(at..at + 2)?, 16).ok())
-            .collect::<Option<Vec<u8>>>()?;
-        String::from_utf8(bytes).ok()
+        cover_id_of_file(relative)
     }
 
     /// Makes the covers of `songs` files, and fetches those not kept yet.

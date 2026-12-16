@@ -5,6 +5,7 @@ use std::cell::RefCell;
 use opensubsonic::{AlbumID3WithSongs, Child, PlaylistWithSongs};
 use serde_json::{from_value, json};
 
+use crate::next::sample::playlists::playlist_id;
 use crate::next::sample::{PLAYLISTS, Sample, sample_albums};
 use crate::next::source::downloads::DownloadsSource;
 use crate::next::source::{Album, Reply};
@@ -55,7 +56,7 @@ fn kept_album(album: &Album) -> Item {
 
 fn kept_playlist(album: &Album) -> Item {
     let mut kept: PlaylistWithSongs = from_value(json!({
-        "id": "sample-playlist", "name": PLAYLISTS[KEPT_PLAYLIST], "coverArt": album.cover,
+        "id": playlist_id(KEPT_PLAYLIST), "name": PLAYLISTS[KEPT_PLAYLIST], "coverArt": album.cover,
         "songCount": SONGS_PER_ITEM, "duration": 0, "created": "", "changed": "",
     }))
     .expect("a sample playlist has what a playlist needs");

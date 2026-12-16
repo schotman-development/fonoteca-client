@@ -9,14 +9,17 @@ use slint::{ComponentHandle, Model, ModelRc, Timer, TimerMode, VecModel};
 
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
+use crate::next::motion::MotionCover;
 use crate::next::pages::shared::tile::Covers;
+use crate::next::player::QueuePlace;
 use crate::next::player::{Now, clock};
 use crate::next::player_bar::{repeat_mode, signal_quality};
 use crate::next::route::Place;
+use crate::next::song_menu;
 use crate::next::ui::{
     AppWindow, Chrome, Form, LyricsContent, LyricsLineText, NowPlayingTrack, OutputDevice,
     PlayerPage, PlayerSource, QueueEntry, QueueEntryKind, QueueMenuEntry, QueueRowState, Route,
-    SeekLook, SharedChrome, SignalStep,
+    SeekLook, ServerState, SharedChrome, SignalStep,
 };
 use crate::next::view::playback::{
     Action, Heading, Line, LineKind, LineState, Picked, QueueLines, SELECTION_ACTIONS, Words,
@@ -90,6 +93,7 @@ struct Queue {
 struct Page {
     models: Models,
     covers: Covers,
+    motion: Rc<MotionCover>,
     queue: RefCell<Queue>,
     lyrics: RefCell<Option<Lyrics>>,
     are_lyrics_hidden: Cell<bool>,
@@ -131,6 +135,14 @@ impl Page {
         self.show_sound(ctx, &ui);
         let now = ctx.player.now();
         self.show_track(&ui, now.as_ref(), current_heading);
+        self.show_motion(
+            ctx,
+            current_song
+                .as_ref()
+                .filter(|_| route == Route::NowPlaying)
+                .and_then(|song| song.album_id.clone()),
+            now.as_ref().is_some_and(|now| now.is_playing),
+        );
         if matches!(route, Route::NowPlaying | Route::Lyrics) {
             self.show_lyrics(
                 ctx,
@@ -138,6 +150,15 @@ impl Page {
                 now.map_or(Duration::ZERO, |now| now.elapsed),
             );
         }
+    }
+
+    /// The motion cover moves only while now playing is shown and the song plays.
+    fn show_motion(&self, ctx: &Ctx, album: Option<String>, is_playing: bool) {
+        self.motion.set_moving(is_playing);
+        self.motion
+            .play(ctx, album, crate::play::ART_SIZE, |ui, frame| {
+                ui.global::<PlayerPage>().set_motion(frame);
+            });
     }
 
     fn show_queue(&self, ui: &AppWindow) {
@@ -284,6 +305,9 @@ impl Page {
             quality_label: quality_name(now.quality).into(),
             output_icon: now.output_icon.into(),
             output_label: now.output_label.as_str().into(),
+            volume_percent: now.volume_percent.into(),
+            volume_muted: now.is_muted,
+            output_remote: now.is_remote_output,
         });
     }
 
@@ -419,6 +443,8 @@ impl Page {
             Action::PlayNext => ctx.player.play_next(vec![songs]),
             Action::Remove => ctx.player.remove(vec![songs]),
             Action::Select => self.queue.borrow_mut().selection = vec![menu.picked],
+            // Only a selection offers these.
+            Action::MoveToEnd | Action::AddToPlaylist | Action::Tags => {}
             Action::GoToAlbum => {
                 if let Some(album_id) = menu.album_id {
                     ctx.nav.open(ctx, Place::about(Route::Album, album_id));
@@ -429,10 +455,21 @@ impl Page {
 
     fn act_on_selection(&self, ctx: &Ctx, action: Action) {
         let selection = std::mem::take(&mut self.queue.borrow_mut().selection);
-        let songs = selection.into_iter().map(|picked| picked.songs).collect();
+        let ranges: Vec<_> = selection.into_iter().map(|picked| picked.songs).collect();
+        let mut songs = Vec::new();
+        ctx.player.read_queue(&mut |queue, _| {
+            let picked = ranges.iter().cloned().flatten();
+            songs = picked.filter_map(|at| queue.get(at).cloned()).collect();
+        });
         match action {
-            Action::PlayNext => ctx.player.play_next(songs),
-            Action::Remove => ctx.player.remove(songs),
+            Action::PlayNext => ctx.player.play_next(ranges),
+            Action::Remove => ctx.player.remove(ranges),
+            Action::MoveToEnd => {
+                ctx.player.remove(ranges);
+                ctx.player.add_songs(songs, QueuePlace::Last);
+            }
+            Action::AddToPlaylist => song_menu::add_to_playlist_of(ctx, songs),
+            Action::Tags => song_menu::tags(ctx, songs, false),
             Action::PlayNow | Action::GoToAlbum | Action::Select => {}
         }
     }
@@ -583,7 +620,16 @@ impl Page {
             page.act_on_selection(ctx, Action::Remove);
         });
         player.on_selection_remove_clicked(move || removes(()));
-        let mut opens = self.acting(ctx, |page, _, ()| {
+        let mut opens = self.acting(ctx, |page, ctx, ()| {
+            // Asked at each opening: what the server offers is known only once signed in.
+            if let Some(ui) = ctx.ui() {
+                let has_tags = ui.global::<ServerState>().get_has_tags();
+                let offered = SELECTION_ACTIONS.len() - usize::from(!has_tags);
+                ui.global::<PlayerPage>()
+                    .set_selection_menu_entries(ModelRc::new(VecModel::from(menu_entries(
+                        &SELECTION_ACTIONS[..offered],
+                    ))));
+            }
             let mut state = page.queue.borrow_mut();
             state.is_selection_menu_open = !state.is_selection_menu_open;
         });
@@ -626,9 +672,6 @@ impl Feature for Player {
         let models = &self.page.models;
         player.set_entries(ModelRc::from(models.entries.clone()));
         player.set_menu_entries(ModelRc::from(models.menu_entries.clone()));
-        player.set_selection_menu_entries(ModelRc::new(VecModel::from(menu_entries(
-            &SELECTION_ACTIONS,
-        ))));
         player.set_lyrics_lines(ModelRc::from(models.lyrics_lines.clone()));
         player.set_devices(ModelRc::from(models.devices.clone()));
         player.set_steps(ModelRc::from(models.steps.clone()));
@@ -648,6 +691,9 @@ impl Feature for Player {
 
     fn leave(&self, ctx: &Ctx, _route: Route) {
         self.timer.stop();
+        self.page.motion.play(ctx, None, 0.0, |ui, frame| {
+            ui.global::<PlayerPage>().set_motion(frame);
+        });
         *self.page.queue.borrow_mut() = Queue::default();
         self.page.are_lyrics_hidden.set(false);
         if let Some(ui) = ctx.ui() {

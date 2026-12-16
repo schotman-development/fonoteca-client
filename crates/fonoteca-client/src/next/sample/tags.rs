@@ -1,7 +1,7 @@
 //! Invented tags over the sample songs.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use opensubsonic::{Child, Tag};
 
@@ -42,6 +42,8 @@ const SONGS_APART: usize = 7;
 pub struct Tagged {
     tags: RefCell<Vec<Tag>>,
     next_id: Cell<usize>,
+    /// What the person ticked (true) and unticked since, by tag and song.
+    marked: RefCell<HashMap<(String, String), bool>>,
 }
 
 fn id_of(place: usize) -> String {
@@ -63,6 +65,7 @@ impl Default for Tagged {
         Self {
             tags: RefCell::new(tags),
             next_id: Cell::new(TAGS.len()),
+            marked: RefCell::default(),
         }
     }
 }
@@ -80,20 +83,24 @@ impl Tagged {
         found
     }
 
-    /// The songs of the tags the sample began with; a new tag has none.
+    /// The songs of the tags the sample began with, and those ticked since.
     fn songs(&self, tag: &str) -> Vec<Child> {
         let places: Vec<usize> = self
             .subtree(tag)
             .iter()
             .filter_map(|id| (0..TAGS.len()).find(|&place| id_of(place) == *id))
             .collect();
+        let marked = self.marked.borrow();
         sample_songs()
             .into_iter()
             .enumerate()
-            .filter(|(at, _)| {
-                places
-                    .iter()
-                    .any(|place| at % (TAGS.len() * SONGS_APART) % TAGS.len() == *place)
+            .filter(|(at, song)| {
+                let ticked = marked.get(&(tag.to_owned(), song.id.clone()));
+                ticked.copied().unwrap_or_else(|| {
+                    places
+                        .iter()
+                        .any(|place| at % (TAGS.len() * SONGS_APART) % TAGS.len() == *place)
+                })
             })
             .map(|(_, song)| song)
             .collect()
@@ -119,7 +126,26 @@ impl TagSource for Sample {
         })
     }
 
-    fn create_tag<'a>(&'a self, name: &'a str, parent: Option<&'a str>) -> Reply<'a, ()> {
+    fn rename_tag<'a>(&'a self, tag: &'a str, name: &'a str) -> Reply<'a, ()> {
+        Box::pin(async move {
+            if let Some(renamed) = self.tags.tags.borrow_mut().iter_mut().find(|t| t.id == tag) {
+                renamed.name = name.into();
+            }
+            Ok(())
+        })
+    }
+
+    fn mark_songs<'a>(&'a self, tag: &'a str, songs: &'a [String], on: bool) -> Reply<'a, ()> {
+        Box::pin(async move {
+            let mut marked = self.tags.marked.borrow_mut();
+            for song in songs {
+                marked.insert((tag.to_owned(), song.clone()), on);
+            }
+            Ok(())
+        })
+    }
+
+    fn create_tag<'a>(&'a self, name: &'a str, parent: Option<&'a str>) -> Reply<'a, String> {
         Box::pin(async move {
             let place = self.tags.next_id.get();
             self.tags.next_id.set(place + 1);
@@ -129,7 +155,7 @@ impl TagSource for Sample {
                 parent_id: parent.map(String::from),
                 song_count: 0,
             });
-            Ok(())
+            Ok(id_of(place))
         })
     }
 

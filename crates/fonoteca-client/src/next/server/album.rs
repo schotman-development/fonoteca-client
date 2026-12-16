@@ -9,6 +9,7 @@ use crate::next::server::session::{Session, failed};
 use crate::next::server::{ServerSource, booklets, pictures::Pictures, similar_albums};
 use crate::next::source::album::{AlbumNotes, AlbumSource};
 use crate::next::source::{Album, Reply, SourceError};
+use crate::offline::Downloads;
 
 /// Whose words the notes of an album are: the server takes them from Last.fm.
 const NOTES_SOURCE: &str = "Last.fm";
@@ -16,11 +17,18 @@ const NOTES_SOURCE: &str = "Last.fm";
 /// The songs of an album with their covers as files, as the pages draw them.
 async fn album_with_covers(
     session: &Session,
+    downloads: &Downloads,
     id: String,
 ) -> Result<AlbumID3WithSongs, SourceError> {
-    let mut album = session
+    // Without the server, an album never looked at is still there when it was downloaded.
+    let kept = session.problem.as_ref().and_then(|_| downloads.album(&id));
+    let asked = session
         .read(async move |client| client.get_album(&id).await)
-        .await?;
+        .await;
+    let mut album = match asked {
+        Ok(album) => album,
+        Err(error) => kept.ok_or(error)?,
+    };
     let mut pictures = Pictures::new(&session.covers);
     pictures.album(&mut album.album);
     for song in &mut album.song {
@@ -40,7 +48,11 @@ async fn notes_of(session: &Session, id: &str) -> Result<AlbumNotes, SourceError
     Ok(AlbumNotes {
         about,
         source: source.into(),
-        has_booklet: booklets::first_of(session, id).await?.is_some(),
+        booklets: booklets::entries(session, id)
+            .await?
+            .iter()
+            .map(booklets::label)
+            .collect(),
     })
 }
 
@@ -48,7 +60,18 @@ impl AlbumSource for ServerSource {
     fn album<'a>(&'a self, id: &'a str) -> Reply<'a, AlbumID3WithSongs> {
         Box::pin(async move {
             let session = self.session()?;
-            album_with_covers(&session, id.to_owned()).await
+            album_with_covers(&session, self.kept_music.of(&session), id.to_owned()).await
+        })
+    }
+
+    fn album_motion<'a>(&'a self, id: &'a str, pixels: u32) -> Reply<'a, Option<Vec<u8>>> {
+        Box::pin(async move {
+            let session = self.session()?;
+            if !session.client.supports(crate::browse::MOTION) {
+                return Ok(None);
+            }
+            // As in the old app, an album without one answers with an error, which shows nothing.
+            Ok(session.client.get_album_motion(id, Some(pixels)).await.ok())
         })
     }
 
@@ -59,17 +82,17 @@ impl AlbumSource for ServerSource {
         })
     }
 
-    fn booklet_pages<'a>(&'a self, id: &'a str) -> Reply<'a, usize> {
+    fn booklet_pages<'a>(&'a self, id: &'a str, entry: usize) -> Reply<'a, usize> {
         Box::pin(async move {
             let session = self.session()?;
-            booklets::page_count(&session, id).await
+            booklets::page_count(&session, id, entry).await
         })
     }
 
-    fn booklet_page<'a>(&'a self, id: &'a str, number: usize) -> Reply<'a, PathBuf> {
+    fn booklet_page<'a>(&'a self, id: &'a str, entry: usize, number: usize) -> Reply<'a, PathBuf> {
         Box::pin(async move {
             let session = self.session()?;
-            booklets::page(&session, id, number).await
+            booklets::page(&session, id, entry, number).await
         })
     }
 
@@ -80,7 +103,7 @@ impl AlbumSource for ServerSource {
         })
     }
 
-    fn rate_album<'a>(&'a self, id: &'a str, stars: u8) -> Reply<'a, ()> {
+    fn set_rating<'a>(&'a self, id: &'a str, stars: u8) -> Reply<'a, ()> {
         Box::pin(async move {
             let session = self.session()?;
             session.client.set_rating(id, stars).await.map_err(failed)

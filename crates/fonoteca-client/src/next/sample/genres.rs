@@ -29,7 +29,10 @@ const GENRES: [(&str, &str, &str, &str); 12] = [
         "Cool Jazz",
         "Jazz",
         "Ines Valcourt",
-        "A restrained, lightly swinging jazz that came up around 1950.",
+        "A restrained, lightly swinging jazz that came up around 1950, played with a soft attack, \
+         little vibrato and arrangements closer to chamber music than to the dance band, by \
+         players who came out of the big bands and wanted the room to be heard one at a time, \
+         with a liking for counterpoint, odd instruments and long, even lines.",
     ),
     (
         "Modal Jazz",
@@ -95,7 +98,8 @@ impl GenreSource for Sample {
                             description: (!description.is_empty()).then(|| description.into()),
                             description_source: (!description.is_empty())
                                 .then(|| "Wikipedia".into()),
-                            description_url: None,
+                            description_url: (!description.is_empty())
+                                .then(|| format!("https://en.wikipedia.org/wiki/{name}")),
                         },
                         cover: cover_of(index),
                     }

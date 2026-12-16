@@ -1,12 +1,13 @@
 //! An artist's page without a window: the header, what is said about them, their top songs, and
 //! their albums as shelves and as the sections of the Releases tab.
 
+use std::borrow::Cow;
 use std::path::PathBuf;
 
 use opensubsonic::{AlbumID3, ArtistWithAlbumsID3, Child};
 
 use crate::browse::{count, duration, own_albums_of, plain};
-use crate::next::source::artist::ArtistNotes;
+use crate::next::source::artist::{ArtistNotes, Relations};
 
 /// More tiles than this do not fit a row of a shelf, so the shelf slides.
 const SHELF_ROOM: usize = 6;
@@ -28,7 +29,7 @@ pub struct Tile {
 
 #[derive(Debug, PartialEq)]
 pub struct Section {
-    pub title: &'static str,
+    pub title: Cow<'static, str>,
     pub artwork: Artwork,
     /// The way to the Releases, which hold every album of the artist.
     pub has_see_all: bool,
@@ -110,7 +111,7 @@ pub fn build(page: &ArtistWithAlbumsID3, notes: &ArtistNotes, top_songs: &[Child
     let overview = albums
         .map(|albums| {
             vec![Section {
-                title: albums.title,
+                title: albums.title.clone(),
                 artwork: Artwork::Cover,
                 has_see_all: true,
                 has_arrows: albums.has_arrows,
@@ -131,6 +132,36 @@ pub fn build(page: &ArtistWithAlbumsID3, notes: &ArtistNotes, top_songs: &[Child
         about: similar(notes),
         releases,
     }
+}
+
+/// Members and groups go on the About tab; what the groups released with them, and who covers
+/// them, on the Releases tab.
+pub fn add_relations(shown: &mut Shown, relations: &Relations) {
+    let section = |title: Cow<'static, str>, artwork, tiles: &[Tile]| {
+        (!tiles.is_empty()).then(|| Section {
+            title,
+            artwork,
+            has_see_all: false,
+            has_arrows: tiles.len() > SHELF_ROOM,
+            tiles: tiles.to_vec(),
+        })
+    };
+    let people = [
+        section("Members".into(), Artwork::Person, &relations.members),
+        section("Groups".into(), Artwork::Person, &relations.groups),
+    ];
+    shown.about.splice(0..0, people.into_iter().flatten());
+    let groups = relations
+        .group_releases
+        .iter()
+        .filter_map(|(group, tiles)| {
+            section(format!("With {group}").into(), Artwork::Cover, tiles)
+        });
+    shown.releases.extend(groups);
+    let covers = format!("Covers of {}\u{2019}s songs", shown.name);
+    shown
+        .releases
+        .extend(section(covers.into(), Artwork::Cover, &relations.covers));
 }
 
 /// The albums that are the artist's own and not compilations, oldest first, as a player starts
@@ -193,7 +224,7 @@ fn similar(notes: &ArtistNotes) -> Vec<Section> {
         return Vec::new();
     }
     vec![Section {
-        title: "Similar artists",
+        title: "Similar artists".into(),
         artwork: Artwork::Person,
         has_see_all: false,
         has_arrows: notes.similar.len() > SHELF_ROOM,
@@ -226,7 +257,7 @@ fn releases(albums: &[AlbumID3]) -> Vec<Section> {
                 (std::cmp::Reverse(album.year), album.name.to_lowercase())
             });
             Some(Section {
-                title: kind.title(),
+                title: kind.title().into(),
                 artwork: Artwork::Cover,
                 has_see_all: false,
                 has_arrows: of_kind.len() > SHELF_ROOM,
@@ -273,7 +304,11 @@ mod tests {
             album("5", 2018, &["Single"]),
         ]);
         let shown = build(&page, &ArtistNotes::default(), &[]);
-        let titles: Vec<_> = shown.releases.iter().map(|section| section.title).collect();
+        let titles: Vec<_> = shown
+            .releases
+            .iter()
+            .map(|section| section.title.clone())
+            .collect();
         assert_eq!(titles, ["Albums", "EPs", "Singles", "Compilations"]);
         let albums: Vec<_> = shown.releases[0]
             .tiles

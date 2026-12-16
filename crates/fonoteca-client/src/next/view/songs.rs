@@ -3,7 +3,9 @@
 
 use opensubsonic::Child;
 
-use crate::browse::{COLUMNS, TITLE, Table, filtered, saved_table, song_text, sorted};
+use crate::browse::{
+    COLUMNS, COVER, LOVED, TITLE, Table, filtered, saved_table, song_text, sorted,
+};
 use crate::next::view::table::{DEFAULT_PAGE_WIDTH, Heading, columns_that_fit, headings};
 use crate::next::view::tracks::{Row, row};
 
@@ -14,10 +16,19 @@ pub struct SongTable {
     page_width: f32,
 }
 
+/// The columns the Columns menu offers: the cover, the title and the heart are always there.
+fn optional() -> impl Iterator<Item = usize> {
+    (0..COLUMNS.len()).filter(|&at| ![COVER, TITLE, LOVED].contains(&COLUMNS[at].title))
+}
+
 impl Default for SongTable {
     fn default() -> Self {
+        let mut table = saved_table(COLUMNS, &None, &None, false);
+        for at in optional() {
+            table.shown[at] = SHOWN.contains(&COLUMNS[at].title);
+        }
         Self {
-            table: saved_table(COLUMNS, &None, &None, false),
+            table,
             page_width: DEFAULT_PAGE_WIDTH,
         }
     }
@@ -35,6 +46,10 @@ impl SongTable {
         self.page_width = width;
     }
 
+    pub fn is_sorted(&self) -> bool {
+        self.table.sort.is_some()
+    }
+
     /// Back to the songs' own order.
     pub fn unsort(&mut self) {
         self.table.sort = None;
@@ -43,13 +58,28 @@ impl SongTable {
 
     /// The columns of `COLUMNS` drawn, the title's first.
     fn drawn(&self) -> Vec<usize> {
-        let wanted: Vec<usize> = SHOWN
-            .iter()
-            .filter_map(|title| COLUMNS.iter().position(|column| column.title == *title))
+        let title = COLUMNS.iter().position(|column| column.title == TITLE);
+        let wanted: Vec<usize> = title
+            .into_iter()
+            .chain(optional().filter(|&at| self.table.shown[at]))
             .collect();
         let widths: Vec<f32> = wanted.iter().map(|&c| COLUMNS[c].width).collect();
         let fitting = columns_that_fit(&widths, self.page_width);
         wanted[..fitting].to_vec()
+    }
+
+    /// Each column the menu offers and whether it is shown.
+    pub fn column_choices(&self) -> Vec<(&'static str, bool)> {
+        optional()
+            .map(|at| (COLUMNS[at].title, self.table.shown[at]))
+            .collect()
+    }
+
+    /// Shows or hides the column at `choice` of the Columns menu.
+    pub fn toggle_column(&mut self, choice: usize) {
+        if let Some(at) = optional().nth(choice) {
+            self.table.shown[at] = !self.table.shown[at];
+        }
     }
 
     /// Sorts by the heading at `heading`, or turns the order around when it already is.

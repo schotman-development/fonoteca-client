@@ -23,6 +23,8 @@ use std::future::Future;
 use std::path::PathBuf;
 use std::pin::Pin;
 
+use opensubsonic::AlbumID3;
+
 use crate::next::source::album::AlbumSource;
 use crate::next::source::artist::ArtistSource;
 use crate::next::source::composer::ComposerSource;
@@ -52,6 +54,31 @@ pub struct Album {
     pub added: u32,
     pub favorite: bool,
     pub cover: PathBuf,
+    /// What the server says of the album, which the filters of the Albums page are on; none where
+    /// the album is known by less.
+    pub facts: Option<Box<AlbumID3>>,
+}
+
+impl Album {
+    /// What the filters look at: the server's word on the album, or what the summary holds of it.
+    pub fn facts(&self) -> AlbumID3 {
+        if let Some(facts) = &self.facts {
+            return (**facts).clone();
+        }
+        serde_json::from_value(serde_json::json!({
+            "id": self.id,
+            "name": self.title,
+            "displayArtist": self.artist,
+            "songCount": 0,
+            "duration": 0,
+            "created": "1970-01-01T00:00:00Z",
+            "year": self.year,
+            "genre": self.genre,
+            "playCount": self.plays,
+            "starred": self.favorite.then_some("1970-01-01T00:00:00Z"),
+        }))
+        .expect("the fields of an album are all that the model needs")
+    }
 }
 
 #[derive(Debug)]

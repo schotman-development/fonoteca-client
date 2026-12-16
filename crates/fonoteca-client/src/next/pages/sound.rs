@@ -196,6 +196,7 @@ impl Page {
         let mut saved = ctx.source.preferences();
         change(&mut saved);
         ctx.source.keep_preferences(&saved);
+        ctx.player.settings_changed();
     }
 
     fn change(&self, ctx: &Ctx, change: impl FnOnce(&mut Prefs)) {

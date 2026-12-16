@@ -8,10 +8,10 @@ use slint::{ComponentHandle, ModelRc};
 
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
-use crate::next::pages::shared::counts::{Counted, count_library};
 use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::Place;
+use crate::next::song_menu;
 use crate::next::source::SourceError;
 use crate::next::source::home::{CreatedPlaylist, Kind, Listening, Period, Ranked};
 use crate::next::ui::{
@@ -38,6 +38,9 @@ impl Home {
 /// What the page shows, kept so a press can find what it was on.
 #[derive(Default)]
 struct Shown {
+    username: String,
+    /// Each figure is blank until it is counted.
+    figures: LibraryFigures,
     recently_added: Vec<Tile>,
     played: Vec<Tile>,
     top_rated: Vec<Tile>,
@@ -96,6 +99,39 @@ impl Feature for Home {
         global.on_ranking_clicked({
             let (page, ctx) = (self.page.clone(), ctx.clone());
             move |ranking, index| page.press_ranking(&ctx, row_of(ranking), row_of(index))
+        });
+        global.on_tile_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |shelf, index| {
+                let at = row_of(index);
+                if shelf == HomeShelf::SavedStations {
+                    let station = page.shown.borrow().stations.get(at).cloned();
+                    if let Some(station) = station {
+                        let tuned = Tuned {
+                            name: station.name,
+                            stream: station.stream,
+                        };
+                        song_menu::station_tile(&ctx, tuned, false);
+                    }
+                    return;
+                }
+                let (id, is_artist) = {
+                    let shown = page.shown.borrow();
+                    let (tiles, is_artist) = match shelf {
+                        HomeShelf::RecentlyAdded => (&shown.recently_added, false),
+                        HomeShelf::LastPlayedAlbums => (&shown.played, false),
+                        HomeShelf::TopRatedAlbums => (&shown.top_rated, false),
+                        HomeShelf::LastListenedArtists => (&shown.artists, true),
+                        _ => return,
+                    };
+                    (tiles.get(at).map(|tile| tile.id.clone()), is_artist)
+                };
+                match id {
+                    Some(id) if is_artist => song_menu::artist_tile(&ctx, id),
+                    Some(id) => song_menu::album_tile(&ctx, id),
+                    None => {}
+                }
+            }
         });
         global.on_banner_clicked({
             let (page, ctx) = (self.page.clone(), ctx.clone());
@@ -178,49 +214,66 @@ impl Page {
         let generation = self.generation.get();
         let (page, ctx) = (self.clone(), ctx.clone());
         slint::spawn_local(async move {
-            let answer = page.fetch(&ctx).await;
-            if page.generation.get() != generation {
-                return;
-            }
-            match answer {
-                Ok((username, library, shown)) => {
-                    *page.shown.borrow_mut() = shown;
-                    page.show(&ctx, &username, &library);
-                }
-                Err(error) => ctx.show_error(&error.to_string()),
+            if let Err(error) = page.fill(&ctx, generation).await
+                && page.generation.get() == generation
+            {
+                ctx.show_error(&error.to_string());
             }
         })
         .expect("the event loop is running when a route is entered");
     }
 
-    async fn fetch(&self, ctx: &Ctx) -> Result<(String, Counted, Shown), SourceError> {
+    /// Shows each part as it comes, the quick ones first: counting the songs of a big library
+    /// takes long.
+    async fn fill(&self, ctx: &Ctx, generation: u64) -> Result<(), SourceError> {
         let username = ctx.source.account().await?.user.username;
-        let library = count_library(ctx).await?;
+        let albums = ctx.source.albums().await?;
+        let artists = ctx.source.artists().await?;
+        self.apply(ctx, generation, |shown| {
+            shown.username = username;
+            shown.figures.albums = grouped(albums.len()).into();
+            shown.figures.artists = grouped(artists.len()).into();
+            shown.recently_added = home::recently_added(&albums);
+        });
         let played = ctx.source.played_albums().await?;
-        let shown = Shown {
-            recently_added: home::recently_added(&library.albums),
-            played: home::album_tiles(&played),
-            top_rated: home::album_tiles(&ctx.source.top_rated_albums().await?),
-            artists: home::last_listened_artists(&played, &library.artists),
-            stations: own_stations(&ctx.source.saved_stations().await?),
-            listening: ctx.source.listening(self.period.get()).await?,
-            created: ctx.source.created_for_you().await?,
-        };
-        Ok((username, library, shown))
+        let top_rated = ctx.source.top_rated_albums().await?;
+        let stations = ctx.source.saved_stations().await?;
+        self.apply(ctx, generation, |shown| {
+            shown.played = home::album_tiles(&played);
+            shown.top_rated = home::album_tiles(&top_rated);
+            shown.artists = home::last_listened_artists(&played, &artists);
+            shown.stations = own_stations(&stations);
+        });
+        let listening = ctx.source.listening(self.period.get()).await?;
+        self.apply(ctx, generation, |shown| shown.listening = listening);
+        let created = ctx.source.created_for_you().await?;
+        self.apply(ctx, generation, |shown| shown.created = created);
+        let tracks = ctx.source.tracks().await?.len();
+        self.apply(ctx, generation, |shown| {
+            shown.figures.tracks = grouped(tracks).into();
+        });
+        let composers = ctx.source.composers().await?.len();
+        let compositions = ctx.source.compositions(None).await?.len();
+        self.apply(ctx, generation, |shown| {
+            shown.figures.composers = grouped(composers).into();
+            shown.figures.compositions = grouped(compositions).into();
+        });
+        Ok(())
     }
 
-    fn show(&self, ctx: &Ctx, username: &str, library: &Counted) {
+    fn apply(&self, ctx: &Ctx, generation: u64, change: impl FnOnce(&mut Shown)) {
+        if self.generation.get() == generation {
+            change(&mut self.shown.borrow_mut());
+            self.show(ctx);
+        }
+    }
+
+    fn show(&self, ctx: &Ctx) {
         let Some(ui) = ctx.ui() else { return };
         let page = ui.global::<HomePage>();
         let shown = self.shown.borrow();
-        page.set_title(format!("Welcome, {username}").into());
-        page.set_figures(LibraryFigures {
-            artists: grouped(library.artists.len()).into(),
-            albums: grouped(library.albums.len()).into(),
-            tracks: grouped(library.tracks).into(),
-            composers: grouped(library.composers).into(),
-            compositions: grouped(library.compositions).into(),
-        });
+        page.set_title(format!("Welcome, {}", shown.username).into());
+        page.set_figures(shown.figures.clone());
         page.set_recently_added(self.tiles(&shown.recently_added));
         page.set_last_played_albums(self.tiles(&shown.played));
         page.set_top_rated_albums(self.tiles(&shown.top_rated));

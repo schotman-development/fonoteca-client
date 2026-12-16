@@ -1,5 +1,4 @@
-//! The library as a real OpenSubsonic server gives it. One file per trait of `Source`: the
-//! methods nobody has built answer `not_built`, so each group replaces its own stubs.
+//! The library as a real OpenSubsonic server gives it, one file per trait of `Source`.
 
 mod album;
 mod albums;
@@ -14,9 +13,9 @@ mod history;
 mod home;
 mod listenbrainz;
 mod listening;
+mod loves;
 mod lyrics;
 mod made_for_you;
-mod not_built;
 mod onboarding;
 mod pictures;
 mod player;

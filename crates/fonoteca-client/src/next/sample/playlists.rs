@@ -5,9 +5,11 @@ use std::cell::{Cell, RefCell};
 use opensubsonic::{Child, Playlist, PlaylistFolder, PlaylistWithSongs};
 
 use crate::next::sample::{PLAYLISTS, Sample, cover_of, sample_songs, tracks};
-use crate::next::smart::{Field, Group, Operator, Order, Rule, SmartRules, today};
 use crate::next::source::playlists::{Organization, PlaylistSource};
 use crate::next::source::{Reply, SourceError};
+use crate::prefs;
+use crate::rules::{Entry, Group, Matching, Now, today};
+use crate::smart::{Field, Operator, Rule, SmartRules, Sort, SortKey, Value, select};
 
 /// For each of `PLAYLISTS`, the folder it is in and whether it is kept by rules.
 const PLACED: [(&str, bool); PLAYLISTS.len()] = [
@@ -73,25 +75,45 @@ fn made(id: usize, name: &str, folder: Option<String>) -> Playlist {
     }
 }
 
-/// What the sample's smart playlist is kept by: a rule, and a group the editor leaves alone.
+/// Marked as a server marks a smart playlist whose rules it gives; `Kept` holds the rules.
+fn as_smart(playlist: Playlist) -> Playlist {
+    Playlist {
+        readonly: Some(true),
+        smart: Some(true),
+        smart_rules: Some(serde_json::Value::Null),
+        ..playlist
+    }
+}
+
+/// What the sample's smart playlist is kept by: a rule, and a group of rules beside it.
 fn focus_rules() -> SmartRules {
-    let rule = |field, operator, value: &str| Rule {
-        field,
-        operator,
-        value: value.into(),
+    let genre = |name: &str| {
+        Entry::Leaf(Rule {
+            field: Field::Genre,
+            operator: Operator::Is,
+            value: Some(Value::Text(name.into())),
+        })
     };
     SmartRules {
-        match_all: true,
-        rules: vec![rule(Field::PlayCount, Operator::GreaterThan, "2")],
-        groups: vec![Group {
-            match_all: false,
+        root: Group {
+            match_all: true,
             rules: vec![
-                rule(Field::Genre, Operator::Is, "Electronic"),
-                rule(Field::Genre, Operator::Is, "Jazz"),
+                Entry::Leaf(Rule {
+                    field: Field::PlayCount,
+                    operator: Operator::GreaterThan,
+                    value: Some(Value::Number(2)),
+                }),
+                Entry::Group(Group {
+                    match_all: false,
+                    rules: vec![genre("Electronic"), genre("Jazz")],
+                }),
             ],
-        }],
-        order: Order::MostPlayed,
-        limit: Some(SONGS_PER_PLAYLIST),
+        },
+        sort: Sort {
+            by: SortKey::PlayCount,
+            descending: true,
+        },
+        limit: Some(SONGS_PER_PLAYLIST as u32),
     }
 }
 
@@ -99,7 +121,17 @@ fn focus_rules() -> SmartRules {
 fn picked_by(rules: &SmartRules, loved: &tracks::Loved) -> Vec<Child> {
     let mut songs = sample_songs();
     loved.mark(&mut songs);
-    rules.select(&songs, today())
+    let tags = Default::default();
+    let seconds = prefs::now();
+    let now = Now {
+        today: today(seconds),
+        matching: Matching::Device,
+        tags: &tags,
+    };
+    select(&songs, rules, &now, seconds / 3600)
+        .into_iter()
+        .cloned()
+        .collect()
 }
 
 impl Kept {
@@ -127,9 +159,10 @@ impl Default for Playlists {
                     None => some_songs(id),
                 };
                 Kept {
-                    playlist: Playlist {
-                        readonly: Some(smart),
-                        ..made(id, name, folder)
+                    playlist: if smart {
+                        as_smart(made(id, name, folder))
+                    } else {
+                        made(id, name, folder)
                     },
                     songs,
                     rules,
@@ -254,6 +287,37 @@ impl PlaylistSource for Sample {
         })
     }
 
+    fn create_playlist_folder<'a>(
+        &'a self,
+        name: &'a str,
+        parent: Option<&'a str>,
+    ) -> Reply<'a, ()> {
+        Box::pin(async move {
+            self.playlists.folders.borrow_mut().push(PlaylistFolder {
+                id: folder_id(name),
+                name: name.into(),
+                parent_id: parent.map(String::from),
+                sort_order: None,
+            });
+            Ok(())
+        })
+    }
+
+    fn rename_playlist_folder<'a>(&'a self, id: &'a str, name: &'a str) -> Reply<'a, ()> {
+        Box::pin(async move {
+            if let Some(folder) = self
+                .playlists
+                .folders
+                .borrow_mut()
+                .iter_mut()
+                .find(|f| f.id == id)
+            {
+                folder.name = name.into();
+            }
+            Ok(())
+        })
+    }
+
     fn delete_playlist_folder<'a>(&'a self, id: &'a str) -> Reply<'a, ()> {
         Box::pin(async move {
             let mut folders = self.playlists.folders.borrow_mut();
@@ -318,10 +382,7 @@ impl PlaylistSource for Sample {
             let number = self.playlists.next_id.get();
             self.playlists.next_id.set(number + 1);
             self.playlists.kept.borrow_mut().push(Kept {
-                playlist: Playlist {
-                    readonly: Some(true),
-                    ..made(number, name, None)
-                },
+                playlist: as_smart(made(number, name, None)),
                 songs,
                 rules: Some(rules),
             });

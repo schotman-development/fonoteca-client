@@ -1,11 +1,13 @@
 //! The smart playlist editor without a window: what has been typed and chosen, and what that shows.
+//! The rules, their typing and their checks are the old app's (`crate::smart::draft`).
 
 use opensubsonic::Child;
 
-use crate::next::smart::{
-    DEFAULT_LIMIT, Field, Group, Kind, MOST_LIMIT, Operator, Order, Rule, SmartRules, YES,
-};
+use crate::browse::smart::{NO_GROUPS_ON_SERVER, groups_line};
 use crate::next::view::playlists::facts;
+use crate::smart::draft::Draft;
+use crate::smart::words::{SORTS, field_label, operator_label, value_hint};
+use crate::smart::{Now, select};
 
 /// How many of the songs found the preview names.
 const PREVIEW_SONGS: usize = 5;
@@ -18,75 +20,45 @@ pub enum Choosing {
     Order,
 }
 
-pub struct Draft {
-    pub name: String,
-    pub limit: String,
-    match_all: bool,
-    rules: Vec<Rule>,
-    groups: Vec<Group>,
-    order: Order,
+/// What a server must be able to do for the rules to be kept there.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Server {
+    /// Whether the server takes rules in groups, the second version of its smart playlists.
+    pub takes_groups: bool,
+}
+
+#[derive(Default)]
+pub struct Editor {
+    pub draft: Draft,
+    pub server: Server,
     choosing: Option<Choosing>,
 }
 
-/// A new playlist: one rule waiting for its value.
-impl Default for Draft {
-    fn default() -> Self {
+impl Editor {
+    pub fn new(draft: Draft, server: Server) -> Self {
         Self {
-            name: String::new(),
-            limit: DEFAULT_LIMIT.to_string(),
-            match_all: true,
-            rules: vec![new_rule(Field::Genre)],
-            groups: Vec::new(),
-            order: Order::default(),
-            choosing: None,
-        }
-    }
-}
-
-fn new_rule(field: Field) -> Rule {
-    Rule {
-        field,
-        operator: field.operators()[0],
-        value: match field.kind() {
-            Kind::Flag => YES.to_owned(),
-            _ => String::new(),
-        },
-    }
-}
-
-impl Draft {
-    pub fn editing(name: &str, rules: SmartRules) -> Self {
-        Self {
-            name: name.to_owned(),
-            limit: rules.limit.map(|l| l.to_string()).unwrap_or_default(),
-            match_all: rules.match_all,
-            rules: rules.rules,
-            groups: rules.groups,
-            order: rules.order,
+            draft,
+            server,
             choosing: None,
         }
     }
 
     pub fn toggle_matching(&mut self) {
-        self.match_all = !self.match_all;
+        self.draft.match_all = !self.draft.match_all;
     }
 
     pub fn add_rule(&mut self) {
-        self.rules.push(new_rule(Field::Genre));
+        self.draft.add_row();
         self.choosing = None;
     }
 
     pub fn remove_rule(&mut self, rule: usize) {
-        if rule < self.rules.len() {
-            self.rules.remove(rule);
-        }
+        self.draft.remove_row(rule);
         self.choosing = None;
     }
 
     pub fn type_value(&mut self, rule: usize, text: String) {
-        if let Some(rule) = self.rules.get_mut(rule) {
-            rule.value = text;
-        }
+        self.draft.set_text(rule, &text);
     }
 
     /// Opens a list of choices, or closes it when it is the one open.
@@ -96,30 +68,10 @@ impl Draft {
 
     pub fn pick(&mut self, choice: usize) {
         match self.choosing.take() {
-            Some(Choosing::Field(at)) => {
-                if let (Some(rule), Some(&field)) = (self.rules.get_mut(at), Field::ALL.get(choice))
-                {
-                    let value = std::mem::take(&mut rule.value);
-                    let same_kind = rule.field.kind() == field.kind();
-                    *rule = new_rule(field);
-                    if same_kind {
-                        rule.value = value;
-                    }
-                }
-            }
-            Some(Choosing::Operator(at)) => {
-                if let Some(rule) = self.rules.get_mut(at)
-                    && let Some(&operator) = rule.field.operators().get(choice)
-                {
-                    rule.operator = operator;
-                }
-            }
-            Some(Choosing::Order) => {
-                if let Some(&order) = Order::ALL.get(choice) {
-                    self.order = order;
-                }
-            }
-            None => {}
+            Some(Choosing::Field(at)) => self.draft.set_field(at, choice),
+            Some(Choosing::Operator(at)) => self.draft.set_operator(at, choice),
+            Some(Choosing::Order) if choice < SORTS.len() => self.draft.sort = choice,
+            Some(Choosing::Order) | None => {}
         }
     }
 
@@ -128,56 +80,32 @@ impl Draft {
         self.choosing.take().is_some()
     }
 
-    /// What can be saved: every rule has its value and the limit reads.
-    pub fn rules_to_save(&self) -> Option<SmartRules> {
-        let limit: Option<usize> = match self.limit.trim() {
-            "" => None,
-            typed => Some(
-                typed
-                    .parse()
-                    .ok()
-                    .filter(|l| (1..=MOST_LIMIT).contains(l))?,
-            ),
-        };
-        let has_rules = !self.rules.is_empty() || !self.groups.is_empty();
-        let is_complete = has_rules && self.rules.iter().all(Rule::is_complete);
-        is_complete.then(|| self.rules_of(self.rules.clone(), limit))
+    /// Whether the rules need groups and the server does not take them.
+    fn is_refused_for_groups(&self) -> bool {
+        let needs_groups = self.draft.rules().is_ok_and(|rules| rules.version() > 1);
+        needs_groups && !self.server.takes_groups
     }
 
-    /// The rules that read, for a preview that follows what is typed; none while none does.
-    fn readable_rules(&self) -> Option<SmartRules> {
-        let rules: Vec<Rule> = self
-            .rules
-            .iter()
-            .filter(|rule| rule.is_complete())
-            .cloned()
-            .collect();
-        let limit: Option<usize> = self.limit.trim().parse().ok().filter(|&l| l > 0);
-        (!rules.is_empty() || !self.groups.is_empty()).then(|| self.rules_of(rules, limit))
+    /// What can be saved: every rule reads, the limit does, and the server takes the rules.
+    pub fn rules_to_save(&self) -> Option<crate::smart::SmartRules> {
+        let rules = self.draft.rules().ok()?;
+        (!self.is_refused_for_groups()).then_some(rules)
     }
 
-    fn rules_of(&self, rules: Vec<Rule>, limit: Option<usize>) -> SmartRules {
-        SmartRules {
-            match_all: self.match_all,
-            rules,
-            groups: self.groups.clone(),
-            order: self.order,
-            limit,
-        }
-    }
-
-    pub fn view(&self, library: &[Child], today: i64) -> View {
-        let found = self
-            .readable_rules()
-            .map(|rules| rules.select(library, today));
+    pub fn view(&self, library: &[Child], now: &Now, seed: u64) -> View {
+        let found = (self.draft.readable_rules()).map(|rules| select(library, &rules, now, seed));
         let (choices_title, choices) = self.choices();
+        let problem = match self.is_refused_for_groups() {
+            true => NO_GROUPS_ON_SERVER.to_owned(),
+            false => self.draft.problem(),
+        };
         View {
-            match_label: if self.match_all { "all" } else { "any" },
-            rules: self.rules.iter().map(rule_line).collect(),
-            order_label: self.order.label(),
+            match_label: if self.draft.match_all { "all" } else { "any" },
+            rules: self.draft.rows.iter().map(rule_line).collect(),
+            order_label: SORTS[self.draft.sort.min(SORTS.len() - 1)].0,
             preview_summary: found
                 .as_deref()
-                .map_or_else(|| "No rules to match yet".to_owned(), facts),
+                .map_or_else(|| "No rules to match yet".to_owned(), facts_of),
             preview_songs: found
                 .iter()
                 .flatten()
@@ -187,12 +115,12 @@ impl Draft {
                     None => song.title.clone(),
                 })
                 .collect(),
-            kept_note: match self.groups.len() {
-                0 => String::new(),
-                1 => "1 group of rules kept as they are.".to_owned(),
-                count => format!("{count} groups of rules kept as they are."),
-            },
-            can_save: !self.name.trim().is_empty() && self.rules_to_save().is_some(),
+            note: [groups_line(&self.draft), problem]
+                .into_iter()
+                .filter(|line| !line.is_empty())
+                .collect::<Vec<_>>()
+                .join(" "),
+            can_save: !self.draft.name.trim().is_empty() && self.rules_to_save().is_some(),
             choices_title,
             choices,
         }
@@ -200,34 +128,48 @@ impl Draft {
 
     /// The heading and lines of the open list; empty when none is.
     fn choices(&self) -> (&'static str, Vec<Choice>) {
-        let choice = |label: &'static str, checked: bool| Choice { label, checked };
+        let row = |at: usize| self.draft.rows.get(at);
         match self.choosing {
             Some(Choosing::Field(at)) => (
                 "Field",
-                Field::ALL
-                    .into_iter()
-                    .map(|f| choice(f.label(), self.rules.get(at).is_some_and(|r| r.field == f)))
-                    .collect(),
+                row(at).map_or_else(Vec::new, |row| {
+                    let fields = row.fields();
+                    let at = row.field_index();
+                    (fields.into_iter().enumerate())
+                        .map(|(index, field)| Choice {
+                            label: field_label(field),
+                            checked: index == at,
+                        })
+                        .collect()
+                }),
             ),
             Some(Choosing::Operator(at)) => (
                 "Compare",
-                self.rules.get(at).map_or_else(Vec::new, |rule| {
-                    let operators = rule.field.operators().iter();
-                    operators
-                        .map(|&o| choice(o.label(), o == rule.operator))
+                row(at).map_or_else(Vec::new, |row| {
+                    (row.field.operators().iter())
+                        .map(|&operator| Choice {
+                            label: operator_label(operator),
+                            checked: operator == row.operator,
+                        })
                         .collect()
                 }),
             ),
             Some(Choosing::Order) => (
                 "Sorted by",
-                Order::ALL
-                    .into_iter()
-                    .map(|o| choice(o.label(), o == self.order))
+                (SORTS.iter().enumerate())
+                    .map(|(index, (label, _))| Choice {
+                        label,
+                        checked: index == self.draft.sort,
+                    })
                     .collect(),
             ),
             None => ("", Vec::new()),
         }
     }
+}
+
+fn facts_of(songs: &[&Child]) -> String {
+    facts(&songs.iter().map(|song| (*song).clone()).collect::<Vec<_>>())
 }
 
 pub struct RuleLine {
@@ -237,18 +179,12 @@ pub struct RuleLine {
     pub placeholder: &'static str,
 }
 
-fn rule_line(rule: &Rule) -> RuleLine {
+fn rule_line(row: &crate::smart::draft::Row) -> RuleLine {
     RuleLine {
-        field: rule.field.label(),
-        operator: rule.operator.label(),
-        value: rule.value.clone(),
-        placeholder: match (rule.operator, rule.field.kind()) {
-            (Operator::Never, _) => "",
-            (_, Kind::Text) => "text",
-            (_, Kind::Number) => "number",
-            (_, Kind::Date) => "days",
-            (_, Kind::Flag) => "yes or no",
-        },
+        field: field_label(row.field),
+        operator: operator_label(row.operator),
+        value: row.text.clone(),
+        placeholder: value_hint(row.field, row.operator),
     }
 }
 
@@ -263,7 +199,8 @@ pub struct View {
     pub order_label: &'static str,
     pub preview_summary: String,
     pub preview_songs: Vec<String>,
-    pub kept_note: String,
+    /// What the editor says besides the rules: the groups it leaves alone and what stops a save.
+    pub note: String,
     pub can_save: bool,
     pub choices_title: &'static str,
     pub choices: Vec<Choice>,
@@ -272,6 +209,9 @@ pub struct View {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rules::{Entry, Group, Matching};
+    use crate::smart::{Field, Operator, Rule, SmartRules, Sort, SortKey, Value};
+    use std::collections::HashMap;
 
     fn library() -> Vec<Child> {
         (0..8)
@@ -287,84 +227,167 @@ mod tests {
             .collect()
     }
 
+    fn server() -> Server {
+        Server { takes_groups: true }
+    }
+
+    fn view_of(editor: &Editor, songs: &[Child]) -> View {
+        let tags = HashMap::new();
+        let now = Now {
+            today: 0,
+            matching: Matching::Device,
+            tags: &tags,
+        };
+        editor.view(songs, &now, 0)
+    }
+
+    fn named(editor: &mut Editor) {
+        editor.draft.name = "Quiet".into();
+    }
+
     #[test]
     fn a_new_playlist_waits_for_a_name_and_a_value() {
-        let mut draft = Draft::default();
-        let view = draft.view(&library(), 0);
+        let mut editor = Editor::new(Draft::default(), server());
+        let view = view_of(&editor, &library());
         assert_eq!(view.preview_summary, "No rules to match yet");
         assert!(!view.can_save);
-        draft.type_value(0, "jazz".into());
-        let view = draft.view(&library(), 0);
+        editor.type_value(0, "jazz".into());
+        let view = view_of(&editor, &library());
         assert_eq!(view.preview_summary, "8 tracks · 8:00");
         assert_eq!(view.preview_songs.len(), PREVIEW_SONGS);
         assert!(!view.can_save);
-        draft.name = "Quiet".into();
-        assert!(draft.view(&library(), 0).can_save);
-        draft.add_rule();
+        named(&mut editor);
+        assert!(view_of(&editor, &library()).can_save);
+        editor.add_rule();
         assert!(
-            !draft.view(&library(), 0).can_save,
+            !view_of(&editor, &library()).can_save,
             "a rule without a value"
         );
-        draft.remove_rule(1);
-        draft.remove_rule(0);
-        assert!(!draft.view(&library(), 0).can_save, "no rules at all");
+        editor.remove_rule(1);
+        editor.remove_rule(0);
+        assert!(!view_of(&editor, &library()).can_save, "no rules at all");
     }
 
     #[test]
     fn a_limit_that_does_not_read_stops_the_save() {
-        let mut draft = Draft::default();
-        draft.type_value(0, "Jazz".into());
+        let mut editor = Editor::new(Draft::default(), server());
+        editor.type_value(0, "Jazz".into());
         for typed in ["0", "many", "5001"] {
-            draft.limit = typed.into();
-            assert!(draft.rules_to_save().is_none(), "{typed}");
+            editor.draft.limit = typed.into();
+            assert!(editor.rules_to_save().is_none(), "{typed}");
         }
-        draft.limit = String::new();
-        assert_eq!(draft.rules_to_save().unwrap().limit, None);
+        editor.draft.limit = String::new();
+        assert_eq!(editor.rules_to_save().unwrap().limit, None);
+    }
+
+    #[test]
+    fn every_field_comparison_and_order_of_the_old_editor_is_offered() {
+        let mut editor = Editor::new(Draft::default(), server());
+        editor.choose(Choosing::Field(0));
+        let fields = view_of(&editor, &[]).choices;
+        assert_eq!(fields.len(), 19, "twenty fields, but moods are not offered");
+        assert!(fields.iter().any(|field| field.label == "Album artist"));
+        assert!(fields.iter().any(|field| field.label == "Sample rate (Hz)"));
+        editor.choose(Choosing::Order);
+        assert_eq!(view_of(&editor, &[]).choices.len(), 19);
+        editor.pick(1);
+        assert_eq!(view_of(&editor, &[]).order_label, "Most played");
+        editor.choose(Choosing::Field(0));
+        editor.pick(
+            fields
+                .iter()
+                .position(|field| field.label == "Year")
+                .unwrap(),
+        );
+        editor.choose(Choosing::Operator(0));
+        let operators: Vec<_> = view_of(&editor, &[])
+            .choices
+            .iter()
+            .map(|choice| choice.label)
+            .collect();
+        assert_eq!(
+            operators,
+            ["is", "is not", "more than", "less than", "between"]
+        );
+        editor.pick(4);
+        editor.type_value(0, "1990 - 1999".into());
+        let line = &view_of(&editor, &[]).rules[0];
+        assert_eq!(
+            (line.operator, line.value.as_str()),
+            ("between", "1990 - 1999")
+        );
+        assert!(editor.draft.rows[0].rule().is_some());
     }
 
     #[test]
     fn another_field_of_the_same_kind_keeps_what_was_typed() {
-        let mut draft = Draft::default();
-        draft.type_value(0, "Ana".into());
-        draft.choose(Choosing::Field(0));
-        assert_eq!(draft.view(&[], 0).choices.len(), Field::ALL.len());
-        draft.pick(1);
-        let line = &draft.view(&[], 0).rules[0];
+        let mut editor = Editor::new(Draft::default(), server());
+        editor.type_value(0, "Ana".into());
+        editor.choose(Choosing::Field(0));
+        editor.pick(1);
+        let line = &view_of(&editor, &[]).rules[0];
         assert_eq!((line.field, line.value.as_str()), ("Artist", "Ana"));
-        draft.choose(Choosing::Field(0));
-        draft.pick(5);
-        let line = &draft.view(&[], 0).rules[0];
+        editor.choose(Choosing::Field(0));
+        let year = (view_of(&editor, &[]).choices.iter())
+            .position(|choice| choice.label == "Year")
+            .unwrap();
+        editor.pick(year);
+        let line = &view_of(&editor, &[]).rules[0];
         assert_eq!((line.value.as_str(), line.placeholder), ("", "number"));
-        draft.choose(Choosing::Operator(0));
-        draft.pick(2);
-        assert_eq!(draft.view(&[], 0).rules[0].operator, "is above");
     }
 
     #[test]
     fn a_list_closes_on_a_second_press_and_on_escape() {
-        let mut draft = Draft::default();
-        draft.choose(Choosing::Order);
-        draft.choose(Choosing::Order);
-        assert!(draft.view(&[], 0).choices.is_empty());
-        draft.choose(Choosing::Order);
-        assert!(draft.close_choices());
-        assert!(!draft.close_choices());
-        draft.pick(99);
-        assert_eq!(draft.view(&[], 0).order_label, "Recently added");
+        let mut editor = Editor::new(Draft::default(), server());
+        editor.choose(Choosing::Order);
+        editor.choose(Choosing::Order);
+        assert!(view_of(&editor, &[]).choices.is_empty());
+        editor.choose(Choosing::Order);
+        assert!(editor.close_choices());
+        assert!(!editor.close_choices());
+        editor.choose(Choosing::Order);
+        editor.pick(99);
+        assert_eq!(view_of(&editor, &[]).order_label, "Recently added");
+    }
+
+    fn rules_with_a_group() -> SmartRules {
+        let genre = |name: &str| {
+            Entry::Leaf(Rule {
+                field: Field::Genre,
+                operator: Operator::Is,
+                value: Some(Value::Text(name.into())),
+            })
+        };
+        SmartRules {
+            root: Group {
+                match_all: true,
+                rules: vec![
+                    genre("Blues"),
+                    Entry::Group(Group {
+                        match_all: false,
+                        rules: vec![genre("Folk"), genre("Jazz")],
+                    }),
+                ],
+            },
+            sort: Sort {
+                by: SortKey::PlayCount,
+                descending: true,
+            },
+            limit: Some(9),
+        }
     }
 
     #[test]
-    fn groups_are_kept_through_an_edit() {
-        let mut rules = Draft::default().rules_of(Vec::new(), Some(9));
-        rules.groups.push(Group {
-            match_all: false,
-            rules: Vec::new(),
-        });
-        let draft = Draft::editing("Focus", rules.clone());
-        assert_eq!(draft.rules_to_save(), Some(rules));
-        assert_eq!(
-            draft.view(&[], 0).kept_note,
-            "1 group of rules kept as they are."
-        );
+    fn groups_are_kept_through_an_edit_and_need_a_server_that_takes_them() {
+        let rules = rules_with_a_group();
+        let draft = Draft::editing("p", "Focus", &rules);
+        let mut editor = Editor::new(draft, server());
+        assert_eq!(editor.rules_to_save(), Some(rules));
+        let view = view_of(&editor, &[]);
+        assert!(view.note.starts_with("1 group of rules kept as they are."));
+        assert_eq!(view.order_label, "Most played");
+        editor.server.takes_groups = false;
+        assert!(editor.rules_to_save().is_none());
+        assert!(view_of(&editor, &[]).note.contains("keeps flat rules only"));
     }
 }

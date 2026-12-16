@@ -3,6 +3,7 @@
 use std::ops::Range;
 
 use crate::next::playback::QueuePlayer;
+use crate::next::server::loves;
 use crate::next::server::player::ServerPlayer;
 use crate::play::remember_expanded_works;
 use crate::queue::Queue;
@@ -62,6 +63,7 @@ impl QueuePlayer for ServerPlayer {
 
     fn toggle_loved(&self) {
         let mut state = self.state();
+        let session = state.session.clone();
         let (Some(client), Some(song)) = (state.client(), state.current_song()) else {
             return;
         };
@@ -74,10 +76,23 @@ impl QueuePlayer for ServerPlayer {
             } else {
                 client.unstar(&ids, &[], &[]).await
             };
-            if let Err(error) = done {
-                eprintln!("The song's love wasn't kept on the server: {error}");
+            match done {
+                Ok(()) => {
+                    if let Some(session) = session {
+                        loves::sync(session);
+                    }
+                }
+                Err(error) => eprintln!("The song's love wasn't kept on the server: {error}"),
             }
         })
         .expect("the event loop is running while songs play");
+    }
+
+    fn remember_loved(&self, id: &str, loved: bool) {
+        self.state().queue.set_loved(id, loved);
+    }
+
+    fn remember_rating(&self, id: &str, stars: u8) {
+        self.state().queue.set_rating(id, stars.into());
     }
 }

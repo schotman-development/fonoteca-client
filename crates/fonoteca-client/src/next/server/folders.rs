@@ -69,6 +69,21 @@ async fn listing(session: &Session, id: &str) -> Result<Listing, SourceError> {
     })
 }
 
+/// A downloaded folder holds every song that was under it, so it stands alone in its path.
+async fn kept_listing(session: &Session, directory: Directory) -> Listing {
+    let path = vec![MusicFolder {
+        id: directory.id,
+        name: directory.name,
+    }];
+    let (folders, mut songs) = split(directory.child);
+    session.covers.keep_songs(&mut songs).await;
+    Listing {
+        path,
+        folders,
+        songs,
+    }
+}
+
 async fn songs_below(session: &Session, id: &str) -> Result<Vec<Child>, SourceError> {
     let client = &session.client;
     let mut songs = if id == ROOT {
@@ -94,14 +109,29 @@ impl FolderSource for ServerSource {
     fn folder<'a>(&'a self, id: &'a str) -> Reply<'a, Listing> {
         Box::pin(async move {
             let session = self.session()?;
-            listing(&session, id).await
+            // Without the server, a downloaded folder is still there.
+            let kept = session
+                .problem
+                .as_ref()
+                .and_then(|_| self.kept_music.of(&session).folder(id));
+            match (listing(&session, id).await, kept) {
+                (Err(_), Some(kept)) => Ok(kept_listing(&session, kept).await),
+                (found, _) => found,
+            }
         })
     }
 
     fn folder_songs<'a>(&'a self, id: &'a str) -> Reply<'a, Vec<Child>> {
         Box::pin(async move {
             let session = self.session()?;
-            songs_below(&session, id).await
+            let kept = session
+                .problem
+                .as_ref()
+                .and_then(|_| self.kept_music.of(&session).folder(id));
+            match kept {
+                Some(kept) => Ok(kept_listing(&session, kept).await.songs),
+                None => songs_below(&session, id).await,
+            }
         })
     }
 }

@@ -4,20 +4,24 @@ use std::cell::{Cell, RefCell};
 use std::path::Path;
 use std::rc::Rc;
 
-use opensubsonic::Child;
-use slint::{ComponentHandle, SharedString};
+use opensubsonic::{Child, Playlist};
+use slint::{ComponentHandle, DataTransfer, SharedString};
 
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
+use crate::next::menu::{Line, Look, Menu, Question};
+use crate::next::pages::shared::filters::FilterPanel;
 use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::sidebar::Sidebar;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::player::QueuePlace;
 use crate::next::route::{Place, title};
+use crate::next::song_menu::{self, About};
 use crate::next::source::playlists::Organization;
 use crate::next::source::{Reply, SourceError};
 use crate::next::ui::{
-    AppWindow, PlaylistDialog, PlaylistsMenu, PlaylistsPage, Route, SharedChrome, TileSummary,
+    AppWindow, PlaylistDialog, PlaylistsMenu, PlaylistsPage, Route, ServerState, SharedChrome,
+    TileDrag, TileSummary,
 };
 use crate::next::view::playlists::{self, Entry};
 
@@ -37,9 +41,11 @@ impl Playlists {
                 organization: RefCell::default(),
                 folder: RefCell::default(),
                 entries: RefCell::default(),
+                filters: Rc::default(),
                 menu: RefCell::default(),
                 targets: RefCell::default(),
                 covers: Covers::default(),
+                selected: RefCell::default(),
                 generation: Cell::default(),
             }),
         }
@@ -106,10 +112,13 @@ struct Page {
     /// The folder that is open; none at the top.
     folder: RefCell<Option<String>>,
     entries: RefCell<Vec<Entry>>,
+    filters: Rc<FilterPanel<Playlist>>,
     menu: RefCell<Overlay>,
     /// Where each choice of the open submenu leads.
     targets: RefCell<Vec<Option<String>>>,
     covers: Covers,
+    /// The ids of the selected tiles, and whether each is a folder.
+    selected: RefCell<Vec<(String, bool)>>,
     /// Counts arrivals and departures, so an answer that comes after the person left is dropped.
     generation: Cell<u64>,
 }
@@ -125,18 +134,30 @@ impl Feature for Playlists {
 
     fn wire(&self, ctx: &Ctx, ui: &AppWindow) {
         let global = ui.global::<PlaylistsPage>();
+        let mut carried = DataTransfer::default();
+        carried.set_plain_text("playlist".into());
+        ui.global::<TileDrag>().set_data(carried);
         self.page.wire_tiles(ctx, &global);
         self.page.wire_menu(ctx, &global);
         self.page.wire_changes(ctx, &global);
+        let buttons = self.page.filters.buttons({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move || page.show(&ctx)
+        });
+        global.on_filters_clicked(buttons.open);
     }
 
     fn enter(&self, ctx: &Ctx, place: &Place) {
         *self.page.folder.borrow_mut() = place.subject.clone();
+        self.page.filters.restore_saved(ctx);
+        self.page.wire_editor(ctx);
         self.page.load(ctx);
     }
 
     fn leave(&self, ctx: &Ctx, _route: Route) {
         self.page.generation.set(self.page.generation.get() + 1);
+        self.page.selected.borrow_mut().clear();
+        self.page.filters.hide(ctx);
         self.page.show_overlay(ctx, Overlay::Nothing);
     }
 
@@ -151,9 +172,17 @@ impl Feature for Playlists {
     }
 
     fn close_overlay(&self, ctx: &Ctx, _route: Route) -> bool {
+        if self.page.filters.close_overlay() {
+            self.page.show(ctx);
+            return true;
+        }
         let overlay = self.page.menu.borrow().clone();
         if overlay == Overlay::Nothing {
-            return false;
+            if self.page.selected.borrow().is_empty() {
+                return false;
+            }
+            self.page.clear_selection(ctx);
+            return true;
         }
         self.page.show_overlay(ctx, overlay.closed());
         true
@@ -161,6 +190,17 @@ impl Feature for Playlists {
 }
 
 impl Page {
+    /// Hands the filters' editor to this page, which the other list pages hand to themselves.
+    fn wire_editor(self: &Rc<Self>, ctx: &Ctx) {
+        let (items, redraw) = (self.clone(), self.clone());
+        let redraw_ctx = ctx.clone();
+        self.filters.wire(
+            ctx,
+            Rc::new(move |lend| lend(&items.organization.borrow().playlists)),
+            move || redraw.show(&redraw_ctx),
+        );
+    }
+
     fn wire_tiles(self: &Rc<Self>, ctx: &Ctx, global: &PlaylistsPage<'_>) {
         global.on_entry_clicked({
             let (page, ctx) = (self.clone(), ctx.clone());
@@ -173,9 +213,29 @@ impl Page {
                     };
                     Place::about(route, entry.id.clone())
                 });
-                if let Some(place) = entry {
+                if !page.selected.borrow().is_empty() {
+                    page.toggle_selected(&ctx, row_of(index));
+                } else if let Some(place) = entry {
                     ctx.nav.open(&ctx, place);
                 }
+            }
+        });
+        global.on_entry_dropped({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move |from, onto| {
+                let moves = {
+                    let entries = page.entries.borrow();
+                    playlists::dropped_on_folder(&entries, row_of(from), row_of(onto))
+                        .map(|(playlist, folder)| (playlist.to_owned(), folder.to_owned()))
+                };
+                let Some((playlist, folder)) = moves else {
+                    return;
+                };
+                page.change(&ctx, move |ctx| {
+                    Box::pin(
+                        async move { ctx.source.move_playlist(&playlist, Some(&folder)).await },
+                    )
+                });
             }
         });
         global.on_entry_menu_clicked({
@@ -225,6 +285,32 @@ impl Page {
             }
         });
         global.on_delete_clicked(steps(|_| Overlay::DeleteFolder));
+        global.on_new_folder_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || page.name_folder(&ctx, false)
+        });
+        global.on_rename_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || page.name_folder(&ctx, true)
+        });
+        global.on_select_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || {
+                let Overlay::Tile { entry, .. } = *page.menu.borrow() else {
+                    return;
+                };
+                page.show_overlay(&ctx, Overlay::Nothing);
+                page.toggle_selected(&ctx, entry);
+            }
+        });
+        global.on_selection_menu_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || page.open_selection_menu(&ctx)
+        });
+        global.on_selection_cleared({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || page.clear_selection(&ctx)
+        });
         global.on_new_smart_playlist_clicked({
             let ctx = ctx.clone();
             move || ctx.nav.open(&ctx, Place::of(Route::SmartPlaylist))
@@ -246,6 +332,166 @@ impl Page {
         global.on_dialog_confirmed({
             let (page, ctx) = (self.clone(), ctx.clone());
             move || page.confirm(&ctx)
+        });
+    }
+
+    /// Asks for the name of a new folder in the one open, or a new name for that one.
+    fn name_folder(self: &Rc<Self>, ctx: &Ctx, is_renaming: bool) {
+        let folder = self.folder.borrow().clone();
+        let current = is_renaming.then(|| {
+            let organization = self.organization.borrow();
+            let found = organization
+                .folders
+                .iter()
+                .find(|f| Some(&f.id) == folder.as_ref());
+            found.map(|f| f.name.clone()).unwrap_or_default()
+        });
+        self.show_overlay(ctx, Overlay::Nothing);
+        let page = self.clone();
+        ctx.menus.ask(
+            ctx,
+            Question {
+                title: if is_renaming {
+                    "Rename folder"
+                } else {
+                    "New folder"
+                }
+                .into(),
+                note: String::new(),
+                name: Some(current.unwrap_or_default()),
+                action: if is_renaming { "Rename" } else { "Create" },
+                is_danger: false,
+                answer: Rc::new(move |ctx, name| {
+                    if name.is_empty() {
+                        return;
+                    }
+                    let folder = folder.clone();
+                    page.change(ctx, move |ctx| {
+                        Box::pin(async move {
+                            match folder.as_deref() {
+                                Some(id) if is_renaming => {
+                                    ctx.source.rename_playlist_folder(id, &name).await
+                                }
+                                parent => ctx.source.create_playlist_folder(&name, parent).await,
+                            }
+                        })
+                    });
+                }),
+            },
+        );
+    }
+
+    fn toggle_selected(&self, ctx: &Ctx, at: usize) {
+        let Some(picked) = self
+            .entries
+            .borrow()
+            .get(at)
+            .map(|entry| (entry.id.clone(), entry.is_folder))
+        else {
+            return;
+        };
+        {
+            let mut selected = self.selected.borrow_mut();
+            match selected.iter().position(|other| *other == picked) {
+                Some(found) => {
+                    selected.remove(found);
+                }
+                None => selected.push(picked),
+            }
+        }
+        self.show(ctx);
+    }
+
+    fn clear_selection(&self, ctx: &Ctx) {
+        self.selected.borrow_mut().clear();
+        self.show(ctx);
+    }
+
+    /// The playlists a tile stands for: itself, or every one in its folder.
+    fn playlists_of(&self, id: &str, is_folder: bool) -> Vec<String> {
+        if !is_folder {
+            return vec![id.to_owned()];
+        }
+        let organization = self.organization.borrow();
+        organization
+            .playlists
+            .iter()
+            .filter(|p| playlists::is_below(p, &organization.folders, id))
+            .map(|p| p.id.clone())
+            .collect()
+    }
+
+    /// What all the selected tiles can do: their songs' menu, and moving them.
+    fn open_selection_menu(self: &Rc<Self>, ctx: &Ctx) {
+        let selected = self.selected.borrow().clone();
+        let ids: Vec<String> = selected
+            .iter()
+            .flat_map(|(id, is_folder)| self.playlists_of(id, *is_folder))
+            .collect();
+        let (page, ctx) = (self.clone(), ctx.clone());
+        slint::spawn_local(async move {
+            let songs = match songs_of(&ctx, &ids).await {
+                Ok(songs) => songs,
+                Err(error) => return ctx.show_error(&error.to_string()),
+            };
+            let mut extra = Vec::new();
+            if ctx
+                .ui()
+                .is_some_and(|ui| ui.global::<ServerState>().get_has_playlist_folders())
+            {
+                let page = page.clone();
+                extra.push(
+                    Line::new("Move to folder", move |ctx| page.offer_folders(ctx))
+                        .looking(Look::Submenu),
+                );
+            }
+            song_menu::open(
+                &ctx,
+                About {
+                    songs,
+                    title: format!("{} selected", selected.len()),
+                    offers_play: true,
+                    extra,
+                    ..About::default()
+                },
+            );
+        })
+        .expect("the event loop is running when the selection's menu is pressed");
+    }
+
+    fn offer_folders(self: &Rc<Self>, ctx: &Ctx) {
+        let folders = self.organization.borrow().folders.clone();
+        let lines = playlists::move_targets(&folders, None)
+            .into_iter()
+            .map(|(target, label)| {
+                let page = self.clone();
+                Line::new(label, move |ctx| page.move_selected(ctx, target.clone()))
+            })
+            .collect();
+        ctx.menus.show(
+            ctx,
+            Menu {
+                title: "Move to folder".into(),
+                lines,
+                ..Menu::default()
+            },
+        );
+    }
+
+    fn move_selected(self: &Rc<Self>, ctx: &Ctx, target: Option<String>) {
+        let selected = std::mem::take(&mut *self.selected.borrow_mut());
+        self.change(ctx, move |ctx| {
+            Box::pin(async move {
+                let target = target.as_deref();
+                for (id, is_folder) in selected {
+                    if !is_folder {
+                        ctx.source.move_playlist(&id, target).await?;
+                    } else if target != Some(id.as_str()) {
+                        ctx.source.move_playlist_folder(&id, target).await?;
+                    }
+                }
+                Ok(())
+            })
         });
     }
 
@@ -376,6 +622,8 @@ impl Page {
                 Ok(organization) => {
                     *page.organization.borrow_mut() = organization;
                     page.show(&ctx);
+                    // One made elsewhere since the start is in the sidebar too.
+                    page.sidebar.refresh(&ctx);
                 }
                 Err(error) => ctx.show_error(&error.to_string()),
             }
@@ -390,8 +638,21 @@ impl Page {
         let folder = self.folder.borrow();
         let folder = folder.as_deref();
 
-        let entries = playlists::entries(&organization.playlists, &organization.folders, folder);
-        global.set_entries(model_of(entries.iter().map(|entry| self.tile(entry))));
+        let allowed = self.filters.allowed(&organization.playlists);
+        self.filters.show(ctx, &organization.playlists);
+        let entries = playlists::entries(
+            &organization.playlists,
+            &organization.folders,
+            folder,
+            allowed.as_deref(),
+        );
+        let selected = self.selected.borrow();
+        global.set_entries(model_of(entries.iter().map(|entry| TileSummary {
+            selected: selected.iter().any(|(id, _)| *id == entry.id),
+            ..self.tile(entry)
+        })));
+        global.set_selecting(!selected.is_empty());
+        global.set_selected_count(format!("{} selected", selected.len()).into());
         *self.entries.borrow_mut() = entries;
 
         let path = folder

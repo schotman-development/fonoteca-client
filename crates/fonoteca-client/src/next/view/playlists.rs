@@ -1,6 +1,8 @@
 //! The playlist pages without a window: the tiles of one folder, where things can move, and what a
 //! playlist's page says above its songs.
 
+use crate::browse::{whole_works, work_rows};
+use crate::next::view::album::credit_line;
 use opensubsonic::{Child, Playlist, PlaylistFolder};
 
 use crate::browse::{
@@ -25,6 +27,13 @@ pub struct Entry {
     pub cover: String,
 }
 
+/// The playlist and the folder that dropping tile `from` on tile `onto` moves it to; none unless
+/// a playlist is dropped on a folder.
+pub fn dropped_on_folder(entries: &[Entry], from: usize, onto: usize) -> Option<(&str, &str)> {
+    let (playlist, folder) = (entries.get(from)?, entries.get(onto)?);
+    (!playlist.is_folder && folder.is_folder).then_some((playlist.id.as_str(), folder.id.as_str()))
+}
+
 fn entry(id: &str, tile: Tile, cover: String) -> Entry {
     Entry {
         id: id.to_owned(),
@@ -39,14 +48,26 @@ fn entry(id: &str, tile: Tile, cover: String) -> Entry {
     }
 }
 
-/// The folders and playlists in `folder`, or at the top.
+/// The folders and playlists in `folder`, or at the top. Where filters narrow the playlists,
+/// `allowed` says it of each, in the order of `playlists`; a folder is always there.
 pub fn entries(
     playlists: &[Playlist],
     folders: &[PlaylistFolder],
     folder: Option<&str>,
+    allowed: Option<&[bool]>,
 ) -> Vec<Entry> {
+    let is_allowed = |playlist: &Playlist| {
+        allowed.is_none_or(|allowed| {
+            let at = playlists.iter().position(|other| other.id == playlist.id);
+            at.is_none_or(|at| allowed.get(at).copied().unwrap_or(true))
+        })
+    };
     placed(playlists, Some(folders), folder)
         .into_iter()
+        .filter(|item| match item {
+            Placed::Folder(_) => true,
+            Placed::Playlist(playlist) => is_allowed(playlist),
+        })
         .map(|item| match item {
             Placed::Folder(sub) => {
                 let inside = placed(playlists, Some(folders), Some(&sub.id)).len();
@@ -126,6 +147,59 @@ pub fn covers(songs: &[Child]) -> Vec<&str> {
 }
 
 /// The songs in a random order that `seed` settles; the movements of a work stay together.
+/// One line of a playlist: a work's heading, or a song.
+#[derive(Debug, PartialEq)]
+pub enum Line {
+    Work {
+        /// The song row its first movement is.
+        first: usize,
+        work: String,
+        years: String,
+        credits: String,
+        performed: String,
+        length: String,
+    },
+    Song {
+        row: usize,
+        /// The movement's own name, under its work's heading.
+        movement: Option<String>,
+    },
+}
+
+/// The songs with each whole work under a heading, as the old app groups a playlist in its own
+/// order.
+pub fn grouped(songs: &[Child]) -> Vec<Line> {
+    let mut lines = Vec::new();
+    let mut first = 0;
+    for run in whole_works(songs) {
+        if run.len() == 1 {
+            lines.push(Line::Song {
+                row: first,
+                movement: None,
+            });
+        } else {
+            for (at, row) in work_rows(run).into_iter().enumerate() {
+                if !row.work.is_empty() {
+                    lines.push(Line::Work {
+                        first,
+                        credits: credit_line(&row.work_names, row.work_split),
+                        work: row.work,
+                        years: row.work_years,
+                        performed: row.work_performed,
+                        length: row.work_duration,
+                    });
+                }
+                lines.push(Line::Song {
+                    row: first + at,
+                    movement: Some(row.title),
+                });
+            }
+        }
+        first += run.len();
+    }
+    lines
+}
+
 pub fn shuffled(songs: Vec<Child>, seed: u64) -> Vec<Child> {
     let mut queue = Queue::new(songs);
     queue.shuffle(None, seed);
@@ -154,15 +228,31 @@ mod tests {
     fn a_folder_lists_what_is_in_it_and_counts_it() {
         let playlists = [playlist("loose", None), playlist("kept", Some("a"))];
         let folders = [folder("a", None), folder("b", Some("a"))];
-        let top = entries(&playlists, &folders, None);
+        let top = entries(&playlists, &folders, None, None);
         let shown: Vec<_> = top
             .iter()
             .map(|e| (e.title.as_str(), e.detail.as_str()))
             .collect();
         assert_eq!(shown, [("a", "2 items"), ("loose", "2 tracks")]);
-        assert_eq!(entries(&playlists, &folders, Some("a")).len(), 2);
+        assert_eq!(entries(&playlists, &folders, Some("a"), None).len(), 2);
         assert!(is_below(&playlists[1], &folders, "a"));
         assert!(!is_below(&playlists[0], &folders, "a"));
+    }
+
+    #[test]
+    fn only_a_playlist_dropped_on_a_folder_moves() {
+        let tile = |id: &str, is_folder| Entry {
+            id: id.into(),
+            title: id.into(),
+            detail: String::new(),
+            is_folder,
+            cover: String::new(),
+        };
+        let entries = [tile("a", true), tile("loose", false), tile("other", false)];
+        assert_eq!(dropped_on_folder(&entries, 1, 0), Some(("loose", "a")));
+        assert_eq!(dropped_on_folder(&entries, 1, 2), None);
+        assert_eq!(dropped_on_folder(&entries, 0, 0), None);
+        assert_eq!(dropped_on_folder(&entries, 1, 9), None);
     }
 
     #[test]
@@ -186,6 +276,35 @@ mod tests {
         let songs: Vec<_> = ["a", "a", "b", "c", "d", "e"].map(song).into();
         assert_eq!(facts(&songs), "6 tracks · 9:00");
         assert_eq!(covers(&songs), ["a", "b", "c", "d"]);
+    }
+
+    #[test]
+    fn a_whole_work_is_headed_and_its_movements_named_by_themselves() {
+        let song = |title: &str, work: &str| -> Child {
+            let works = if work.is_empty() {
+                serde_json::json!([])
+            } else {
+                serde_json::json!([{ "name": work }])
+            };
+            serde_json::from_value(serde_json::json!({
+                "id": title, "isDir": false, "title": title, "albumId": "a", "works": works,
+            }))
+            .unwrap()
+        };
+        let lines = grouped(&[
+            song("Intro", ""),
+            song("Sonata: I", "Sonata"),
+            song("Sonata: II", "Sonata"),
+        ]);
+        assert_eq!(lines.len(), 4);
+        assert!(matches!(&lines[1], Line::Work { first: 1, work, .. } if work == "Sonata"));
+        assert_eq!(
+            lines[3],
+            Line::Song {
+                row: 2,
+                movement: Some("II".into())
+            }
+        );
     }
 
     #[test]

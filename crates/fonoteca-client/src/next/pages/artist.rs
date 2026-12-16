@@ -11,8 +11,9 @@ use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::Place;
+use crate::next::song_menu::{self, About};
 use crate::next::source::SourceError;
-use crate::next::source::artist::ArtistNotes;
+use crate::next::source::artist::{ArtistNotes, Relations};
 use crate::next::ui::{
     AppWindow, ArtistFact, ArtistPage, ArtistTab, Route, TileArtwork, TileSection, TopTrack,
 };
@@ -36,6 +37,7 @@ impl ArtistDetail {
 struct Loaded {
     artist: Option<ArtistWithAlbumsID3>,
     notes: ArtistNotes,
+    relations: Relations,
     top_songs: Vec<Child>,
     shown: Option<Shown>,
 }
@@ -124,6 +126,14 @@ impl ArtistDetail {
                 page.show(&ctx);
             }
         });
+        global.on_radio_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move || {
+                if let Some(id) = page.id() {
+                    ctx.player.start_radio(format!("artist:{id}"));
+                }
+            }
+        });
         global.on_more_clicked({
             let (page, ctx) = (self.page.clone(), ctx.clone());
             move || {
@@ -137,7 +147,15 @@ impl ArtistDetail {
         });
         global.on_play_clicked({
             let (page, ctx) = (self.page.clone(), ctx.clone());
-            move || page.play_albums(&ctx)
+            move || {
+                page.with_album_songs(&ctx, |ctx, songs| ctx.player.play_songs(songs, 0));
+            }
+        });
+        global.on_play_options_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move || {
+                page.with_album_songs(&ctx, |ctx, songs| song_menu::play_ways(ctx, "Play", songs));
+            }
         });
     }
 
@@ -154,6 +172,23 @@ impl ArtistDetail {
         global.on_track_heart_clicked({
             let (page, ctx) = (self.page.clone(), ctx.clone());
             move |row| page.toggle_loved(&ctx, row_of(row))
+        });
+        global.on_track_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |row| {
+                let song = page.loaded.borrow().top_songs.get(row_of(row)).cloned();
+                if let Some(song) = song {
+                    let page = page.clone();
+                    song_menu::open(
+                        &ctx,
+                        About {
+                            songs: vec![song],
+                            changed: Some(Rc::new(move |ctx| page.reload(ctx))),
+                            ..About::default()
+                        },
+                    );
+                }
+            }
         });
         global.on_show_more_clicked({
             let (page, ctx) = (self.page.clone(), ctx.clone());
@@ -176,6 +211,30 @@ impl ArtistDetail {
         global.on_overview_tile_clicked(opens(Group::Overview, Route::Album));
         global.on_release_clicked(opens(Group::Releases, Route::Album));
         global.on_about_tile_clicked(opens(Group::About, Route::Artist));
+        global.on_overview_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |section, row| {
+                if let Some(id) = page.tile_id(Group::Overview, row_of(section), row_of(row)) {
+                    song_menu::album_tile(&ctx, id);
+                }
+            }
+        });
+        global.on_release_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |section, row| {
+                if let Some(id) = page.tile_id(Group::Releases, row_of(section), row_of(row)) {
+                    song_menu::album_tile(&ctx, id);
+                }
+            }
+        });
+        global.on_about_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |section, row| {
+                if let Some(id) = page.tile_id(Group::About, row_of(section), row_of(row)) {
+                    song_menu::artist_tile(&ctx, id);
+                }
+            }
+        });
         global.on_overview_see_all_clicked({
             let (page, ctx) = (self.page.clone(), ctx.clone());
             move |_| {
@@ -203,7 +262,9 @@ impl Page {
             Group::About => &shown.about,
             Group::Releases => &shown.releases,
         };
-        Some(sections.get(section)?.tiles.get(row)?.id.clone())
+        // A member the library lacks has no page to open.
+        let tile = sections.get(section)?.tiles.get(row)?;
+        Some(tile.id.clone()).filter(|id| !id.is_empty())
     }
 
     fn load(self: &Rc<Self>, ctx: &Ctx, id: String) {
@@ -218,6 +279,7 @@ impl Page {
                 Ok::<_, SourceError>(Loaded {
                     artist: Some(artist),
                     notes,
+                    relations: Relations::default(),
                     top_songs,
                     shown: None,
                 })
@@ -230,11 +292,23 @@ impl Page {
                 Ok(loaded) => {
                     *page.loaded.borrow_mut() = loaded;
                     page.show(&ctx);
+                    page.load_relations(&ctx, &id, generation).await;
                 }
                 Err(error) => ctx.show_error(&error.to_string()),
             }
         })
         .expect("the event loop is running when a route is entered");
+    }
+
+    /// After the page is up, and quietly: a server without them or failing shows none.
+    async fn load_relations(&self, ctx: &Ctx, id: &str, generation: u64) {
+        let Ok(relations) = ctx.source.artist_relations(id).await else {
+            return;
+        };
+        if self.generation.get() == generation {
+            self.loaded.borrow_mut().relations = relations;
+            self.show(ctx);
+        }
     }
 
     /// Asks the source again, so the page shows what a change did.
@@ -248,10 +322,11 @@ impl Page {
         let Some(ui) = ctx.ui() else { return };
         let shown = {
             let loaded = self.loaded.borrow();
-            loaded
-                .artist
-                .as_ref()
-                .map(|page| artist::build(page, &loaded.notes, &loaded.top_songs))
+            loaded.artist.as_ref().map(|page| {
+                let mut shown = artist::build(page, &loaded.notes, &loaded.top_songs);
+                artist::add_relations(&mut shown, &loaded.relations);
+                shown
+            })
         };
         let global = ui.global::<ArtistPage>();
         global.set_tab(self.tab.get());
@@ -297,6 +372,7 @@ impl Page {
         global.set_banner(self.covers.image(&self.banner()));
         global.set_rating(shown.rating);
         global.set_source_name(shown.source.as_str().into());
+        global.set_source_url(self.loaded.borrow().notes.source_url.as_str().into());
         global.set_overview_shelves(self.sections(&shown.overview));
         global.set_about_shelves(self.sections(&shown.about));
         global.set_release_sections(self.sections(&shown.releases));
@@ -334,7 +410,7 @@ impl Page {
             sections
                 .iter()
                 .map(|section| TileSection {
-                    title: section.title.into(),
+                    title: section.title.as_ref().into(),
                     artwork: match section.artwork {
                         Artwork::Cover => TileArtwork::Cover,
                         Artwork::Person => TileArtwork::Person,
@@ -354,7 +430,7 @@ impl Page {
     }
 
     /// Plays every album of the artist that is theirs, the oldest first.
-    fn play_albums(self: &Rc<Self>, ctx: &Ctx) {
+    fn with_album_songs(self: &Rc<Self>, ctx: &Ctx, act: impl FnOnce(&Ctx, Vec<Child>) + 'static) {
         let ids: Vec<String> = {
             let loaded = self.loaded.borrow();
             let Some(page) = loaded.artist.as_ref() else {
@@ -376,7 +452,7 @@ impl Page {
                 }
             }
             if page.generation.get() == generation && !songs.is_empty() {
-                ctx.player.play_songs(songs, 0);
+                act(&ctx, songs);
             }
         })
         .expect("the event loop is running when a button is pressed");

@@ -12,6 +12,7 @@ use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::Place;
+use crate::next::song_menu;
 use crate::next::source::SourceError;
 use crate::next::ui::{
     AppWindow, Chrome, Form, LanguageChoice, RadioPage, Route, Station, StationShelfData,
@@ -215,8 +216,20 @@ impl Page {
 
     fn toggle_station_menu(&self, ctx: &Ctx, shelf: usize, index: usize, x: f32, y: f32) {
         let Some(ui) = ctx.ui() else { return };
-        // The design draws no station menu on a phone, so an open one would only eat Escape.
+        // The design draws no station menu on a phone, so a long press opens the shared action
+        // menu, a sheet there.
         if ui.global::<Chrome>().get_form() == Form::Phone {
+            if let Some(station) = self.station_at(shelf, index) {
+                let is_own = station.saved_id.is_some();
+                song_menu::station_tile(
+                    ctx,
+                    Tuned {
+                        name: station.name,
+                        stream: station.stream,
+                    },
+                    !is_own,
+                );
+            }
             return;
         }
         let asked = Overlay::StationMenu { shelf, index, x, y };
@@ -277,19 +290,13 @@ impl Page {
         slint::spawn_local(async move {
             let genre = page.genre.borrow().clone();
             let answer = match &genre {
-                Some(id) => page.fetch_genre(&ctx, id).await,
-                None => page.fetch_shelves(&ctx).await,
+                Some(id) => page.load_genre(&ctx, id, generation).await,
+                None => page.load_shelves(&ctx, generation).await,
             };
-            if page.generation.get() != generation {
-                return;
-            }
-            match answer {
-                Ok(fetched) => {
-                    page.keep(fetched);
-                    page.refresh_stations(&ctx);
-                    page.refresh_languages(&ctx);
-                }
-                Err(error) => ctx.show_error(&error.to_string()),
+            if let Err(error) = answer
+                && page.generation.get() == generation
+            {
+                ctx.show_error(&error.to_string());
             }
         })
         .expect("the event loop is running when stations are asked for");
@@ -308,48 +315,62 @@ impl Page {
         })
     }
 
-    async fn fetch_shelves(&self, ctx: &Ctx) -> Result<Fetched, SourceError> {
+    /// Shows each shelf as the directory answers for it: all of them take long the first time.
+    /// The shelves of the last visit stay until their answers come.
+    async fn load_shelves(&self, ctx: &Ctx, generation: u64) -> Result<(), SourceError> {
         let mut stations = self.fetch_names(ctx).await?;
         stations.catalogue = ctx.source.station_catalogue().await?;
         stations.genres = ctx.source.library_genres().await?;
+        if self.generation.get() != generation {
+            return Ok(());
+        }
+        stations.directory = std::mem::take(&mut self.stations.borrow_mut().directory);
+        *self.stations.borrow_mut() = stations;
+        self.show_stations(ctx);
         let languages = self.picked_languages.borrow().clone();
         for (number, id) in radio::shelf_ids(zone::country()) {
             let found = ctx
                 .source
                 .directory_stations(&id, &languages, SHELF_STATIONS)
                 .await?;
-            stations.directory.push((number, found));
+            if self.generation.get() != generation {
+                return Ok(());
+            }
+            {
+                let directory = &mut self.stations.borrow_mut().directory;
+                directory.retain(|(kept, _)| *kept != number);
+                directory.push((number, found));
+            }
+            self.show_stations(ctx);
         }
-        Ok(Fetched {
-            stations,
-            genre_found: Vec::new(),
-        })
+        Ok(())
     }
 
-    async fn fetch_genre(&self, ctx: &Ctx, id: &str) -> Result<Fetched, SourceError> {
-        let stations = self.fetch_names(ctx).await?;
+    /// A genre page asks for no shelves, so those the radio page has stay.
+    async fn load_genre(&self, ctx: &Ctx, id: &str, generation: u64) -> Result<(), SourceError> {
+        let answered = self.fetch_names(ctx).await?;
         let languages = self.picked_languages.borrow().clone();
         let genre_found = ctx
             .source
             .directory_stations(id, &languages, GENRE_STATIONS)
             .await?;
-        Ok(Fetched {
-            stations,
-            genre_found,
-        })
+        if self.generation.get() != generation {
+            return Ok(());
+        }
+        {
+            let mut stations = self.stations.borrow_mut();
+            stations.saved = answered.saved;
+            stations.countries = answered.countries;
+            stations.language_names = answered.language_names;
+        }
+        *self.genre_found.borrow_mut() = genre_found;
+        self.show_stations(ctx);
+        Ok(())
     }
 
-    fn keep(&self, fetched: Fetched) {
-        if self.genre.borrow().is_none() {
-            *self.stations.borrow_mut() = fetched.stations;
-            return;
-        }
-        // A genre page asks for no shelves, so those the radio page has stay.
-        let mut stations = self.stations.borrow_mut();
-        stations.saved = fetched.stations.saved;
-        stations.countries = fetched.stations.countries;
-        stations.language_names = fetched.stations.language_names;
-        *self.genre_found.borrow_mut() = fetched.genre_found;
+    fn show_stations(&self, ctx: &Ctx) {
+        self.refresh_stations(ctx);
+        self.refresh_languages(ctx);
     }
 
     fn play(&self, ctx: &Ctx, station: ShownStation) {
@@ -489,11 +510,6 @@ impl Page {
             is_saved: station.is_saved,
         }))
     }
-}
-
-struct Fetched {
-    stations: Stations,
-    genre_found: Vec<radiobrowser::Station>,
 }
 
 fn model_of<Row: Clone + 'static>(rows: impl Iterator<Item = Row>) -> ModelRc<Row> {

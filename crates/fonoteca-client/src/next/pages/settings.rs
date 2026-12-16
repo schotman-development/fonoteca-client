@@ -36,34 +36,38 @@ impl Settings {
     }
 }
 
-/// What the design offers and the preferences have no place for yet, so it lasts while the app
-/// runs.
-#[derive(Clone, Copy)]
-struct Unsaved {
-    scheme: ColourScheme,
-    accent: AccentColour,
-    seek_look: SeekLook,
-    keep_playing: bool,
-    exclusive_mode: bool,
-    lyrics_lookup: bool,
+/// The design's choices, in the order the preferences number them.
+const SCHEMES: [ColourScheme; 3] = [
+    ColourScheme::FollowSystem,
+    ColourScheme::Light,
+    ColourScheme::Dark,
+];
+const ACCENTS: [AccentColour; 9] = [
+    AccentColour::System,
+    AccentColour::Blue,
+    AccentColour::Purple,
+    AccentColour::Pink,
+    AccentColour::Red,
+    AccentColour::Orange,
+    AccentColour::Green,
+    AccentColour::Teal,
+    AccentColour::Graphite,
+];
+
+/// The choice a saved number stands for; the first where it stands for none.
+fn chosen<Choice: Copy>(choices: &[Choice], saved: i32) -> Choice {
+    let at = usize::try_from(saved).ok();
+    at.and_then(|at| choices.get(at).copied())
+        .unwrap_or(choices[0])
 }
 
-impl Default for Unsaved {
-    fn default() -> Self {
-        Self {
-            scheme: ColourScheme::FollowSystem,
-            accent: AccentColour::System,
-            seek_look: SeekLook::Waveform,
-            keep_playing: false,
-            exclusive_mode: false,
-            lyrics_lookup: false,
-        }
-    }
+fn number_of<Choice: PartialEq>(choices: &[Choice], choice: Choice) -> i32 {
+    let at = choices.iter().position(|known| *known == choice);
+    at.map_or(0, |at| at as i32)
 }
 
 #[derive(Default)]
 struct Page {
-    unsaved: Cell<Unsaved>,
     open_select: Cell<Option<Select>>,
     is_asking_to_remove_all: Cell<bool>,
     scan_poll: Timer,
@@ -172,14 +176,23 @@ impl Page {
         let Some(ui) = ctx.ui() else { return };
         let page = ui.global::<SettingsPage>();
         let saved = ctx.source.preferences();
-        let unsaved = self.unsaved.get();
-        page.set_scheme(unsaved.scheme);
-        page.set_accent(unsaved.accent);
-        page.set_accent_name(accent_name(unsaved.accent).into());
-        page.set_seek_look(unsaved.seek_look);
-        page.set_keep_playing(unsaved.keep_playing);
-        page.set_exclusive_mode(unsaved.exclusive_mode);
-        page.set_lookup_on(unsaved.lyrics_lookup);
+        let scheme = chosen(&SCHEMES, saved.color_scheme);
+        let accent = chosen(&ACCENTS, saved.accent);
+        let seek_look = if saved.simple_seek_bar {
+            SeekLook::SimpleBar
+        } else {
+            SeekLook::Waveform
+        };
+        ui.set_color_scheme(color_scheme(scheme));
+        ui.global::<SharedChrome>().set_seek_look(seek_look);
+        page.set_scheme(scheme);
+        page.set_accent(accent);
+        page.set_accent_name(accent_name(accent).into());
+        page.set_seek_look(seek_look);
+        page.set_keep_playing(saved.auto_play());
+        let device = saved.output_device.as_ref();
+        page.set_exclusive_mode(device.is_some_and(|key| saved.exclusive_devices.contains(key)));
+        page.set_lookup_on(saved.look_up_lyrics);
         page.set_exclusive_mode_device(device_in_use(ctx, &saved).into());
         page.set_leveling_value(settings::leveling_label(&saved).into());
         page.set_streaming_value(settings::quality_label(saved.wifi_quality).into());
@@ -196,13 +209,7 @@ impl Page {
         let mut saved = ctx.source.preferences();
         change(&mut saved);
         ctx.source.keep_preferences(&saved);
-        self.show(ctx);
-    }
-
-    fn choose(&self, ctx: &Ctx, choose: impl FnOnce(&mut Unsaved)) {
-        let mut unsaved = self.unsaved.get();
-        choose(&mut unsaved);
-        self.unsaved.set(unsaved);
+        ctx.player.settings_changed();
         self.show(ctx);
     }
 
@@ -239,40 +246,49 @@ impl Page {
         settings.on_scheme_picked({
             let (page, ctx) = (self.clone(), ctx.clone());
             move |scheme| {
-                page.choose(&ctx, |unsaved| unsaved.scheme = scheme);
-                if let Some(ui) = ctx.ui() {
-                    ui.set_color_scheme(color_scheme(scheme));
-                }
+                page.change(&ctx, |saved| {
+                    saved.color_scheme = number_of(&SCHEMES, scheme);
+                });
             }
         });
         // The theme has one accent so far, so only the choice itself is shown.
         settings.on_accent_picked({
             let (page, ctx) = (self.clone(), ctx.clone());
-            move |accent| page.choose(&ctx, |unsaved| unsaved.accent = accent)
+            move |accent| page.change(&ctx, |saved| saved.accent = number_of(&ACCENTS, accent))
         });
         settings.on_seek_look_picked({
             let (page, ctx) = (self.clone(), ctx.clone());
             move |look| {
-                page.choose(&ctx, |unsaved| unsaved.seek_look = look);
-                if let Some(ui) = ctx.ui() {
-                    ui.global::<SharedChrome>().set_seek_look(look);
-                }
+                page.change(&ctx, |saved| {
+                    saved.simple_seek_bar = look == SeekLook::SimpleBar;
+                });
             }
         });
         settings.on_lookup_toggled({
             let (page, ctx) = (self.clone(), ctx.clone());
-            move |on| page.choose(&ctx, |unsaved| unsaved.lyrics_lookup = on)
+            move |on| page.change(&ctx, |saved| saved.look_up_lyrics = on)
         });
     }
 
     fn wire_playback(self: &Rc<Self>, ctx: &Ctx, settings: &SettingsPage<'_>) {
         settings.on_keep_playing_toggled({
             let (page, ctx) = (self.clone(), ctx.clone());
-            move |on| page.choose(&ctx, |unsaved| unsaved.keep_playing = on)
+            move |on| page.change(&ctx, |saved| saved.auto_play = Some(on))
         });
         settings.on_exclusive_mode_toggled({
             let (page, ctx) = (self.clone(), ctx.clone());
-            move |on| page.choose(&ctx, |unsaved| unsaved.exclusive_mode = on)
+            move |on| {
+                page.change(&ctx, |saved| {
+                    let Some(key) = saved.output_device.clone() else {
+                        return;
+                    };
+                    if on {
+                        saved.exclusive_devices.insert(key);
+                    } else {
+                        saved.exclusive_devices.remove(&key);
+                    }
+                });
+            }
         });
     }
 

@@ -67,5 +67,6 @@ fn album_of(song: &Child) -> Album {
             .cover_art
             .as_deref()
             .map_or_else(PathBuf::new, PathBuf::from),
+        facts: None,
     }
 }

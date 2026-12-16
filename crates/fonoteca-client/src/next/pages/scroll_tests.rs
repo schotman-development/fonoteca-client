@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use slint::platform::WindowEvent;
+use slint::platform::{Key, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, PhysicalSize, Timer};
 
 use crate::next::ui::{
@@ -40,22 +40,36 @@ fn pixels(ui: &AppWindow) -> Vec<u8> {
     ui.window().take_snapshot().unwrap().as_bytes().to_vec()
 }
 
-/// Whether a wheel over the middle of the page changes what is drawn. The pointer is taken away
-/// for both pictures, or a tile lighting up under it would pass for scrolling.
-fn scrolls(ui: &AppWindow, (width, height): (u32, u32)) -> bool {
+/// What is done to a page to make it scroll.
+#[derive(Clone, Copy)]
+enum Nudge {
+    Wheel,
+    Key(Key),
+}
+
+/// Whether the nudge changes what is drawn. The pointer is taken away for both pictures, or a tile
+/// lighting up under it would pass for scrolling.
+fn scrolls_by(ui: &AppWindow, (width, height): (u32, u32), nudge: Nudge) -> bool {
     let position = LogicalPosition::new(width as f32 * 0.6, height as f32 * 0.5);
     // A page fills with its rows after it opens; wait for that, or it counts as scrolling.
     settle();
     ui.window().dispatch_event(WindowEvent::PointerExited);
     settle();
     let before = pixels(ui);
-    ui.window()
-        .dispatch_event(WindowEvent::PointerMoved { position });
-    ui.window().dispatch_event(WindowEvent::PointerScrolled {
-        position,
-        delta_x: 0.0,
-        delta_y: WHEEL_STEP,
-    });
+    match nudge {
+        Nudge::Wheel => {
+            ui.window()
+                .dispatch_event(WindowEvent::PointerMoved { position });
+            ui.window().dispatch_event(WindowEvent::PointerScrolled {
+                position,
+                delta_x: 0.0,
+                delta_y: WHEEL_STEP,
+            });
+        }
+        Nudge::Key(key) => ui
+            .window()
+            .dispatch_event(WindowEvent::KeyPressed { text: key.into() }),
+    }
     ui.window().dispatch_event(WindowEvent::PointerExited);
     settle();
     before != pixels(ui)
@@ -97,6 +111,16 @@ const DETAIL_PAGES: [DetailPage; 5] = [
 #[test]
 #[ignore = "needs a display"]
 fn every_long_page_scrolls_with_the_wheel() {
+    every_long_page_scrolls_by(Nudge::Wheel);
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn every_long_page_scrolls_with_the_page_down_key() {
+    every_long_page_scrolls_by(Nudge::Key(Key::PageDown));
+}
+
+fn every_long_page_scrolls_by(nudge: Nudge) {
     let ui = AppWindow::new().unwrap();
     crate::next::start(&ui);
     ui.show().unwrap();
@@ -106,26 +130,26 @@ fn every_long_page_scrolls_with_the_wheel() {
         for page in PAGES {
             ui.global::<SharedChrome>().invoke_page_selected(page);
             settle();
-            if !scrolls(&ui, size) {
+            if !scrolls_by(&ui, size, nudge) {
                 stuck.push(format!("{page:?} at {}x{}", size.0, size.1));
             }
         }
         for (name, open) in DETAIL_PAGES {
             open(&ui);
-            if !scrolls(&ui, size) {
+            if !scrolls_by(&ui, size, nudge) {
                 stuck.push(format!("{name} at {}x{}", size.0, size.1));
             }
         }
         ui.global::<SharedChrome>().invoke_settings();
         settle();
-        if !scrolls(&ui, size) {
+        if !scrolls_by(&ui, size, nudge) {
             stuck.push(format!("Settings at {}x{}", size.0, size.1));
         }
         // Words that find enough to be longer than the window.
         ui.global::<SharedChrome>().set_query("a".into());
         ui.global::<SharedChrome>().invoke_search();
         settle();
-        if !scrolls(&ui, size) {
+        if !scrolls_by(&ui, size, nudge) {
             stuck.push(format!("Search at {}x{}", size.0, size.1));
         }
     }
@@ -133,9 +157,54 @@ fn every_long_page_scrolls_with_the_wheel() {
     for tab in [BottomBarPage::Library, BottomBarPage::Browse] {
         ui.global::<SharedChrome>().invoke_tab_selected(tab);
         settle();
-        if !scrolls(&ui, SHORT_PHONE) {
+        if !scrolls_by(&ui, SHORT_PHONE, nudge) {
             stuck.push(format!("{tab:?}"));
         }
     }
     assert!(stuck.is_empty(), "these pages did not scroll: {stuck:?}");
+}
+
+fn press(ui: &AppWindow, text: impl Into<slint::SharedString>) {
+    ui.window()
+        .dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+    settle();
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn the_keys_scroll_by_a_line_a_page_and_to_the_ends() {
+    let ui = AppWindow::new().unwrap();
+    crate::next::start(&ui);
+    ui.show().unwrap();
+    ui.window()
+        .set_size(PhysicalSize::new(SHORT_DESKTOP.0, SHORT_DESKTOP.1));
+    // Not Tracks, whose rows come as the page is scrolled and so grow at its end.
+    show(&ui, SidebarPage::Genres);
+    ui.window().dispatch_event(WindowEvent::PointerExited);
+    settle();
+    let top = pixels(&ui);
+
+    press(&ui, Key::DownArrow);
+    let one_line = pixels(&ui);
+    assert_ne!(one_line, top, "the down arrow scrolls");
+    press(&ui, Key::UpArrow);
+    assert_eq!(pixels(&ui), top, "the up arrow undoes it");
+
+    press(&ui, Key::PageDown);
+    let one_page = pixels(&ui);
+    assert_ne!(one_page, one_line, "a page is more than a line");
+    press(&ui, Key::PageUp);
+    assert_eq!(pixels(&ui), top);
+
+    press(&ui, " ");
+    assert_eq!(pixels(&ui), one_page, "space is a page down");
+    press(&ui, Key::PageUp);
+
+    press(&ui, Key::End);
+    let end = pixels(&ui);
+    assert_ne!(end, top);
+    press(&ui, Key::PageDown);
+    assert_eq!(pixels(&ui), end, "nothing is left to scroll to");
+    press(&ui, Key::Home);
+    assert_eq!(pixels(&ui), top);
 }

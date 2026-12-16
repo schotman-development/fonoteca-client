@@ -204,3 +204,27 @@ fn a_phone_searches_in_its_own_field_and_opens_what_it_finds() {
     click_on(&ui, "Morning coffee");
     assert_eq!(chrome.get_route(), Route::Playlist);
 }
+
+#[test]
+#[ignore = "needs a display"]
+fn the_source_is_asked_once_typing_pauses() {
+    let ui = open_albums(DESKTOP);
+    ui.global::<SharedChrome>()
+        .invoke_page_selected(SidebarPage::Home);
+    ui.global::<SharedChrome>().invoke_search();
+    settle();
+    let page = ui.global::<SearchPage>();
+    let pass = |milliseconds| {
+        Timer::single_shot(Duration::from_millis(milliseconds), || {
+            slint::quit_event_loop().expect("the event loop is running");
+        });
+        slint::run_event_loop_until_quit().expect("the event loop runs");
+    };
+    page.invoke_query_edited("sa".into());
+    pass(120);
+    page.invoke_query_edited("sal".into());
+    pass(120);
+    assert_eq!(page.get_tracks().row_count(), 0, "still typing");
+    pass(300);
+    assert!(page.get_tracks().row_count() > 0);
+}

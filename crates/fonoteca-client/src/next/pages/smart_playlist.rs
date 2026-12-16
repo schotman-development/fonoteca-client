@@ -9,22 +9,29 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
 use crate::next::pages::shared::sidebar::Sidebar;
+use crate::next::pages::shared::smart_start::SmartStart;
 use crate::next::pages::shared::{model_of, show_rows};
 use crate::next::route::Place;
-use crate::next::smart::today;
 use crate::next::source::SourceError;
 use crate::next::ui::{AppWindow, ListChoice, Route, SmartPlaylistPage, SmartRule};
-use crate::next::view::smart_playlist::{Choosing, Draft, RuleLine};
+use crate::next::view::smart_playlist::{Choosing, Editor, RuleLine, Server};
+use crate::prefs;
+use crate::rules::{Matching, today};
+use crate::smart::draft::Draft;
+use crate::smart::{Now, SmartRules, TagNames, select, tag_names};
+
+const SECONDS_PER_HOUR: u64 = 3600;
 
 pub struct SmartPlaylist {
     page: Rc<Page>,
 }
 
 impl SmartPlaylist {
-    pub fn new(sidebar: Rc<Sidebar>) -> Self {
+    pub fn new(sidebar: Rc<Sidebar>, start: SmartStart) -> Self {
         Self {
             page: Rc::new(Page {
                 sidebar,
+                start,
                 ..Page::default()
             }),
         }
@@ -34,12 +41,19 @@ impl SmartPlaylist {
 #[derive(Default)]
 struct Page {
     sidebar: Rc<Sidebar>,
+    /// Rules a new playlist starts from, where the filters of Tracks made them.
+    start: SmartStart,
     /// The playlist being edited; none for a new one.
     playlist: RefCell<Option<String>>,
-    draft: RefCell<Draft>,
+    editor: RefCell<Editor>,
     library: RefCell<Vec<Child>>,
+    /// What each tag counts as, for a rule on tags.
+    tags: RefCell<TagNames>,
+    /// Whether the server does the matching, as its words for dates and text are its own.
+    is_server_matching: Cell<bool>,
     /// Kept for as long as the page, so a field being typed in is not made again.
     rules: Rc<VecModel<SmartRule>>,
+    is_library_loaded: Cell<bool>,
     /// Counts arrivals and departures, so an answer that comes after the person left is dropped.
     generation: Cell<u64>,
 }
@@ -71,12 +85,12 @@ impl Feature for SmartPlaylist {
         self.page.generation.set(self.page.generation.get() + 1);
         self.page.sidebar.show(ctx, None);
         *self.page.playlist.borrow_mut() = None;
-        *self.page.draft.borrow_mut() = Draft::default();
+        *self.page.editor.borrow_mut() = Editor::default();
         self.page.show_all(ctx);
     }
 
     fn close_overlay(&self, ctx: &Ctx, _route: Route) -> bool {
-        let closed = self.page.draft.borrow_mut().close_choices();
+        let closed = self.page.editor.borrow_mut().close_choices();
         if closed {
             self.page.show(ctx);
         }
@@ -85,56 +99,58 @@ impl Feature for SmartPlaylist {
 }
 
 impl Page {
-    fn update(&self, ctx: &Ctx, change: impl FnOnce(&mut Draft)) {
-        change(&mut self.draft.borrow_mut());
+    fn update(&self, ctx: &Ctx, change: impl FnOnce(&mut Editor)) {
+        change(&mut self.editor.borrow_mut());
         self.show(ctx);
     }
 
     fn wire_rules(self: &Rc<Self>, ctx: &Ctx, global: &SmartPlaylistPage<'_>) {
-        let plain = |change: fn(&mut Draft)| {
+        let plain = |change: fn(&mut Editor)| {
             let (page, ctx) = (self.clone(), ctx.clone());
             move || page.update(&ctx, change)
         };
-        global.on_match_clicked(plain(Draft::toggle_matching));
-        global.on_rule_added(plain(Draft::add_rule));
+        global.on_match_clicked(plain(Editor::toggle_matching));
+        global.on_rule_added(plain(Editor::add_rule));
         global.on_rule_removed({
             let (page, ctx) = (self.clone(), ctx.clone());
-            move |rule| page.update(&ctx, |draft| draft.remove_rule(row_of(rule)))
+            move |rule| page.update(&ctx, |editor| editor.remove_rule(row_of(rule)))
         });
         global.on_rule_value_edited({
             let (page, ctx) = (self.clone(), ctx.clone());
-            move |rule, text| page.update(&ctx, |draft| draft.type_value(row_of(rule), text.into()))
+            move |rule, text| {
+                page.update(&ctx, |editor| editor.type_value(row_of(rule), text.into()))
+            }
         });
         global.on_name_edited({
             let (page, ctx) = (self.clone(), ctx.clone());
-            move |name| page.update(&ctx, |draft| draft.name = name.into())
+            move |name| page.update(&ctx, |editor| editor.draft.name = name.into())
         });
         global.on_limit_edited({
             let (page, ctx) = (self.clone(), ctx.clone());
-            move |limit| page.update(&ctx, |draft| draft.limit = limit.into())
+            move |limit| page.update(&ctx, |editor| editor.draft.limit = limit.into())
         });
     }
 
     fn wire_choices(self: &Rc<Self>, ctx: &Ctx, global: &SmartPlaylistPage<'_>) {
         let chooses = |choosing: fn(usize) -> Choosing| {
             let (page, ctx) = (self.clone(), ctx.clone());
-            move |rule: i32| page.update(&ctx, |draft| draft.choose(choosing(row_of(rule))))
+            move |rule: i32| page.update(&ctx, |editor| editor.choose(choosing(row_of(rule))))
         };
         global.on_rule_field_clicked(chooses(Choosing::Field));
         global.on_rule_operator_clicked(chooses(Choosing::Operator));
         global.on_order_clicked({
             let (page, ctx) = (self.clone(), ctx.clone());
-            move || page.update(&ctx, |draft| draft.choose(Choosing::Order))
+            move || page.update(&ctx, |editor| editor.choose(Choosing::Order))
         });
         global.on_choice_picked({
             let (page, ctx) = (self.clone(), ctx.clone());
-            move |choice| page.update(&ctx, |draft| draft.pick(row_of(choice)))
+            move |choice| page.update(&ctx, |editor| editor.pick(row_of(choice)))
         });
         global.on_choices_closed({
             let (page, ctx) = (self.clone(), ctx.clone());
             move || {
-                page.update(&ctx, |draft| {
-                    draft.close_choices();
+                page.update(&ctx, |editor| {
+                    editor.close_choices();
                 });
             }
         });
@@ -153,11 +169,11 @@ impl Page {
 
     /// Keeps the playlist by its rules and opens it.
     fn save(self: &Rc<Self>, ctx: &Ctx) {
-        let draft = self.draft.borrow();
-        let Some(rules) = draft.rules_to_save() else {
+        let editor = self.editor.borrow();
+        let Some(rules) = editor.rules_to_save() else {
             return;
         };
-        let name = draft.name.trim().to_owned();
+        let name = editor.draft.name.trim().to_owned();
         if name.is_empty() {
             return;
         }
@@ -182,15 +198,21 @@ impl Page {
 
     /// Keeps the songs the rules find now as a playlist of its own.
     fn save_as_normal(self: &Rc<Self>, ctx: &Ctx) {
-        let draft = self.draft.borrow();
-        let Some(rules) = draft.rules_to_save() else {
+        let editor = self.editor.borrow();
+        let Some(rules) = editor.rules_to_save() else {
             return;
         };
-        let name = draft.name.trim().to_owned();
+        let name = editor.draft.name.trim().to_owned();
         if name.is_empty() {
             return;
         }
-        let songs = rules.select(&self.library.borrow(), today());
+        if !self.is_library_loaded.get() {
+            return ctx.show_error("The library is still loading.");
+        }
+        let songs = self.songs_picked_by(&rules);
+        if songs.is_empty() {
+            return ctx.show_error("These rules pick no songs.");
+        }
         let (page, ctx) = (self.clone(), ctx.clone());
         slint::spawn_local(async move {
             match ctx.source.create_playlist(&name, None, songs).await {
@@ -211,29 +233,50 @@ impl Page {
         let id = self.playlist.borrow().clone();
         let (page, ctx) = (self.clone(), ctx.clone());
         slint::spawn_local(async move {
-            let answer = fetch(&ctx, id.as_deref()).await;
-            if page.generation.get() != generation {
-                return;
-            }
-            match answer {
-                Ok((library, draft)) => {
-                    *page.library.borrow_mut() = library;
-                    *page.draft.borrow_mut() = draft;
-                    page.show_all(&ctx);
-                }
-                Err(error) => ctx.show_error(&error.to_string()),
+            if let Err(error) = page.fill(&ctx, id.as_deref(), generation).await
+                && page.generation.get() == generation
+            {
+                ctx.show_error(&error.to_string());
             }
         })
         .expect("the event loop is running when a route is entered");
+    }
+
+    /// The rules come first: the library the preview searches takes long on a big one.
+    async fn fill(&self, ctx: &Ctx, id: Option<&str>, generation: u64) -> Result<(), SourceError> {
+        let offers = ctx.source.offers();
+        let draft = match (id, self.start.take()) {
+            (None, Some(rules)) => Draft::of_rules(&rules),
+            _ => fetch_draft(ctx, id).await?,
+        };
+        if self.generation.get() != generation {
+            return Ok(());
+        }
+        let server = Server {
+            takes_groups: offers.smart_playlist_groups,
+        };
+        *self.editor.borrow_mut() = Editor::new(draft, server);
+        self.is_server_matching.set(offers.smart_playlists);
+        self.is_library_loaded.set(false);
+        self.show_all(ctx);
+        let tags = ctx.source.tags().await?;
+        let library = ctx.source.tracks().await?;
+        if self.generation.get() == generation {
+            *self.tags.borrow_mut() = tag_names(&tags);
+            *self.library.borrow_mut() = library;
+            self.is_library_loaded.set(true);
+            self.show(ctx);
+        }
+        Ok(())
     }
 
     /// Shows the draft with the boxes the person types in, which `show` leaves alone.
     fn show_all(&self, ctx: &Ctx) {
         if let Some(ui) = ctx.ui() {
             let global = ui.global::<SmartPlaylistPage>();
-            let draft = self.draft.borrow();
-            global.set_name(draft.name.as_str().into());
-            global.set_limit(draft.limit.as_str().into());
+            let editor = self.editor.borrow();
+            global.set_name(editor.draft.name.as_str().into());
+            global.set_limit(editor.draft.limit.as_str().into());
             global.set_is_new(self.playlist.borrow().is_none());
         }
         self.show(ctx);
@@ -242,7 +285,8 @@ impl Page {
     fn show(&self, ctx: &Ctx) {
         let Some(ui) = ctx.ui() else { return };
         let global = ui.global::<SmartPlaylistPage>();
-        let view = self.draft.borrow().view(&self.library.borrow(), today());
+        let view =
+            self.with_now(|now, seed| self.editor.borrow().view(&self.library.borrow(), now, seed));
         self.set_rules(view.rules);
         global.set_match_label(view.match_label.into());
         global.set_order_label(view.order_label.into());
@@ -250,7 +294,7 @@ impl Page {
         global.set_preview_songs(model_of(
             view.preview_songs.into_iter().map(SharedString::from),
         ));
-        global.set_kept_note(view.kept_note.into());
+        global.set_kept_note(view.note.into());
         global.set_can_save(view.can_save);
         global.set_choices_title(view.choices_title.into());
         global.set_choices(model_of(view.choices.into_iter().map(|choice| {
@@ -260,6 +304,35 @@ impl Page {
                 checked: choice.checked,
             }
         })));
+    }
+
+    /// Runs `with` for the moment the rules are worked out at.
+    fn with_now<Found>(&self, with: impl FnOnce(&Now, u64) -> Found) -> Found {
+        let seconds = prefs::now();
+        let matching = match self.is_server_matching.get() {
+            true => Matching::Server {
+                seconds: seconds as i64,
+            },
+            false => Matching::Device,
+        };
+        let tags = self.tags.borrow();
+        let now = Now {
+            today: today(seconds),
+            matching,
+            tags: &tags,
+        };
+        // The server shuffles by the hour, so a list does not reshuffle at each look.
+        with(&now, seconds / SECONDS_PER_HOUR)
+    }
+
+    /// The songs of the library the rules pick now.
+    fn songs_picked_by(&self, rules: &SmartRules) -> Vec<Child> {
+        self.with_now(|now, seed| {
+            select(&self.library.borrow(), rules, now, seed)
+                .into_iter()
+                .cloned()
+                .collect()
+        })
     }
 
     fn set_rules(&self, lines: Vec<RuleLine>) {
@@ -277,16 +350,12 @@ impl Page {
     }
 }
 
-/// The library the preview searches, and the editor as the page starts it.
-async fn fetch(ctx: &Ctx, id: Option<&str>) -> Result<(Vec<Child>, Draft), SourceError> {
-    let library = ctx.source.tracks().await?;
-    let draft = match id {
-        Some(id) => {
-            let playlist = ctx.source.playlist(id).await?;
-            let rules = ctx.source.smart_rules(id).await?;
-            Draft::editing(&playlist.playlist.name, rules)
-        }
-        None => Draft::default(),
+/// The editor as the page starts it.
+async fn fetch_draft(ctx: &Ctx, id: Option<&str>) -> Result<Draft, SourceError> {
+    let Some(id) = id else {
+        return Ok(Draft::default());
     };
-    Ok((library, draft))
+    let playlist = ctx.source.playlist(id).await?;
+    let rules = ctx.source.smart_rules(id).await?;
+    Ok(Draft::editing(id, &playlist.playlist.name, &rules))
 }

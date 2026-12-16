@@ -201,6 +201,11 @@ fn an_artists_page_shows_tabs_plays_rates_and_leads_on() {
     settle();
     assert_eq!(page.get_tab(), ArtistTab::Releases);
 
+    page.invoke_release_menu_clicked(0, 0);
+    settle();
+    let menu = ui.global::<crate::next::ui::ActionMenu>();
+    assert_eq!(menu.get_shape(), crate::next::ui::ActionShape::Menu);
+    chrome.invoke_escape();
     page.invoke_release_clicked(0, 0);
     settle();
     assert_eq!(chrome.get_route(), Route::Album);
@@ -216,6 +221,14 @@ fn an_artists_page_shows_tabs_plays_rates_and_leads_on() {
     page.invoke_tab_selected(ArtistTab::About);
     settle();
     page.invoke_about_tile_clicked(0, 0);
+    settle();
+    assert_eq!(
+        page.get_name(),
+        INES,
+        "a member the library lacks has no page"
+    );
+    // The similar artists, under the members.
+    page.invoke_about_tile_clicked(1, 0);
     settle();
     assert_eq!(chrome.get_route(), Route::Artist);
     assert_ne!(page.get_name(), INES);

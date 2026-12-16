@@ -5,6 +5,8 @@ mod ctx;
 mod feature;
 mod history;
 mod keyboard;
+mod menu;
+mod motion;
 mod nav;
 mod pages;
 mod playback;
@@ -15,7 +17,7 @@ mod sample;
 mod search_box;
 #[cfg(not(target_family = "wasm"))]
 mod server;
-mod smart;
+mod song_menu;
 mod source;
 mod transport;
 mod view;
@@ -90,6 +92,7 @@ fn wire(ui: &AppWindow, source: impl Source + 'static, player: impl Player + 'st
         player,
     );
     nav::wire(&ctx, ui);
+    menu::Menus::wire(&ctx, ui);
     keyboard::wire(ui);
     search_box::wire(&ctx, ui);
     for feature in &features {
@@ -146,7 +149,7 @@ mod snapshots {
     #[test]
     #[ignore = "needs a display"]
     fn albums_open_close_and_reset_on_leave() {
-        use crate::next::ui::{AlbumsPage, SidebarPage};
+        use crate::next::ui::{AlbumsPage, FilterEditor, SidebarPage};
 
         let ui = AppWindow::new().unwrap();
         start(&ui);
@@ -177,15 +180,13 @@ mod snapshots {
             "the choice survives leaving"
         );
 
+        let editor = ui.global::<FilterEditor>();
         albums.invoke_filters_clicked();
-        albums.invoke_rule_added();
+        editor.invoke_rule_added();
         chrome.invoke_escape();
-        assert!(
-            albums.get_filters_open(),
-            "escape closes the field picker first"
-        );
+        assert!(editor.get_open(), "escape closes the field picker first");
         chrome.invoke_escape();
-        assert!(!albums.get_filters_open());
+        assert!(!editor.get_open());
         albums.invoke_album_clicked(0);
         let_the_window_settle();
         assert_eq!(chrome.get_route(), Route::Album);

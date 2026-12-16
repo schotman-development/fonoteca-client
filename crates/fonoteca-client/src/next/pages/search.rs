@@ -5,13 +5,16 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use opensubsonic::InternetRadioStation;
-use slint::{ComponentHandle, ModelRc};
+use slint::{ComponentHandle, ModelRc, Timer, TimerMode};
 
+use crate::browse::TYPING_PAUSE;
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
+use crate::next::menu::{Line, Menu};
 use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::Place;
+use crate::next::song_menu::{self, About};
 use crate::next::source::SourceError;
 use crate::next::ui::{
     AppWindow, CompositionResult, Route, SearchPage, SearchSection, SharedChrome, TileSummary,
@@ -48,6 +51,8 @@ struct Page {
     query: RefCell<String>,
     results: RefCell<Results>,
     covers: Covers,
+    /// Asks the source once typing pauses.
+    typing: Timer,
     /// Counts searches and departures, so the answers to an earlier one are dropped.
     generation: Cell<u64>,
 }
@@ -71,6 +76,26 @@ impl Feature for Search {
             let (page, ctx) = (self.page.clone(), ctx.clone());
             move |section, index| page.press_tile(&ctx, section, row_of(index))
         });
+        global.on_tile_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |section, index| {
+                let is_albums = section == SearchSection::Albums;
+                let id = {
+                    let shown = &page.results.borrow().shown;
+                    let tiles = if is_albums {
+                        &shown.albums
+                    } else {
+                        &shown.artists
+                    };
+                    tiles.get(row_of(index)).map(|tile| tile.id.clone())
+                };
+                match id {
+                    Some(id) if is_albums => song_menu::album_tile(&ctx, id),
+                    Some(id) => song_menu::artist_tile(&ctx, id),
+                    None => {}
+                }
+            }
+        });
         global.on_track_clicked({
             let (page, ctx) = (self.page.clone(), ctx.clone());
             move |index| page.play_from(&ctx, row_of(index))
@@ -78,6 +103,56 @@ impl Feature for Search {
         global.on_track_loved_toggled({
             let (page, ctx) = (self.page.clone(), ctx.clone());
             move |index| page.toggle_track_loved(&ctx, row_of(index))
+        });
+        global.on_track_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |index| {
+                let song = page
+                    .results
+                    .borrow()
+                    .found
+                    .server
+                    .as_ref()
+                    .and_then(|server| server.song.get(row_of(index)).cloned());
+                if let Some(song) = song {
+                    song_menu::open(
+                        &ctx,
+                        About {
+                            songs: vec![song],
+                            ..About::default()
+                        },
+                    );
+                }
+            }
+        });
+        global.on_composition_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |index| {
+                let work = page
+                    .results
+                    .borrow()
+                    .shown
+                    .compositions
+                    .get(row_of(index))
+                    .map(|work| (work.id.clone(), work.is_loved));
+                let Some((id, is_loved)) = work else { return };
+                let page = page.clone();
+                let open = Line::new("Open", move |ctx| {
+                    ctx.nav
+                        .open(ctx, Place::about(Route::Composition, id.clone()));
+                });
+                let love = Line::new(if is_loved { "Unlove" } else { "Love" }, move |ctx| {
+                    page.toggle_composition_loved(ctx, row_of(index));
+                });
+                ctx.menus.show(
+                    &ctx,
+                    Menu {
+                        title: "Composition".into(),
+                        lines: vec![open, love],
+                        ..Menu::default()
+                    },
+                );
+            }
         });
         global.on_composition_clicked({
             let (page, ctx) = (self.page.clone(), ctx.clone());
@@ -107,6 +182,7 @@ impl Feature for Search {
     }
 
     fn leave(&self, _ctx: &Ctx, _route: Route) {
+        self.page.typing.stop();
         self.page.generation.set(self.page.generation.get() + 1);
     }
 }
@@ -119,11 +195,21 @@ impl Page {
         // What was found for other words stays until the answers for these come.
         let is_asking = !query.is_empty();
         *self.query.borrow_mut() = query.clone();
+        self.set_loading(ctx, is_asking);
         if !is_asking {
+            self.typing.stop();
             *self.results.borrow_mut() = Results::default();
             self.show(ctx);
             return;
         }
+        let (page, ctx) = (self.clone(), ctx.clone());
+        self.typing
+            .start(TimerMode::SingleShot, TYPING_PAUSE, move || {
+                page.ask(&ctx, query.clone(), generation);
+            });
+    }
+
+    fn ask(self: &Rc<Self>, ctx: &Ctx, query: String, generation: u64) {
         let (page, ctx) = (self.clone(), ctx.clone());
         slint::spawn_local(async move {
             let library = fetch_library(&ctx, &query).await;
@@ -136,13 +222,17 @@ impl Page {
                     page.show(&ctx);
                     saved
                 }
-                Err(error) => return ctx.show_error(&error.to_string()),
+                Err(error) => {
+                    page.set_loading(&ctx, false);
+                    return ctx.show_error(&error.to_string());
+                }
             };
             // The directory answers slowest, so the library's answers are shown before it.
             let directory = fetch_directory(&ctx, &query, saved).await;
             if page.generation.get() != generation {
                 return;
             }
+            page.set_loading(&ctx, false);
             match directory {
                 Ok(directory) => {
                     page.results.borrow_mut().directory = directory;
@@ -152,6 +242,12 @@ impl Page {
             }
         })
         .expect("the event loop is running when words are typed");
+    }
+
+    fn set_loading(&self, ctx: &Ctx, is_loading: bool) {
+        if let Some(ui) = ctx.ui() {
+            ui.global::<SearchPage>().set_loading(is_loading);
+        }
     }
 
     fn keep_library(&self, found: Found, saved: &[InternetRadioStation], query: &str) {

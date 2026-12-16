@@ -9,9 +9,9 @@ use std::rc::Rc;
 
 use opensubsonic::Client;
 
-use crate::next::server::ServerSource;
 use crate::next::server::covers::{self, Covers};
 use crate::next::server::session::{Session, failed};
+use crate::next::server::{ServerSource, loves};
 use crate::next::source::downloads::DownloadsSource;
 use crate::next::source::{Reply, SourceError};
 use crate::offline::{Downloads, Item};
@@ -33,9 +33,23 @@ impl KeptMusic {
         }
     }
 
+    pub fn has_songs_from(&self, server: &str) -> bool {
+        self.downloads.has_songs_from(server)
+    }
+
+    /// Deletes every download: they go with the account.
+    pub fn remove_all(&self) -> std::io::Result<()> {
+        self.has_resumed.set(false);
+        self.downloads.remove_all()
+    }
+
     /// The downloads, with what the last run left picked up the first time they are asked for.
     pub fn of(&self, session: &Session) -> &Downloads {
-        if !self.has_resumed.replace(true) {
+        // While the server isn't there, a song plays in whatever quality it is kept in, and
+        // nothing is fetched until it answers.
+        let is_offline = session.problem.is_some();
+        self.downloads.set_offline(is_offline);
+        if !is_offline && !self.has_resumed.replace(true) {
             let saved = prefs::load();
             self.downloads
                 .set_limit(crate::offline::limit_of(saved.download_limit as usize));
@@ -167,6 +181,7 @@ impl DownloadsSource for ServerSource {
                 false => client.unstar(&[song], &[], &[]).await,
             };
             answer.map_err(failed)?;
+            loves::sync(session.clone());
             let kept = downloads.items().into_iter().find_map(|item| match item {
                 Item::Song(mut kept) if kept.id == song => {
                     kept.starred = loved.then(String::new);

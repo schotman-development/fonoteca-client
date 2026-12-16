@@ -54,6 +54,18 @@ const OVERTURE_SECONDS: i64 = 505;
 #[derive(Default)]
 pub struct Rated(RefCell<HashMap<String, u8>>);
 
+impl Rated {
+    /// Gives each song the stars it was rated here.
+    pub fn mark(&self, songs: &mut [Child]) {
+        let rated = self.0.borrow();
+        for song in songs {
+            if let Some(&stars) = rated.get(&song.id) {
+                song.user_rating = Some(stars.into());
+            }
+        }
+    }
+}
+
 fn album_index(id: &str) -> Option<usize> {
     id.strip_prefix("sample-")?
         .parse()
@@ -151,6 +163,17 @@ fn has_booklet(index: usize) -> bool {
     index.is_multiple_of(BOOKLET_EVERY) && !is_classical(index)
 }
 
+/// Every other album with a booklet also has scans.
+fn booklet_labels(index: usize) -> Vec<String> {
+    let booklet = format!("Booklet · {BOOKLET_PAGES} pages");
+    let has_scans = index % (2 * BOOKLET_EVERY) == BOOKLET_EVERY;
+    match (has_booklet(index), has_scans) {
+        (false, _) => Vec::new(),
+        (true, false) => vec![booklet],
+        (true, true) => vec![booklet, format!("Scans · {BOOKLET_PAGES} pages")],
+    }
+}
+
 /// The place in the sample of the album with `id`, which has a booklet.
 fn booklet_of(id: &str) -> Result<usize, SourceError> {
     album_index(id)
@@ -164,6 +187,10 @@ impl AlbumSource for Sample {
             let index = album_index(id).ok_or_else(|| SourceError(format!("No album {id}.")))?;
             Ok(album_with_songs(self, &sample_albums()[index], index))
         })
+    }
+
+    fn album_motion<'a>(&'a self, _id: &'a str, _pixels: u32) -> Reply<'a, Option<Vec<u8>>> {
+        Box::pin(async move { Ok(self.motion.clone()) })
     }
 
     fn album_notes<'a>(&'a self, id: &'a str) -> Reply<'a, AlbumNotes> {
@@ -181,19 +208,19 @@ impl AlbumSource for Sample {
                 } else {
                     String::new()
                 },
-                has_booklet: has_booklet(index),
+                booklets: booklet_labels(index),
             })
         })
     }
 
-    fn booklet_pages<'a>(&'a self, id: &'a str) -> Reply<'a, usize> {
+    fn booklet_pages<'a>(&'a self, id: &'a str, _entry: usize) -> Reply<'a, usize> {
         Box::pin(async move {
             booklet_of(id)?;
             Ok(BOOKLET_PAGES)
         })
     }
 
-    fn booklet_page<'a>(&'a self, id: &'a str, number: usize) -> Reply<'a, PathBuf> {
+    fn booklet_page<'a>(&'a self, id: &'a str, _entry: usize, number: usize) -> Reply<'a, PathBuf> {
         Box::pin(async move {
             let index = booklet_of(id)?;
             if number >= BOOKLET_PAGES || number == UNDRAWN_PAGE {
@@ -221,7 +248,7 @@ impl AlbumSource for Sample {
         })
     }
 
-    fn rate_album<'a>(&'a self, id: &'a str, stars: u8) -> Reply<'a, ()> {
+    fn set_rating<'a>(&'a self, id: &'a str, stars: u8) -> Reply<'a, ()> {
         Box::pin(async move {
             let mut rated = self.album.0.borrow_mut();
             match stars {

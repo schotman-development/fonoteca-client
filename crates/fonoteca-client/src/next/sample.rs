@@ -24,7 +24,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use opensubsonic::Child;
 
-use crate::next::player::{Now, Player, QueuePlace};
+use crate::next::player::{Notice, Now, Player, QueuePlace};
 use crate::next::source::{Album, Reply, Source};
 use crate::next::transport::{Transport, length_of};
 use crate::radio::Station;
@@ -172,9 +172,29 @@ pub struct Sample {
     tags: tags::Tagged,
     playlists: playlists::Playlists,
     onboarding: onboarding::Session,
+    /// The motion cover every album has, where a test gave one.
+    motion: Option<Vec<u8>>,
 }
 
 impl Sample {
+    /// Signed in to a server that does not answer while the switch handed back is on.
+    #[cfg(test)]
+    pub fn unreachable() -> (Self, std::rc::Rc<std::cell::Cell<bool>>) {
+        let sample = Self::default();
+        let switch = sample.onboarding.is_unreachable.clone();
+        switch.set(true);
+        (sample, switch)
+    }
+
+    /// A library whose albums all move.
+    #[cfg(test)]
+    pub fn with_motion(motion: &[u8]) -> Self {
+        Self {
+            motion: Some(motion.to_vec()),
+            ..Self::default()
+        }
+    }
+
     /// Signed out, with nothing connected.
     pub fn first_run() -> Self {
         Self {
@@ -206,6 +226,7 @@ fn sample_albums() -> Vec<Album> {
                 added: index as u32,
                 favorite,
                 cover: cover_of(index),
+                facts: None,
             },
         )
         .collect()
@@ -224,12 +245,14 @@ const PEAK_COUNT: usize = 120;
 /// Where the sample queue holds a work, close enough to the start to be in sight.
 const WORK_PLACE: usize = 3;
 const STATION_ARTIST: &str = "Radio";
+const NOTHING_TO_COMPARE: &str = "Nothing to compare yet.";
 
 /// Plays the sample albums in order without a sound: time passes as the clock says it does.
 pub struct SamplePlayer {
     transport: RefCell<Transport>,
     last_heard_from: Cell<Instant>,
     sound: Cell<playback::Sound>,
+    notice: Cell<Option<&'static str>>,
 }
 
 impl SamplePlayer {
@@ -253,6 +276,7 @@ impl SamplePlayer {
         Self {
             transport: RefCell::new(Transport::new(songs)),
             last_heard_from: Cell::new(Instant::now()),
+            notice: Cell::new(None),
             sound: Cell::default(),
         }
     }
@@ -276,6 +300,18 @@ impl Player for SamplePlayer {
 
     fn add_songs(&self, songs: Vec<Child>, place: QueuePlace) {
         self.catch_up().add(songs, place);
+    }
+
+    fn start_radio(&self, _link: String) {
+        // The sample has no server to compare songs.
+        self.notice.set(Some(NOTHING_TO_COMPARE));
+    }
+
+    fn take_notice(&self) -> Option<Notice> {
+        self.notice.take().map(|text| Notice {
+            is_error: false,
+            text: text.into(),
+        })
     }
 
     fn play_station(&self, station: &Station) {
@@ -308,7 +344,10 @@ impl Player for SamplePlayer {
             repeat: transport.repeat(),
             output_icon: self.sound.get().output().icon,
             output_label: self.sound.get().output().name,
-            volume_label: self.sound.get().volume_label().into(),
+            volume_label: self.sound.get().volume_label(),
+            volume_percent: self.sound.get().volume_percent(),
+            is_muted: self.sound.get().is_muted(),
+            is_remote_output: false,
             quality: self.sound.get().quality(),
         })
     }

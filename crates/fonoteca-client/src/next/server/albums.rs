@@ -89,6 +89,7 @@ pub(super) fn album_of(entry: &AlbumID3, added: u32, covers: &Covers) -> Album {
             .cover_art
             .as_deref()
             .map_or_else(PathBuf::new, |id| covers.path_of(id)),
+        facts: Some(Box::new(entry.clone())),
     }
 }
 

@@ -26,6 +26,10 @@ pub struct Now {
     pub output_icon: &'static str,
     pub output_label: String,
     pub volume_label: String,
+    pub volume_percent: u8,
+    pub is_muted: bool,
+    /// Whether the output is a device on the network.
+    pub is_remote_output: bool,
     /// The worst step of the signal path.
     pub quality: Quality,
 }
@@ -38,6 +42,13 @@ impl Now {
         }
         (self.elapsed.as_secs_f32() / self.length.as_secs_f32()).min(1.0)
     }
+}
+
+/// Something the player has to tell the person, as it happens outside any page.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Notice {
+    pub is_error: bool,
+    pub text: String,
 }
 
 /// Where songs added to the queue go.
@@ -64,6 +75,11 @@ pub trait Player: QueuePlayer + SoundPlayer {
     fn play_songs(&self, songs: Vec<Child>, from: usize);
     /// Adds `songs` to the queue.
     fn add_songs(&self, songs: Vec<Child>, place: QueuePlace);
+    /// Replaces the queue with what `link` names (`song:`, `album:` or `artist:` and an id) and
+    /// the songs that sound like it.
+    fn start_radio(&self, link: String);
+    /// What there is to say since the last look.
+    fn take_notice(&self) -> Option<Notice>;
     /// Plays a live radio station in place of the queue.
     fn play_station(&self, station: &Station);
 }

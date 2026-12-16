@@ -55,9 +55,34 @@ impl TagSource for ServerSource {
         })
     }
 
-    fn create_tag<'a>(&'a self, name: &'a str, parent: Option<&'a str>) -> Reply<'a, ()> {
+    fn create_tag<'a>(&'a self, name: &'a str, parent: Option<&'a str>) -> Reply<'a, String> {
         Box::pin(async move {
-            self.change_tags(async |client| client.create_tag(name, parent).await.map(drop))
+            self.change_tags(async |client| Ok(client.create_tag(name, parent).await?.id))
+                .await
+        })
+    }
+
+    fn rename_tag<'a>(&'a self, tag: &'a str, name: &'a str) -> Reply<'a, ()> {
+        Box::pin(async move {
+            let update = TagUpdate {
+                name: Some(name),
+                ..TagUpdate::default()
+            };
+            self.change_tags(async |client| client.update_tag(tag, &update).await)
+                .await
+        })
+    }
+
+    fn mark_songs<'a>(&'a self, tag: &'a str, songs: &'a [String], on: bool) -> Reply<'a, ()> {
+        Box::pin(async move {
+            let ids: Vec<&str> = songs.iter().map(String::as_str).collect();
+            let mut update = TagUpdate::default();
+            if on {
+                update.song_ids_to_add = &ids;
+            } else {
+                update.song_ids_to_remove = &ids;
+            }
+            self.change_tags(async |client| client.update_tag(tag, &update).await)
                 .await
         })
     }

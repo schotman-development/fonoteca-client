@@ -9,7 +9,7 @@ use slint::platform::{Key, PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, Model, PhysicalSize, Timer};
 
 use crate::next::ui::{
-    AppWindow, Chrome, FoldersPage, GenresPage, HistoryPage, HomePage, PlaylistDialog,
+    ActionMenu, AppWindow, Chrome, FoldersPage, GenresPage, HistoryPage, HomePage, PlaylistDialog,
     PlaylistMenu, PlaylistPage, PlaylistsMenu, PlaylistsPage, Route, SharedChrome, SidebarPage,
     SortDirection, TagsMenu, TagsPage,
 };
@@ -379,4 +379,86 @@ fn history_pages_through_what_was_played() {
     history.invoke_previous_page_clicked();
     settle();
     assert!(history.get_has_next_page());
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn a_genres_about_text_shelves_and_stations_lead_on() {
+    let ui = open(SidebarPage::Genres);
+    let genres = ui.global::<GenresPage>();
+    click_on(&ui, "Jazz");
+    genres.invoke_stations_see_all_clicked();
+    settle();
+    assert_eq!(route(&ui), Route::RadioGenre);
+    assert_eq!(ui.global::<Chrome>().get_subject(), "jazz");
+    ui.global::<SharedChrome>().invoke_back();
+    settle();
+
+    let cool = genres
+        .get_subgenres()
+        .iter()
+        .position(|genre| genre.title == "Cool Jazz")
+        .expect("Jazz has Cool Jazz under it");
+    genres.invoke_subgenre_clicked(cool as i32);
+    settle();
+    assert!(genres.get_has_more());
+    let cut = genres.get_description().to_string();
+    genres.invoke_more_clicked();
+    assert!(!genres.get_has_more());
+    assert!(genres.get_description().len() > cut.len());
+    assert!(genres.get_source_url().starts_with("https://"));
+
+    genres.invoke_albums_see_all_clicked();
+    genres.invoke_artists_see_all_clicked();
+    assert!(genres.get_all_albums() && genres.get_all_artists());
+    photograph(&ui, "genre-see-all");
+    genres.invoke_albums_see_all_clicked();
+    assert!(!genres.get_all_albums());
+
+    genres.invoke_station_menu_clicked(0);
+    let lines: Vec<_> = ui
+        .global::<ActionMenu>()
+        .get_lines()
+        .iter()
+        .map(|line| line.label.to_string())
+        .collect();
+    assert_eq!(lines, ["Play", "Save to my stations"]);
+    ui.global::<ActionMenu>().invoke_picked(1);
+    settle();
+    assert_eq!(ui.global::<Chrome>().get_toast_message(), "Saved");
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn one_cover_fills_the_picture_a_playlist_of_it_has() {
+    let ui = open(SidebarPage::Playlists);
+    ui.global::<SharedChrome>().invoke_playlist_selected(0);
+    settle();
+    let page = ui.global::<PlaylistPage>();
+    let mut pixels = slint::SharedPixelBuffer::<slint::Rgba8Pixel>::new(4, 4);
+    pixels.make_mut_slice().fill(slint::Rgba8Pixel {
+        r: 255,
+        g: 0,
+        b: 255,
+        a: 255,
+    });
+    let magenta = slint::Image::from_rgba8(pixels);
+    let magenta_pixels = |count: usize| {
+        let covers = vec![magenta.clone(); count];
+        page.set_covers(std::rc::Rc::new(slint::VecModel::from(covers)).into());
+        settle();
+        let shot = ui.window().take_snapshot().unwrap();
+        shot.as_slice()
+            .iter()
+            .filter(|pixel| (pixel.r, pixel.g, pixel.b) == (255, 0, 255))
+            .count()
+    };
+    let four = magenta_pixels(4);
+    assert!(four > 10_000, "the picture is on screen: {four}");
+    for count in [1, 2, 3] {
+        assert!(
+            magenta_pixels(count) * 10 > four * 9,
+            "{count} covers fill it"
+        );
+    }
 }

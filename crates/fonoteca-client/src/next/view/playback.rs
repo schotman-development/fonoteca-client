@@ -223,6 +223,9 @@ pub enum Action {
     GoToAlbum,
     Select,
     Remove,
+    MoveToEnd,
+    AddToPlaylist,
+    Tags,
 }
 
 impl Action {
@@ -233,6 +236,9 @@ impl Action {
             Action::GoToAlbum => "Go to album",
             Action::Select => "Select",
             Action::Remove => "Remove from queue",
+            Action::MoveToEnd => "Move to the end",
+            Action::AddToPlaylist => "Add to playlist",
+            Action::Tags => "Tags",
         }
     }
 
@@ -243,6 +249,9 @@ impl Action {
             Action::GoToAlbum => "album",
             Action::Select => "check",
             Action::Remove => "trash",
+            Action::MoveToEnd => "queue",
+            Action::AddToPlaylist => "playlist",
+            Action::Tags => "tag",
         }
     }
 }
@@ -262,7 +271,14 @@ pub fn row_actions(state: LineState, is_already_next: bool, has_album: bool) -> 
     .collect()
 }
 
-pub const SELECTION_ACTIONS: [Action; 2] = [Action::PlayNext, Action::Remove];
+/// "Tags" is last, so that a server without them offers the rest.
+pub const SELECTION_ACTIONS: [Action; 5] = [
+    Action::PlayNext,
+    Action::MoveToEnd,
+    Action::Remove,
+    Action::AddToPlaylist,
+    Action::Tags,
+];
 
 /// Empty when nothing is selected, which is what hides the selection bar.
 pub fn selection_label(selected: usize) -> String {

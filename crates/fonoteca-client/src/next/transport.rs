@@ -130,6 +130,14 @@ impl Transport {
         self.queue.toggle_work(key);
     }
 
+    pub fn remember_loved(&mut self, id: &str, loved: bool) {
+        self.queue.set_loved(id, loved);
+    }
+
+    pub fn remember_rating(&mut self, id: &str, stars: u8) {
+        self.queue.set_rating(id, stars.into());
+    }
+
     pub fn toggle_loved(&mut self) {
         let Some(song) = self.current() else { return };
         let (id, loved) = (song.id.clone(), song.starred.is_none());

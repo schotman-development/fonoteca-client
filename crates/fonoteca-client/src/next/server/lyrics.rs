@@ -6,6 +6,7 @@ use crate::next::server::ServerSource;
 use crate::next::server::session::failed;
 use crate::next::source::lyrics::LyricsSource;
 use crate::next::source::{Reply, SourceError};
+use crate::prefs;
 
 const STRUCTURED_LYRICS: &str = "songLyrics";
 
@@ -13,7 +14,19 @@ impl LyricsSource for ServerSource {
     fn lyrics<'a>(&'a self, song: &'a Child) -> Reply<'a, LyricsList> {
         Box::pin(async move {
             let session = self.session()?;
-            words_of(&session.client, song).await
+            let server = words_of(&session.client, song).await;
+            let has_words = |list: &LyricsList| {
+                list.structured_lyrics
+                    .iter()
+                    .any(|one| !one.line.is_empty())
+            };
+            if server.as_ref().is_ok_and(has_words) || !prefs::load().look_up_lyrics {
+                return server;
+            }
+            match crate::lyrics::words_from_lrclib(song).await {
+                Some(found) => Ok(as_list(found)),
+                None => server,
+            }
         })
     }
 }
@@ -30,6 +43,26 @@ async fn words_of(client: &Client, song: &Child) -> Result<LyricsList, SourceErr
         .await
         .map_err(failed)?;
     Ok(unsynced(&plain.value))
+}
+
+/// LRCLIB's words in the form the server's come in, with their times where it has them.
+fn as_list(words: lrclib::Lyrics) -> LyricsList {
+    let mut list = unsynced(&words.text);
+    if words.timed.is_empty() {
+        return list;
+    }
+    for found in &mut list.structured_lyrics {
+        found.synced = true;
+        found.line = words
+            .timed
+            .iter()
+            .map(|timed| Line {
+                start: Some(timed.seconds * 1000.0),
+                value: timed.text.clone(),
+            })
+            .collect();
+    }
+    list
 }
 
 /// What older servers answer: the whole text, which has no times.

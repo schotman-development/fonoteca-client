@@ -77,7 +77,7 @@ pub struct Shown {
     pub cover: PathBuf,
     pub about: String,
     pub source: String,
-    pub has_booklet: bool,
+    pub booklets: Vec<String>,
     pub rating: i32,
     pub is_kept: bool,
     pub entries: Vec<Entry>,
@@ -95,11 +95,11 @@ pub fn build(
     let page = &album.album;
     Shown {
         is_classical: is_classical(&album.song),
+        // Fonoteca writes the types in lower case.
         kind: page
             .release_types
             .first()
-            .cloned()
-            .unwrap_or_else(|| DEFAULT_KIND.to_owned()),
+            .map_or_else(|| DEFAULT_KIND.to_owned(), |kind| capitalized(kind)),
         title: page.name.clone(),
         names: labels(&album_credits(page)),
         facts: album_facts(page),
@@ -110,7 +110,7 @@ pub fn build(
             start_of(&notes.about)
         },
         source: notes.source.clone(),
-        has_booklet: notes.has_booklet,
+        booklets: notes.booklets.clone(),
         rating: page.user_rating.unwrap_or(0) as i32,
         is_kept,
         entries: entries(&album.song),
@@ -229,7 +229,7 @@ fn line_of(song: usize, position: String, row: &TrackRow) -> Entry {
 }
 
 /// "Composers \u{b7} performers", the composers being the first `split` of `names`.
-fn credit_line(names: &[Credit], split: usize) -> String {
+pub fn credit_line(names: &[Credit], split: usize) -> String {
     let (composers, performers) = names.split_at(split.min(names.len()));
     [labels(composers), labels(performers)]
         .into_iter()
@@ -454,7 +454,7 @@ mod tests {
         let notes = AlbumNotes {
             about: format!("{}\n\nSecond paragraph.", "word ".repeat(120)),
             source: "Last.fm".into(),
-            has_booklet: true,
+            booklets: vec!["Booklet".into()],
         };
         let page = album(vec![song("1", "One")]);
         let short = build(&page, &notes, &[], false, false);

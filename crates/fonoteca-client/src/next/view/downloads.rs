@@ -53,8 +53,7 @@ pub fn build(items: &[Item]) -> Shelves {
             ),
             Item::Playlist(playlist) => (
                 playlist_summary(&playlist.playlist),
-                // The playlist screen is told the name, as the sidebar does.
-                Place::about(Route::Playlist, &playlist.playlist.name),
+                Place::about(Route::Playlist, &playlist.playlist.id),
             ),
             Item::Folder(folder) => (
                 music_folder_summary(folder),
@@ -171,7 +170,7 @@ mod tests {
             tiles,
             [
                 ("Harbour", "Mara", Place::about(Route::Album, "a1")),
-                ("Road", "1 track", Place::about(Route::Playlist, "Road")),
+                ("Road", "1 track", Place::about(Route::Playlist, "p1")),
                 ("Tapes", "2 tracks", Place::about(Route::Folders, "f1")),
             ]
         );

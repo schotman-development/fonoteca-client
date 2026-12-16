@@ -9,8 +9,8 @@ use std::rc::Rc;
 
 use opensubsonic::ScanStatus;
 
-use crate::next::server::ServerSource;
 use crate::next::server::session::{Session, failed};
+use crate::next::server::{ServerSource, loves};
 use crate::next::source::settings::{AccountInfo, SettingsSource, SoundDevice};
 use crate::next::source::{Reply, SourceError};
 use crate::offline::Summary;
@@ -45,7 +45,9 @@ impl SettingsSource for ServerSource {
             Ok(AccountInfo {
                 server_name: session.server_name.clone(),
                 server_address: session.address.clone(),
-                user: session.client.get_user(&username).await.map_err(failed)?,
+                user: session
+                    .read(async move |client| client.get_user(&username).await)
+                    .await?,
                 listenbrainz_user: store::load_listenbrainz()
                     .await
                     .map(|listenbrainz| listenbrainz.user),
@@ -93,6 +95,9 @@ impl SettingsSource for ServerSource {
             let saved = store::save_listenbrainz(listenbrainz.clone()).await;
             if !crate::token_is_saved(saved).map_err(SourceError)? {
                 store::keep_listenbrainz_for_the_session(listenbrainz);
+            }
+            if let Ok(session) = self.session() {
+                loves::sync(session);
             }
             Ok(true)
         })

@@ -26,9 +26,15 @@ mod home;
 #[cfg(test)]
 mod home_tests;
 mod hubs;
+#[cfg(test)]
+mod leftover_tests;
+#[cfg(test)]
+mod menu_tests;
 mod onboarding;
 #[cfg(test)]
 mod onboarding_tests;
+#[cfg(test)]
+mod parity_tests;
 mod player;
 #[cfg(test)]
 mod player_tests;
@@ -40,6 +46,8 @@ mod scroll_tests;
 mod search;
 #[cfg(test)]
 mod search_tests;
+#[cfg(test)]
+mod server_state_tests;
 mod settings;
 #[cfg(test)]
 mod settings_tests;
@@ -61,10 +69,12 @@ use std::rc::Rc;
 
 use crate::next::feature::Features;
 use crate::next::pages::shared::sidebar::Sidebar;
+use crate::next::pages::shared::smart_start::SmartStart;
 use crate::next::player_bar::PlayerBar;
 
 pub fn all() -> Features {
     let sidebar = Rc::new(Sidebar::default());
+    let smart_start = SmartStart::default();
     vec![
         Rc::new(home::Home::new()),
         Rc::new(hubs::Hubs),
@@ -81,10 +91,13 @@ pub fn all() -> Features {
         Rc::new(genres::Genres::new()),
         Rc::new(tags::Tags::new()),
         Rc::new(folders::Folders::new()),
-        Rc::new(tracks::Tracks::new()),
+        Rc::new(tracks::Tracks::new(smart_start.clone())),
         Rc::new(playlists::Playlists::new(sidebar.clone())),
         Rc::new(playlist::PlaylistDetail::new(sidebar.clone())),
-        Rc::new(smart_playlist::SmartPlaylist::new(sidebar.clone())),
+        Rc::new(smart_playlist::SmartPlaylist::new(
+            sidebar.clone(),
+            smart_start,
+        )),
         Rc::new(history::History::new()),
         Rc::new(radio::Radio::new()),
         Rc::new(downloads::Downloads::new()),

@@ -18,15 +18,17 @@ use crate::next::pages::shared::songs::{Songs, column_align, sort_direction, tog
 use crate::next::pages::shared::tile::Covers;
 use crate::next::player::QueuePlace;
 use crate::next::route::{Place, title};
+use crate::next::song_menu::{self, About};
 use crate::next::source::playlists::Organization;
 use crate::next::source::{Reply, SourceError};
 use crate::next::ui::{
     AppWindow, PlaylistColumn, PlaylistDialog, PlaylistMenu, PlaylistPage, PlaylistSong, Route,
     RowState, SharedChrome,
 };
-use crate::next::view::playlists;
+use crate::next::view::playlists::{self, Line};
 use crate::next::view::table::Heading;
 use crate::next::view::tracks::{Row, album_place, artist_place};
+use crate::offline::Item;
 
 /// The lines of the menus that open a submenu, counted from 0.
 const MOVE_LINE: i32 = 1;
@@ -85,6 +87,8 @@ struct Page {
     playlist: RefCell<Option<PlaylistWithSongs>>,
     organization: RefCell<Organization>,
     songs: Songs,
+    /// The song row each line stands for: a work's heading stands for its first movement.
+    lines: RefCell<Vec<usize>>,
     /// The selected songs, as indexes into the playlist.
     selected: RefCell<BTreeSet<usize>>,
     overlay: Cell<Overlay>,
@@ -93,6 +97,18 @@ struct Page {
     covers: Covers,
     /// Counts arrivals and departures, so an answer that comes after the person left is dropped.
     generation: Cell<u64>,
+}
+
+/// Keeps one song of a playlist on this device.
+fn keep_song(ctx: &Ctx, song: Child) {
+    let ctx = ctx.clone();
+    slint::spawn_local(async move {
+        match ctx.source.add_download(Item::Song(Box::new(song))).await {
+            Ok(()) => ctx.show_done("Kept on this device"),
+            Err(error) => ctx.show_error(&error.to_string()),
+        }
+    })
+    .expect("the event loop is running when a button is pressed");
 }
 
 fn row_of(index: i32) -> usize {
@@ -177,18 +193,19 @@ impl Page {
         });
         global.on_song_clicked({
             let (page, ctx) = (self.clone(), ctx.clone());
-            move |row| {
+            move |line| {
+                let row = page.song_row(line);
                 if page.selected.borrow().is_empty() {
-                    page.songs.play_from(&ctx, row_of(row));
+                    page.songs.play_from(&ctx, row);
                 } else {
-                    page.toggle_selected(&ctx, row_of(row));
+                    page.toggle_selected(&ctx, row);
                 }
             }
         });
         global.on_song_heart_clicked({
             let (page, ctx) = (self.clone(), ctx.clone());
-            move |row| {
-                if let Some(song) = page.songs.song_at(row_of(row)) {
+            move |line| {
+                if let Some(song) = page.songs.song_at(page.song_row(line)) {
                     let page = page.clone();
                     toggle_loved(&ctx, song, move |ctx| page.load(ctx));
                 }
@@ -196,7 +213,24 @@ impl Page {
         });
         global.on_song_menu_clicked({
             let (page, ctx) = (self.clone(), ctx.clone());
-            move |row| page.open_menu(&ctx, Menu::Song(row_of(row)))
+            move |line| {
+                let row = page.song_row(line);
+                // A playlist made for the person has no menu of its own.
+                if !matches!(*page.subject.borrow(), Subject::Created(_)) {
+                    return page.open_menu(&ctx, Menu::Song(row));
+                }
+                if let Some(song) = page.songs.song_at(row) {
+                    let page = page.clone();
+                    song_menu::open(
+                        &ctx,
+                        About {
+                            songs: vec![song],
+                            changed: Some(Rc::new(move |ctx| page.load(ctx))),
+                            ..About::default()
+                        },
+                    );
+                }
+            }
         });
     }
 
@@ -205,7 +239,31 @@ impl Page {
             let (page, ctx) = (self.clone(), ctx.clone());
             move || page.open_menu(&ctx, menu)
         };
-        global.on_play_options_clicked(opens(Menu::Play));
+        global.on_play_options_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || {
+                if matches!(*page.subject.borrow(), Subject::Created(_)) {
+                    song_menu::play_ways(&ctx, "Play", page.songs.listed());
+                } else {
+                    page.open_menu(&ctx, Menu::Play);
+                }
+            }
+        });
+        global.on_columns_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || {
+                let choices = page.songs.table.borrow().column_choices();
+                let page = page.clone();
+                song_menu::columns_menu(
+                    &ctx,
+                    choices,
+                    Rc::new(move |ctx, choice| {
+                        page.songs.table.borrow_mut().toggle_column(choice);
+                        page.show(ctx);
+                    }),
+                );
+            }
+        });
         global.on_more_clicked(opens(Menu::More));
         global.on_menu_dismissed(opens(Menu::Nothing));
         global.on_dialog_cancelled(opens(Menu::Nothing));
@@ -243,6 +301,10 @@ impl Page {
             let (page, ctx) = (self.clone(), ctx.clone());
             move || page.confirm(&ctx)
         });
+        global.on_download_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || page.keep(&ctx)
+        });
         global.on_play_clicked({
             let (page, ctx) = (self.clone(), ctx.clone());
             move || page.songs.play_from(&ctx, 0)
@@ -272,6 +334,21 @@ impl Page {
         });
     }
 
+    /// Keeps the playlist's songs on this device.
+    fn keep(&self, ctx: &Ctx) {
+        let Some(playlist) = self.playlist.borrow().clone() else {
+            return;
+        };
+        let ctx = ctx.clone();
+        slint::spawn_local(async move {
+            match ctx.source.add_download(Item::Playlist(playlist)).await {
+                Ok(()) => ctx.show_done("Kept on this device"),
+                Err(error) => ctx.show_error(&error.to_string()),
+            }
+        })
+        .expect("the event loop is running when a button is pressed");
+    }
+
     fn wire_song_menu(self: &Rc<Self>, ctx: &Ctx, global: &PlaylistPage<'_>) {
         let sends = |place: Option<QueuePlace>| {
             let (page, ctx) = (self.clone(), ctx.clone());
@@ -289,6 +366,26 @@ impl Page {
                 if let Menu::Song(row) = page.overlay.get().menu {
                     page.open_menu(&ctx, Menu::Nothing);
                     page.songs.play_from(&ctx, row);
+                }
+            }
+        });
+        global.on_download_song_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || {
+                let song = page.menu_song();
+                page.open_menu(&ctx, Menu::Nothing);
+                if let Some(song) = song {
+                    keep_song(&ctx, song);
+                }
+            }
+        });
+        global.on_start_radio_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || {
+                let song = page.menu_song();
+                page.open_menu(&ctx, Menu::Nothing);
+                if let Some(song) = song {
+                    ctx.player.start_radio(format!("song:{}", song.id));
                 }
             }
         });
@@ -311,6 +408,35 @@ impl Page {
                 }
             }
         };
+        global.on_details_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || {
+                let song = page.menu_song();
+                page.open_menu(&ctx, Menu::Nothing);
+                if let Some(song) = song {
+                    ctx.menus.details(&ctx, &song);
+                }
+            }
+        });
+        global.on_rate_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || {
+                let song = page.menu_song();
+                page.open_menu(&ctx, Menu::Nothing);
+                if let Some(song) = song {
+                    let page = page.clone();
+                    song_menu::rate_one(&ctx, song, move |ctx| page.load(ctx));
+                }
+            }
+        });
+        global.on_tags_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || {
+                let songs = page.chosen_songs();
+                page.open_menu(&ctx, Menu::Nothing);
+                song_menu::tags(&ctx, songs, false);
+            }
+        });
         global.on_go_to_album_clicked(goes(album_place));
         global.on_go_to_artist_clicked(goes(artist_place));
         global.on_remove_from_playlist_clicked({
@@ -381,6 +507,12 @@ impl Page {
             }
         }
         self.show(ctx);
+    }
+
+    /// The song row a pressed line stands for.
+    fn song_row(&self, line: i32) -> usize {
+        let line = row_of(line);
+        self.lines.borrow().get(line).copied().unwrap_or(usize::MAX)
     }
 
     fn menu_song(&self) -> Option<Child> {
@@ -580,20 +712,71 @@ impl Page {
                 .into_iter()
                 .map(|cover| self.covers.image(Path::new(cover))),
         ));
+        // Read-only is not enough: a server's playlist files are, and have no rules to edit.
         global.set_smart(
-            playlist
-                .as_ref()
-                .is_some_and(|p| p.playlist.readonly == Some(true)),
+            playlist.as_ref().is_some_and(|p| {
+                p.playlist.smart == Some(true) && p.playlist.smart_rules.is_some()
+            }),
         );
+        // As the old app: a server's playlist files are read only; a smart one is renamed and
+        // deleted all the same, but its songs are picked by its rules.
+        let is_smart = playlist
+            .as_ref()
+            .is_some_and(|p| p.playlist.smart == Some(true));
+        let is_readonly = playlist
+            .as_ref()
+            .is_some_and(|p| p.playlist.readonly == Some(true));
+        global.set_read_only(is_readonly && !is_smart);
+        global.set_fixed(is_readonly || is_smart);
         global.set_columns(model_of(listed.headings.iter().map(column)));
         let selected = self.selected.borrow();
-        global.set_songs(model_of(
-            listed
-                .rows
-                .iter()
-                .zip(&listed.order)
-                .map(|(row, at)| self.line(row, selected.contains(at))),
-        ));
+        // Works are headed only while the songs stand in the playlist's own order.
+        let lines = if self.songs.table.borrow().is_sorted() {
+            (0..listed.rows.len())
+                .map(|row| Line::Song {
+                    row,
+                    movement: None,
+                })
+                .collect()
+        } else {
+            playlists::grouped(&songs)
+        };
+        *self.lines.borrow_mut() = lines
+            .iter()
+            .map(|line| match line {
+                Line::Work { first, .. } => *first,
+                Line::Song { row, .. } => *row,
+            })
+            .collect();
+        global.set_songs(model_of(lines.iter().map(|line| match line {
+            Line::Work {
+                work,
+                years,
+                credits,
+                performed,
+                length,
+                ..
+            } => PlaylistSong {
+                is_work: true,
+                work: work.as_str().into(),
+                years: years.as_str().into(),
+                credits: credits.as_str().into(),
+                performed: performed.as_str().into(),
+                length: length.as_str().into(),
+                ..Default::default()
+            },
+            Line::Song { row, movement } => {
+                let is_selected = self
+                    .songs
+                    .index_of(*row)
+                    .is_some_and(|at| selected.contains(&at));
+                let mut line = self.line(&listed.rows[*row], is_selected);
+                if let Some(movement) = movement {
+                    line.title = movement.as_str().into();
+                }
+                line
+            }
+        })));
         global.set_selecting(!selected.is_empty());
         global.set_selected_count(format!("{} selected", selected.len()).into());
     }

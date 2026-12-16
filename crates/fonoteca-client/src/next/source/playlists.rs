@@ -2,8 +2,8 @@
 
 use opensubsonic::{Child, Playlist, PlaylistFolder, PlaylistWithSongs};
 
-use crate::next::smart::SmartRules;
 use crate::next::source::Reply;
+use crate::smart::SmartRules;
 
 #[derive(Clone, Default, Debug)]
 pub struct Organization {
@@ -21,6 +21,12 @@ pub trait PlaylistSource {
         folder: Option<&'a str>,
         songs: Vec<Child>,
     ) -> Reply<'a, ()>;
+    fn create_playlist_folder<'a>(
+        &'a self,
+        name: &'a str,
+        parent: Option<&'a str>,
+    ) -> Reply<'a, ()>;
+    fn rename_playlist_folder<'a>(&'a self, id: &'a str, name: &'a str) -> Reply<'a, ()>;
     fn rename_playlist<'a>(&'a self, id: &'a str, name: &'a str) -> Reply<'a, ()>;
     fn delete_playlist<'a>(&'a self, id: &'a str) -> Reply<'a, ()>;
     fn move_playlist<'a>(&'a self, id: &'a str, folder: Option<&'a str>) -> Reply<'a, ()>;

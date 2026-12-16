@@ -28,6 +28,7 @@ impl Booklet {
 #[derive(Default)]
 struct Page {
     album_id: RefCell<String>,
+    entry: Cell<usize>,
     title: RefCell<String>,
     count: Cell<usize>,
     number: Cell<usize>,
@@ -65,7 +66,9 @@ impl Feature for Booklet {
             ctx.show_error("No album was chosen.");
             return;
         };
-        self.page.load(ctx, id);
+        let (entry, album) = booklet::parts(&id);
+        self.page.entry.set(entry);
+        self.page.load(ctx, album.to_owned());
     }
 
     fn leave(&self, ctx: &Ctx, _route: Route) {
@@ -82,10 +85,11 @@ impl Page {
     fn load(self: &Rc<Self>, ctx: &Ctx, id: String) {
         let (page, ctx) = (self.clone(), ctx.clone());
         let generation = page.generation.get();
+        let entry = page.entry.get();
         slint::spawn_local(async move {
             let answer = async {
                 let album = ctx.source.album(&id).await?;
-                let count = ctx.source.booklet_pages(&id).await?;
+                let count = ctx.source.booklet_pages(&id, entry).await?;
                 Ok::<_, SourceError>((album.album.name, count))
             }
             .await;
@@ -120,8 +124,9 @@ impl Page {
         let (page, ctx) = (self.clone(), ctx.clone());
         let generation = page.generation.get();
         let (id, number) = (page.album_id.borrow().clone(), page.number.get());
+        let entry = page.entry.get();
         slint::spawn_local(async move {
-            let answer = ctx.source.booklet_page(&id, number).await;
+            let answer = ctx.source.booklet_page(&id, entry, number).await;
             if page.generation.get() != generation {
                 return;
             }

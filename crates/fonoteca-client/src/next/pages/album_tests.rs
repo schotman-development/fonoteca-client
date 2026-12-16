@@ -189,6 +189,10 @@ fn an_album_plays_is_rated_kept_and_leads_on() {
 
     album.invoke_booklet_clicked();
     settle();
+    // The record like it has scans beside its booklet, so it asks which.
+    assert_eq!(album.get_menu(), AlbumMenu::Booklets);
+    album.invoke_choice_picked(0);
+    settle();
     assert_eq!(chrome.get_route(), Route::Booklet);
 }
 
@@ -363,4 +367,55 @@ fn an_albums_record_header_and_menus_sit_inside_the_page() {
         right_edge <= PHONE.0 as f32,
         "facts cut off at {right_edge}"
     );
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn an_album_with_a_motion_cover_moves_on_its_page_and_on_now_playing() {
+    use crate::next::sample::{Sample, SamplePlayer};
+    use crate::next::ui::PlayerPage;
+
+    let ui = AppWindow::new().unwrap();
+    let ctx = crate::next::wire(
+        &ui,
+        Sample::with_motion(crate::tests::MOTION),
+        SamplePlayer::new(),
+    );
+    ctx.nav.start(&ctx);
+    ui.show().unwrap();
+    resize(&ui, DESKTOP);
+    open_album(&ui, FIRST_SAMPLE_ALBUM);
+    let album = ui.global::<AlbumPage>();
+    // Two pixels square, red then blue: the frames are told apart by their first pixel.
+    let colour = |image: slint::Image| image.to_rgba8().map(|pixels| pixels.as_slice()[0].r);
+    assert_eq!(album.get_motion().size().width, 2, "the cover moves");
+    let mut seen = std::collections::BTreeSet::new();
+    for _ in 0..6 {
+        seen.extend(colour(album.get_motion()).map(|red| red > 128));
+        Timer::single_shot(Duration::from_millis(70), || {
+            slint::quit_event_loop().expect("the event loop is running");
+        });
+        slint::run_event_loop_until_quit().expect("the event loop runs");
+    }
+    assert_eq!(seen.len(), 2, "both frames are shown");
+
+    album.invoke_play_clicked();
+    ui.global::<SharedChrome>().invoke_player_opened();
+    settle();
+    let player = ui.global::<PlayerPage>();
+    assert_eq!(album.get_motion().size().width, 0, "left with its page");
+    assert_eq!(player.get_motion().size().width, 2);
+    ui.global::<SharedChrome>().invoke_play_pause();
+    settle();
+    let held = colour(player.get_motion());
+    for _ in 0..4 {
+        Timer::single_shot(Duration::from_millis(70), || {
+            slint::quit_event_loop().expect("the event loop is running");
+        });
+        slint::run_event_loop_until_quit().expect("the event loop runs");
+        assert_eq!(colour(player.get_motion()), held, "held while paused");
+    }
+    ui.global::<SharedChrome>().invoke_back();
+    settle();
+    assert_eq!(player.get_motion().size().width, 0);
 }

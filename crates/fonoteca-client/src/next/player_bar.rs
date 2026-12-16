@@ -4,17 +4,23 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 
+use opensubsonic::Child;
 use playback::Quality;
 use slint::{ComponentHandle, ModelRc, Timer, TimerMode, VecModel, Weak};
 
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
+use crate::next::motion::MotionCover;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::player::{Now, Player, clock};
+use crate::next::song_menu::{self, About};
 use crate::next::transport::Repeat;
 use crate::next::ui::{
     AppWindow, Chrome, PlayingTrack, RepeatMode, Route, SharedChrome, SignalQuality,
 };
+
+/// How wide the bar's cover is drawn, in logical pixels, which the motion cover is asked for.
+const COVER_SIZE: f32 = 64.0;
 
 /// Often enough for the seek bar to move smoothly.
 const REFRESH_EVERY: Duration = Duration::from_millis(250);
@@ -33,10 +39,12 @@ impl PlayerBar {
 
 /// What is on screen, with what it was made from so an unchanged song is not sent again.
 struct Bar {
+    ctx: Ctx,
     ui: Weak<AppWindow>,
     player: Rc<dyn Player>,
     covers: Covers,
     shown: RefCell<Option<Option<Now>>>,
+    motion: Rc<MotionCover>,
 }
 
 impl Bar {
@@ -44,6 +52,22 @@ impl Bar {
     /// nothing on screen is asked to draw again.
     fn refresh(&self) {
         let now = self.player.now();
+        if let Some(notice) = self.player.take_notice() {
+            if notice.is_error {
+                self.ctx.show_error(&notice.text);
+            } else {
+                self.ctx.show_done(&notice.text);
+            }
+        }
+        if let Some(ui) = self.ui.upgrade() {
+            let id = current_song(self.player.as_ref()).map(|song| song.id);
+            ui.global::<Chrome>()
+                .set_playing_id(id.unwrap_or_default().into());
+        }
+        self.show_motion(
+            current_song(self.player.as_ref()).and_then(|song| song.album_id),
+            now.as_ref().is_some_and(|now| now.is_playing),
+        );
         if self.shown.borrow().as_ref() == Some(&now) {
             return;
         }
@@ -57,6 +81,14 @@ impl Bar {
             ));
         }
         *self.shown.borrow_mut() = Some(now);
+    }
+
+    /// The cover of the album playing moves while the song plays, where the album has one that does.
+    fn show_motion(&self, album: Option<String>, is_playing: bool) {
+        self.motion.set_moving(is_playing);
+        self.motion.play(&self.ctx, album, COVER_SIZE, |ui, frame| {
+            ui.global::<SharedChrome>().set_bar_motion(frame);
+        });
     }
 
     fn playing_track(&self, now: Option<&Now>) -> PlayingTrack {
@@ -76,8 +108,34 @@ impl Bar {
             output_icon: now.output_icon.into(),
             output_label: now.output_label.as_str().into(),
             volume_label: now.volume_label.as_str().into(),
+            volume_percent: now.volume_percent.into(),
+            volume_muted: now.is_muted,
+            output_remote: now.is_remote_output,
         }
     }
+}
+
+fn current_song(player: &dyn Player) -> Option<Child> {
+    let mut song = None;
+    player.read_queue(&mut |queue, current| {
+        song = current.and_then(|at| queue.get(at).cloned());
+    });
+    song
+}
+
+/// The menu the "..." beside the playing song opens.
+fn open_playing_menu(ctx: &Ctx) {
+    let Some(song) = current_song(ctx.player.as_ref()) else {
+        return;
+    };
+    song_menu::open(
+        ctx,
+        About {
+            songs: vec![song],
+            is_low: true,
+            ..About::default()
+        },
+    );
 }
 
 pub fn signal_quality(quality: Quality) -> SignalQuality {
@@ -104,10 +162,12 @@ impl Feature for PlayerBar {
 
     fn wire(&self, ctx: &Ctx, ui: &AppWindow) {
         let bar = Rc::new(Bar {
+            ctx: ctx.clone(),
             ui: ui.as_weak(),
             player: ctx.player.clone(),
             covers: Covers::default(),
             shown: RefCell::new(None),
+            motion: Rc::default(),
         });
         let shared = ui.global::<SharedChrome>();
         let acts = |act: fn(&dyn Player)| {
@@ -117,13 +177,23 @@ impl Feature for PlayerBar {
                 bar.refresh();
             }
         };
+        shared.on_more_clicked({
+            let ctx = ctx.clone();
+            move || open_playing_menu(&ctx)
+        });
         shared.on_play_pause(acts(|player| player.play_pause()));
         shared.on_previous(acts(|player| player.previous()));
         shared.on_next(acts(|player| player.next()));
         shared.on_shuffle_toggled(acts(|player| player.toggle_shuffle()));
         shared.on_repeat_cycled(acts(|player| player.cycle_repeat()));
-        // The design draws no volume slider, so the button only mutes and unmutes.
         shared.on_volume_clicked(acts(|player| player.toggle_mute()));
+        shared.on_volume_picked({
+            let bar = bar.clone();
+            move |percent| {
+                bar.player.set_volume(percent);
+                bar.refresh();
+            }
+        });
         shared.on_seeked({
             let bar = bar.clone();
             move |fraction| {

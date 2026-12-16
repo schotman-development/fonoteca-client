@@ -85,6 +85,7 @@ mod tests {
             added,
             favorite: false,
             cover: Default::default(),
+            facts: None,
         }
     }
 

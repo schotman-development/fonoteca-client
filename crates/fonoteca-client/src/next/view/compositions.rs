@@ -5,11 +5,12 @@ use opensubsonic::Composition;
 
 use crate::browse::{
     COMPOSITION, COVER, LOVED, PIECE_COLUMNS, Table, composition_text, count, filtered,
-    saved_table, sorted, years,
+    saved_table, sorted, titles, years,
 };
 use crate::next::view::table::{
     DEFAULT_PAGE_WIDTH, Heading, columns_that_fit, headings, joined, sort_label,
 };
+use crate::prefs::Prefs;
 use crate::rows::labels;
 
 pub struct State {
@@ -17,6 +18,8 @@ pub struct State {
     filter_text: String,
     /// How wide the page is, which decides how wide the columns are.
     page_width: f32,
+    /// Whether each piece passes the filters, in the order of the pieces, where any narrow the list.
+    allowed: Option<Vec<bool>>,
 }
 
 impl Default for State {
@@ -25,6 +28,7 @@ impl Default for State {
             table: saved_table(PIECE_COLUMNS, &None, &None, false),
             filter_text: String::new(),
             page_width: DEFAULT_PAGE_WIDTH,
+            allowed: None,
         }
     }
 }
@@ -57,6 +61,11 @@ impl State {
         &self.filter_text
     }
 
+    /// Takes what the filters say of each piece, which `order` leaves the others out by.
+    pub fn set_allowed(&mut self, allowed: Option<Vec<bool>>) {
+        self.allowed = allowed;
+    }
+
     pub fn set_page_width(&mut self, width: f32) {
         self.page_width = width;
     }
@@ -66,13 +75,72 @@ impl State {
         let Some(&column) = self.drawn_columns().get(heading) else {
             return;
         };
+        self.sort_by_column(column);
+    }
+
+    /// The columns and the sort as this device keeps them, the old app's too.
+    pub fn restore_table(&mut self, saved: &Prefs) {
+        self.table = saved_table(
+            PIECE_COLUMNS,
+            &saved.composition_columns,
+            &saved.composition_sort,
+            saved.composition_descending,
+        );
+    }
+
+    pub fn keep_table(&self, saved: &mut Prefs) {
+        let (columns, sort) = titles(PIECE_COLUMNS, &self.table);
+        saved.composition_columns = Some(columns);
+        saved.composition_sort = sort;
+        saved.composition_descending = self.table.descending;
+    }
+
+    /// The columns the Columns menu offers, each with whether it is shown.
+    pub fn column_choices(&self) -> Vec<(usize, &'static str, bool)> {
+        (0..PIECE_COLUMNS.len())
+            .filter(|&column| is_optional(column))
+            .map(|column| {
+                (
+                    column,
+                    PIECE_COLUMNS[column].title,
+                    self.table.shown[column],
+                )
+            })
+            .collect()
+    }
+
+    pub fn toggle_column(&mut self, column: usize) {
+        self.table.shown[column] = !self.table.shown[column];
+    }
+
+    /// The columns there are to sort by, the composition's first, each with its heading's sign
+    /// of how the table is sorted by it.
+    pub fn sort_choices(&self) -> Vec<(usize, String)> {
+        self.drawn_columns()
+            .into_iter()
+            .map(|column| {
+                let title = PIECE_COLUMNS[column].title;
+                let label = match (self.table.sort == Some(column), self.table.descending) {
+                    (false, _) => title.to_owned(),
+                    (true, false) => format!("{title} \u{2191}"),
+                    (true, true) => format!("{title} \u{2193}"),
+                };
+                (column, label)
+            })
+            .collect()
+    }
+
+    pub fn sort_by_column(&mut self, column: usize) {
         self.table
             .click(column, PIECE_COLUMNS[column].is_count, false);
     }
 
     /// The compositions that pass the filter, as indexes into `pieces`, in the table's order.
     pub fn order(&self, pieces: &[Composition]) -> Vec<usize> {
-        let passing = filtered(pieces, &self.filter_text, composition_text);
+        let mut passing = filtered(pieces, &self.filter_text, composition_text);
+        if let Some(allowed) = &self.allowed {
+            passing.retain(|&at| allowed.get(at).copied().unwrap_or(true));
+        }
         sorted(pieces, passing, PIECE_COLUMNS, &self.table)
     }
 }

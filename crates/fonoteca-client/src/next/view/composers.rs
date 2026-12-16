@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use opensubsonic::Composer;
 
 use crate::browse::{count, filtered};
+use crate::next::view::people_sort::PeopleSort;
 
 #[derive(Debug, PartialEq)]
 pub struct ComposerTile {
@@ -21,13 +22,19 @@ pub struct Shown {
     pub tiles: Vec<ComposerTile>,
 }
 
-/// The composers whose name has a word that starts with each word of `filter`, in the server's
-/// order, which is by their sort name: "Bach, Johann Sebastian" comes before "Beethoven".
-pub fn build(composers: &[Composer], filter: &str) -> Shown {
-    let tiles: Vec<ComposerTile> = filtered(composers, filter, |composer| composer.name.clone())
-        .into_iter()
-        .map(|at| tile_of(&composers[at]))
-        .collect();
+/// The composers whose name has a word that starts with each word of `filter`, in `sort`'s
+/// order. By name is the server's, which goes by their sort name: "Bach, Johann Sebastian" comes
+/// before "Beethoven".
+pub fn build(
+    composers: &[Composer],
+    filter: &str,
+    sort: PeopleSort,
+    allowed: Option<&[bool]>,
+) -> Shown {
+    let mut view = filtered(composers, filter, |composer| composer.name.clone());
+    view.retain(|&at| allowed.is_none_or(|allowed| allowed.get(at).copied().unwrap_or(true)));
+    let view = sort.arrange(view, |at| composers[at].play_count.unwrap_or(0));
+    let tiles: Vec<ComposerTile> = view.into_iter().map(|at| tile_of(&composers[at])).collect();
     Shown {
         count: tiles.len().to_string(),
         tiles,
@@ -66,8 +73,15 @@ mod tests {
     }
 
     #[test]
+    fn the_filters_leave_out_the_composers_they_do_not_allow() {
+        let allowed = [false; 3];
+        let shown = build(&library(), "", PeopleSort::default(), Some(&allowed));
+        assert_eq!(shown.count, "0");
+    }
+
+    #[test]
     fn composers_keep_the_order_the_server_gives() {
-        let shown = build(&library(), "");
+        let shown = build(&library(), "", PeopleSort::default(), None);
         let names: Vec<_> = shown.tiles.iter().map(|tile| tile.name.as_str()).collect();
         assert_eq!(
             names,
@@ -82,15 +96,18 @@ mod tests {
 
     #[test]
     fn the_filter_matches_the_start_of_each_word() {
-        let shown = build(&library(), "van beet");
+        let shown = build(&library(), "van beet", PeopleSort::default(), None);
         assert_eq!(shown.tiles.len(), 1);
         assert_eq!(shown.tiles[0].id, "2");
-        assert_eq!(build(&library(), "zzz").count, "0");
+        assert_eq!(
+            build(&library(), "zzz", PeopleSort::default(), None).count,
+            "0"
+        );
     }
 
     #[test]
     fn the_detail_counts_compositions_where_the_server_says() {
-        let shown = build(&library(), "");
+        let shown = build(&library(), "", PeopleSort::default(), None);
         let details: Vec<_> = shown
             .tiles
             .iter()

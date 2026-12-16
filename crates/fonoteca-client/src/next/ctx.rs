@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use slint::{ComponentHandle, Weak};
 
+use crate::next::menu::Menus;
 use crate::next::nav::Nav;
 use crate::next::player::Player;
 use crate::next::source::Source;
@@ -13,6 +14,7 @@ use crate::next::ui::{AppWindow, Chrome, ToastMeaning};
 pub struct Ctx {
     ui: Weak<AppWindow>,
     pub nav: Rc<Nav>,
+    pub menus: Rc<Menus>,
     pub source: Rc<dyn Source>,
     pub player: Rc<dyn Player>,
 }
@@ -27,6 +29,7 @@ impl Ctx {
         Self {
             ui: ui.as_weak(),
             nav: Rc::new(nav),
+            menus: Rc::default(),
             source: Rc::new(source),
             player: Rc::new(player),
         }

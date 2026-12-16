@@ -5,7 +5,7 @@ use std::cell::Cell;
 use std::future::Future;
 use std::rc::Rc;
 
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, TimerMode, VecModel};
 
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
@@ -13,8 +13,8 @@ use crate::next::pages::shared::sidebar::Sidebar;
 use crate::next::route::Place;
 use crate::next::source::SourceError;
 use crate::next::ui::{
-    AccountPage, AppWindow, Chrome, FoundServer, OnboardingPage, Route, ServerSearch, SharedChrome,
-    SignInMethod, Step,
+    AccountPage, AppWindow, Chrome, FoundServer, OnboardingPage, Route, ServerSearch, ServerState,
+    SharedChrome, SignInMethod, Step,
 };
 use crate::next::view::onboarding;
 
@@ -28,6 +28,8 @@ impl Onboarding {
             session: Rc::new(Session {
                 generation: Cell::default(),
                 sidebar,
+                retry: slint::Timer::default(),
+                is_reconnecting: Cell::default(),
             }),
         }
     }
@@ -39,6 +41,9 @@ struct Session {
     generation: Cell<u64>,
     /// Filled once someone is signed in: before that a real source has no playlists to name.
     sidebar: Rc<Sidebar>,
+    /// Asks a server that didn't answer again, while the downloads are shown.
+    retry: slint::Timer,
+    is_reconnecting: Cell<bool>,
 }
 
 /// Connects a callback of a global to a method of the session.
@@ -74,6 +79,8 @@ impl Feature for Onboarding {
             let (session, ctx) = (session.clone(), ctx.clone());
             move |index| session.choose_server(&ctx, index)
         });
+        let server = ui.global::<ServerState>();
+        wire!(session, ctx, server.on_try_again, reconnect);
         // Leaving is asked for on the account page, and is the other end of this flow.
         let account = ui.global::<AccountPage>();
         wire!(session, ctx, account.on_sign_out_clicked, sign_out);
@@ -190,7 +197,7 @@ impl Session {
         );
     }
 
-    fn choose_server(&self, ctx: &Ctx, index: i32) {
+    fn choose_server(self: &Rc<Self>, ctx: &Ctx, index: i32) {
         let Some(ui) = ctx.ui() else { return };
         let servers = ui.global::<OnboardingPage>().get_servers();
         let chosen = usize::try_from(index)
@@ -222,7 +229,7 @@ impl Session {
         self.ask(
             async move { asked.source.check_server(&tried).await },
             move |session, answer| match answer {
-                Ok(()) => {
+                Ok(_) => {
                     show_search(&ctx, ServerSearch::Address);
                     session.ask_for_sign_in(&ctx, &address);
                 }
@@ -232,13 +239,32 @@ impl Session {
         );
     }
 
-    fn ask_for_sign_in(&self, ctx: &Ctx, address: &str) {
+    fn ask_for_sign_in(self: &Rc<Self>, ctx: &Ctx, address: &str) {
         self.drop_answers();
         with_page(ctx, |page| {
             page.set_address(address.into());
             page.set_connection_is_plain(onboarding::is_unencrypted(address));
         });
         show_step(ctx, Step::SignIn);
+        self.offer_methods(ctx, address.to_owned());
+    }
+
+    /// Asks only for a username and password where the server takes no API keys. Both stay
+    /// offered until it has answered, and where it does not.
+    fn offer_methods(self: &Rc<Self>, ctx: &Ctx, address: String) {
+        with_page(ctx, |page| page.set_offers_method_choice(true));
+        let (asked, ctx) = (ctx.clone(), ctx.clone());
+        self.ask(
+            async move { asked.source.check_server(&address).await },
+            move |_, answer| {
+                if answer.is_ok_and(|takes_api_keys| !takes_api_keys) {
+                    with_page(&ctx, |page| {
+                        page.set_offers_method_choice(false);
+                        page.set_method(SignInMethod::Password);
+                    });
+                }
+            },
+        );
     }
 
     fn sign_in(self: &Rc<Self>, ctx: &Ctx) {
@@ -294,11 +320,55 @@ impl Session {
         );
     }
 
-    fn finish(&self, ctx: &Ctx) {
+    fn finish(self: &Rc<Self>, ctx: &Ctx) {
         self.drop_answers();
+        let unreachable = ctx.source.unreachable();
+        let has_downloads = unreachable.is_some_and(|server| server.has_downloads);
+        show_server_state(ctx);
         self.sidebar.refresh(ctx);
-        ctx.nav.restart(ctx, Place::of(Route::Home));
+        let first = if has_downloads {
+            Route::Downloads
+        } else {
+            Route::Home
+        };
+        ctx.nav.restart(ctx, Place::of(first));
         show_step(ctx, Step::Done);
+        if has_downloads {
+            self.ask_again_later(ctx);
+        }
+        ctx.source.sync_loves();
+    }
+
+    fn ask_again_later(self: &Rc<Self>, ctx: &Ctx) {
+        let (session, ctx) = (self.clone(), ctx.clone());
+        self.retry
+            .start(TimerMode::Repeated, crate::RECONNECT_EVERY, move || {
+                session.reconnect(&ctx)
+            });
+    }
+
+    /// Signs in again, and asks for the page shown anew once the server answers.
+    fn reconnect(self: &Rc<Self>, ctx: &Ctx) {
+        if self.is_reconnecting.replace(true) {
+            return;
+        }
+        let (session, ctx) = (self.clone(), ctx.clone());
+        slint::spawn_local(async move {
+            let answer = ctx.source.reconnect().await;
+            session.is_reconnecting.set(false);
+            let is_signed_in = ctx
+                .ui()
+                .is_some_and(|ui| ui.global::<Chrome>().get_step() == Step::Done);
+            if answer.is_err() || !is_signed_in || ctx.source.unreachable().is_some() {
+                return;
+            }
+            session.retry.stop();
+            show_server_state(&ctx);
+            session.sidebar.refresh(&ctx);
+            ctx.nav.reload(&ctx);
+            ctx.source.sync_loves();
+        })
+        .expect("the event loop is running when a button or a timer is heard");
     }
 
     fn back(self: &Rc<Self>, ctx: &Ctx) {
@@ -332,6 +402,7 @@ impl Session {
 
     /// Forgets the sign-in and asks for it again, with the server filled in.
     fn sign_out(self: &Rc<Self>, ctx: &Ctx) {
+        self.retry.stop();
         let (asked, ctx) = (ctx.clone(), ctx.clone());
         self.ask(
             async move {
@@ -351,6 +422,7 @@ impl Session {
     }
 
     fn change_server(self: &Rc<Self>, ctx: &Ctx) {
+        self.retry.stop();
         leave_library(ctx);
         with_page(ctx, |page| {
             page.set_address("".into());
@@ -360,10 +432,24 @@ impl Session {
     }
 }
 
+/// Hides what the server lacks, and says when it isn't there.
+fn show_server_state(ctx: &Ctx) {
+    let Some(ui) = ctx.ui() else { return };
+    let state = ui.global::<ServerState>();
+    let offers = ctx.source.offers();
+    state.set_has_compositions(offers.compositions);
+    state.set_has_tags(offers.tags);
+    state.set_has_playlist_folders(offers.playlist_folders);
+    state.set_has_smart_playlists(offers.smart_playlists);
+    let problem = ctx.source.unreachable().map(|server| server.problem);
+    state.set_problem(problem.unwrap_or_default().into());
+}
+
 /// What of the account must not outlast it.
 fn leave_library(ctx: &Ctx) {
     ctx.source.forget_sign_in();
     ctx.player.clear();
+    show_server_state(ctx);
     if let Some(ui) = ctx.ui() {
         ui.global::<SharedChrome>().invoke_query_cleared();
     }

@@ -2,7 +2,7 @@
 
 use opensubsonic::ArtistID3;
 
-use crate::browse::{by_albums, count};
+use crate::browse::{by_albums, count, description_of};
 use crate::next::source::Album;
 use crate::next::source::genres::GenreEntry;
 use crate::next::view::tile::Tile;
@@ -15,6 +15,8 @@ pub struct GenrePage {
     /// Empty for a genre with others under it, which has no about text.
     pub description: String,
     pub source: String,
+    /// Where the description is from, only ever a web page; empty when there is none.
+    pub source_url: String,
     pub subgenres: Vec<Tile>,
 }
 
@@ -55,10 +57,7 @@ pub fn page(
 ) -> Option<GenrePage> {
     let genre = &entries.iter().find(|e| e.genre.value == name)?.genre;
     let subgenres = under(entries, Some(name));
-    let description = match &genre.description {
-        Some(text) if subgenres.is_empty() => text.clone(),
-        _ => String::new(),
-    };
+    let about = description_of(genre, subgenres.is_empty());
     Some(GenrePage {
         parents: genre.parents.clone(),
         totals: format!(
@@ -66,8 +65,15 @@ pub fn page(
             count(albums, "album", "albums"),
             count(artists, "artist", "artists")
         ),
-        source: genre.description_source.clone().unwrap_or_default(),
-        description,
+        source: about
+            .as_ref()
+            .map(|about| about.source.clone())
+            .unwrap_or_default(),
+        source_url: about
+            .as_ref()
+            .map(|about| about.url.clone())
+            .unwrap_or_default(),
+        description: about.map(|about| about.text).unwrap_or_default(),
         subgenres,
     })
 }

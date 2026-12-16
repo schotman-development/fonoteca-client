@@ -10,11 +10,13 @@ use crate::next::ctx::Ctx;
 use crate::next::feature::{Feature, Features};
 use crate::next::history::History;
 use crate::next::route::{Place, bottom_bar_destination, sidebar_destination, title, trail};
-use crate::next::ui::{AppWindow, Chrome, OnboardingPage, Route, SharedChrome, Step};
+use crate::next::ui::{AppWindow, Chrome, Form, OnboardingPage, Route, SharedChrome, Step};
 
 pub struct Nav {
     history: RefCell<History<Place>>,
     features: Features,
+    /// The page a desktop's queue panel lies over, which is not left while it does.
+    under: RefCell<Option<Place>>,
 }
 
 impl Nav {
@@ -22,6 +24,7 @@ impl Nav {
         Self {
             history: RefCell::new(History::starting_at(first)),
             features,
+            under: RefCell::default(),
         }
     }
 
@@ -36,15 +39,36 @@ impl Nav {
     pub fn restart(&self, ctx: &Ctx, place: Place) {
         let from = self.history.borrow().current().clone();
         self.leave(ctx, &from);
+        if let Some(under) = self.under.take() {
+            self.leave(ctx, &under);
+        }
         *self.history.borrow_mut() = History::starting_at(place.clone());
         self.arrive(ctx, &place);
+    }
+
+    /// Asks for the page shown anew, as after the server answers again.
+    pub fn reload(&self, ctx: &Ctx) {
+        let shown = self.history.borrow().current().clone();
+        self.leave(ctx, &shown);
+        self.arrive(ctx, &shown);
+    }
+
+    /// Has the page shown, and one under a panel, ask for their lists again after a song changed.
+    /// Entering without leaving keeps what was picked and typed there.
+    pub fn refresh(&self, ctx: &Ctx) {
+        let shown = self.history.borrow().current().clone();
+        let under = self.under.borrow().clone();
+        for place in under.iter().chain([&shown]) {
+            if let Some(feature) = self.feature_of(place.route) {
+                feature.enter(ctx, place);
+            }
+        }
     }
 
     pub fn open(&self, ctx: &Ctx, place: Place) {
         let from = self.history.borrow().current().clone();
         if self.history.borrow_mut().visit(place.clone()) {
-            self.leave(ctx, &from);
-            self.arrive(ctx, &place);
+            self.switch(ctx, &from, &place);
         }
     }
 
@@ -80,6 +104,10 @@ impl Nav {
                 shared.invoke_query_cleared();
                 return;
             }
+            // The box over the page is the topmost thing.
+            if ctx.menus.close(ctx) {
+                return;
+            }
             // The library behind a step of signing in is not there to go back through.
             if ui.global::<Chrome>().get_step() != Step::Done {
                 ui.global::<OnboardingPage>().invoke_back();
@@ -103,39 +131,86 @@ impl Nav {
         let from = self.history.borrow().current().clone();
         let to = step(&mut self.history.borrow_mut());
         if let Some(to) = to {
-            self.leave(ctx, &from);
-            self.arrive(ctx, &to);
+            self.switch(ctx, &from, &to);
         }
     }
 
+    fn switch(&self, ctx: &Ctx, from: &Place, to: &Place) {
+        if self.covers(ctx, from, to) {
+            ctx.menus.close(ctx);
+            *self.under.borrow_mut() = Some(from.clone());
+            return self.arrive(ctx, to);
+        }
+        let under = self.under.take();
+        if under.as_ref() == Some(to) {
+            // The page under the panel is still there, so a feature that serves both keeps what
+            // it holds.
+            if !self.is_one_feature(from.route, to.route) {
+                self.leave(ctx, from);
+            }
+            return self.show(ctx, to);
+        }
+        self.leave(ctx, from);
+        if let Some(under) = under {
+            self.leave(ctx, &under);
+        }
+        self.arrive(ctx, to);
+    }
+
+    fn is_one_feature(&self, first: Route, second: Route) -> bool {
+        match (self.feature_of(first), self.feature_of(second)) {
+            (Some(first), Some(second)) => Rc::ptr_eq(first, second),
+            _ => false,
+        }
+    }
+
+    /// Whether `to` is a panel over `from`.
+    fn covers(&self, ctx: &Ctx, from: &Place, to: &Place) -> bool {
+        let is_desktop = ctx
+            .ui()
+            .is_some_and(|ui| ui.global::<Chrome>().get_form() == Form::Desktop);
+        to.route == Route::Queue && from.route != Route::Queue && is_desktop
+    }
+
     fn leave(&self, ctx: &Ctx, from: &Place) {
+        ctx.menus.close(ctx);
         if let Some(feature) = self.feature_of(from.route) {
             feature.leave(ctx, from.route);
         }
     }
 
     fn arrive(&self, ctx: &Ctx, place: &Place) {
+        self.show(ctx, place);
+        if let Some(feature) = self.feature_of(place.route) {
+            feature.enter(ctx, place);
+        }
+    }
+
+    /// Sets the chrome for `place`. Under a panel, the trail and subject stay the page's.
+    fn show(&self, ctx: &Ctx, place: &Place) {
         let Some(ui) = ctx.ui() else {
             return;
         };
         let chrome = ui.global::<Chrome>();
         let history = self.history.borrow();
+        let under = self.under.borrow().as_ref().map(|under| under.route);
+        chrome.set_under(under.unwrap_or(Route::Queue));
         chrome.set_route(place.route);
-        chrome.set_subject(place.subject.clone().unwrap_or_default().into());
         chrome.set_can_go_back(history.can_go_back());
         chrome.set_can_go_forward(history.can_go_forward());
         chrome.set_toast_message("".into());
         drop(history);
+        let shared = ui.global::<SharedChrome>();
+        shared.set_commands_open(false);
+        if under.is_some() {
+            return;
+        }
+        chrome.set_subject(place.subject.clone().unwrap_or_default().into());
         let crumbs: Vec<_> = trail(place.route)
             .into_iter()
             .map(|route| title(route).into())
             .collect();
-        let shared = ui.global::<SharedChrome>();
         shared.set_crumbs(ModelRc::new(VecModel::from(crumbs)));
-        shared.set_commands_open(false);
-        if let Some(feature) = self.feature_of(place.route) {
-            feature.enter(ctx, place);
-        }
     }
 
     fn feature_of(&self, route: Route) -> Option<&Rc<dyn Feature>> {
@@ -155,6 +230,18 @@ pub fn wire(ctx: &Ctx, ui: &AppWindow) {
     chrome.on_escape({
         let ctx = ctx.clone();
         move || ctx.nav.step_back(&ctx)
+    });
+    chrome.on_refresh({
+        let ctx = ctx.clone();
+        move || {
+            if ctx
+                .ui()
+                .is_some_and(|ui| ui.global::<Chrome>().get_step() == Step::Done)
+            {
+                ctx.source.expect_fresh();
+                ctx.nav.reload(&ctx);
+            }
+        }
     });
     let shared = ui.global::<SharedChrome>();
     shared.on_back({
@@ -206,7 +293,7 @@ mod tests {
 
     use i_slint_backend_testing::{init_no_event_loop, mock_elapsed_time};
     use slint::platform::{Key, PointerEventButton, WindowEvent};
-    use slint::{LogicalPosition, LogicalSize};
+    use slint::{LogicalPosition, LogicalSize, Model};
 
     use super::*;
     use crate::next::keyboard;
@@ -247,6 +334,49 @@ mod tests {
         ui.show().unwrap();
         run_change_handlers();
         (ui, ctx)
+    }
+
+    #[test]
+    fn a_desktops_queue_lies_over_the_page_which_is_not_left() {
+        init_no_event_loop();
+        let (ui, ctx) = started_on_genres_on_a_desktop();
+        let chrome = ui.global::<Chrome>();
+        let shared = ui.global::<SharedChrome>();
+        let crumbs = || shared.get_crumbs().iter().collect::<Vec<_>>();
+        let before = crumbs();
+
+        shared.invoke_queue_clicked();
+        assert_eq!(chrome.get_route(), Route::Queue);
+        assert_eq!(chrome.get_under(), Route::Genres);
+        assert_eq!(crumbs(), before, "the page's trail stays");
+
+        ctx.nav.back(&ctx);
+        assert_eq!(chrome.get_route(), Route::Genres);
+        assert_eq!(chrome.get_under(), Route::Queue);
+
+        ctx.nav.forward(&ctx);
+        assert_eq!(chrome.get_under(), Route::Genres);
+        ctx.nav.open(&ctx, Place::of(Route::Tracks));
+        assert_eq!(chrome.get_under(), Route::Queue);
+        assert_ne!(crumbs(), before);
+    }
+
+    #[test]
+    fn a_queue_opened_from_now_playing_keeps_that_page_under_it() {
+        init_no_event_loop();
+        let (ui, ctx) = started_on_genres_on_a_desktop();
+        let chrome = ui.global::<Chrome>();
+        ctx.nav.open(&ctx, Place::of(Route::NowPlaying));
+        assert_eq!(chrome.get_page(), Route::NowPlaying);
+
+        ui.global::<SharedChrome>().invoke_queue_clicked();
+        assert_eq!(chrome.get_route(), Route::Queue);
+        assert_eq!(chrome.get_under(), Route::NowPlaying);
+        assert_eq!(chrome.get_page(), Route::NowPlaying);
+
+        ctx.nav.back(&ctx);
+        assert_eq!(chrome.get_route(), Route::NowPlaying);
+        assert_eq!(chrome.get_page(), Route::NowPlaying);
     }
 
     #[test]

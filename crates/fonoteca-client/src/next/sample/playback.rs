@@ -19,7 +19,7 @@ const OUTPUTS: [(&str, &str, &str); 4] = [
 ];
 /// The one output that takes the sound as it is.
 const UNTOUCHED_OUTPUT: usize = 1;
-const VOLUME_LABEL: &str = "60%";
+const FIRST_VOLUME: u8 = 60;
 const MUTED_LABEL: &str = "Muted";
 
 const WORK: &str = "Sonata in A minor";
@@ -35,6 +35,8 @@ const MOVEMENTS: [(&str, i64); 3] = [
 pub struct Sound {
     output: usize,
     is_muted: bool,
+    /// None until the slider is moved.
+    percent: Option<u8>,
 }
 
 impl Sound {
@@ -47,11 +49,19 @@ impl Sound {
         }
     }
 
-    pub fn volume_label(self) -> &'static str {
+    pub fn volume_percent(self) -> u8 {
+        self.percent.unwrap_or(FIRST_VOLUME)
+    }
+
+    pub fn is_muted(self) -> bool {
+        self.is_muted
+    }
+
+    pub fn volume_label(self) -> String {
         if self.is_muted {
-            MUTED_LABEL
+            MUTED_LABEL.into()
         } else {
-            VOLUME_LABEL
+            format!("{}%", self.volume_percent())
         }
     }
 
@@ -140,6 +150,14 @@ impl QueuePlayer for SamplePlayer {
     fn toggle_loved(&self) {
         self.catch_up().toggle_loved();
     }
+
+    fn remember_loved(&self, id: &str, loved: bool) {
+        self.catch_up().remember_loved(id, loved);
+    }
+
+    fn remember_rating(&self, id: &str, stars: u8) {
+        self.catch_up().remember_rating(id, stars);
+    }
 }
 
 impl SoundPlayer for SamplePlayer {
@@ -171,6 +189,16 @@ impl SoundPlayer for SamplePlayer {
     fn signal_path(&self) -> Vec<Step> {
         self.sound.get().path()
     }
+
+    fn set_volume(&self, percent: i32) {
+        self.sound.set(Sound {
+            percent: Some(percent.clamp(0, 100) as u8),
+            is_muted: false,
+            ..self.sound.get()
+        });
+    }
+
+    fn settings_changed(&self) {}
 
     fn toggle_mute(&self) {
         let sound = self.sound.get();

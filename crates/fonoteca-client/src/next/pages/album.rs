@@ -6,19 +6,24 @@ use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use opensubsonic::{AlbumID3WithSongs, Child};
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
+use crate::next::motion::MotionCover;
+use crate::next::pages::shared::model_of;
+use crate::next::pages::shared::playlist_targets::playlist_targets;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::player::QueuePlace;
 use crate::next::route::Place;
+use crate::next::song_menu::{self, About};
 use crate::next::source::Album;
 use crate::next::source::album::AlbumNotes;
 use crate::next::ui::{
     AlbumCredit, AlbumEntry, AlbumMenu, AlbumPage, AppWindow, Chrome, Route, TileSummary,
 };
 use crate::next::view::album::{self, Shown};
+use crate::next::view::booklet;
 use crate::offline::Item;
 
 const ARTIST_LINK: &str = "artist:";
@@ -50,10 +55,13 @@ struct Page {
     loaded: RefCell<Loaded>,
     is_about_expanded: Cell<bool>,
     menu: Cell<AlbumMenu>,
+    /// The ids of the playlists the open menu offers, in its order.
+    targets: RefCell<Vec<String>>,
     entries: Rc<VecModel<AlbumEntry>>,
     credits: Rc<VecModel<AlbumCredit>>,
     similar: Rc<VecModel<TileSummary>>,
     covers: Covers,
+    motion: Rc<MotionCover>,
     /// Counts arrivals and departures, so an answer that comes after the person left is dropped.
     generation: Cell<u64>,
 }
@@ -87,6 +95,7 @@ impl Feature for AlbumDetail {
         self.page.generation.set(self.page.generation.get() + 1);
         self.page.is_about_expanded.set(false);
         self.page.menu.set(AlbumMenu::None);
+        self.page.motion.play(ctx, None, 0.0, show_motion);
         *self.page.loaded.borrow_mut() = Loaded::default();
         self.page.show(ctx);
     }
@@ -98,6 +107,10 @@ impl Feature for AlbumDetail {
         }
         is_open
     }
+}
+
+fn show_motion(ui: &AppWindow, frame: slint::Image) {
+    ui.global::<AlbumPage>().set_motion(frame);
 }
 
 fn row_of(index: i32) -> usize {
@@ -168,12 +181,32 @@ impl AlbumDetail {
         global.on_play_options_clicked(opens(AlbumMenu::Play));
         global.on_more_clicked(opens(AlbumMenu::More));
         global.on_menu_dismissed(opens(AlbumMenu::None));
+        global.on_add_to_playlist_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move || page.offer_playlists(&ctx)
+        });
+        global.on_choice_picked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |choice| match page.menu.get() {
+                AlbumMenu::Booklets => page.open_booklet(&ctx, row_of(choice)),
+                _ => page.add_to_playlist(&ctx, row_of(choice)),
+            }
+        });
     }
 
     fn wire_album(&self, ctx: &Ctx, global: &AlbumPage<'_>) {
         global.on_rated({
             let (page, ctx) = (self.page.clone(), ctx.clone());
             move |stars| page.rate(&ctx, stars)
+        });
+        global.on_start_radio_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move || {
+                page.open_menu(&ctx, AlbumMenu::None);
+                if let Some(id) = page.id() {
+                    ctx.player.start_radio(format!("album:{id}"));
+                }
+            }
         });
         global.on_download_clicked({
             let (page, ctx) = (self.page.clone(), ctx.clone());
@@ -189,15 +222,43 @@ impl AlbumDetail {
         global.on_booklet_clicked({
             let (page, ctx) = (self.page.clone(), ctx.clone());
             move || {
-                let id = page.id();
-                if let Some(id) = id {
-                    ctx.nav.open(&ctx, Place::about(Route::Booklet, id));
+                let booklets = page.booklets();
+                if booklets.len() < 2 {
+                    return page.open_booklet(&ctx, 0);
                 }
+                if let Some(ui) = ctx.ui() {
+                    ui.global::<AlbumPage>()
+                        .set_choices(model_of(booklets.into_iter().map(SharedString::from)));
+                }
+                page.open_menu(&ctx, AlbumMenu::Booklets);
             }
         });
     }
 
     fn wire_rows(&self, ctx: &Ctx, global: &AlbumPage<'_>) {
+        global.on_tags_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move || {
+                page.open_menu(&ctx, AlbumMenu::None);
+                song_menu::tags(&ctx, page.songs(), false);
+            }
+        });
+        global.on_entry_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |row| {
+                if let Some(song) = page.song_of_row(row_of(row)) {
+                    let page = page.clone();
+                    song_menu::open(
+                        &ctx,
+                        About {
+                            songs: vec![song],
+                            changed: Some(Rc::new(move |ctx| page.reload(ctx))),
+                            ..About::default()
+                        },
+                    );
+                }
+            }
+        });
         global.on_entry_heart_clicked({
             let (page, ctx) = (self.page.clone(), ctx.clone());
             move |row| page.toggle_loved(&ctx, row_of(row))
@@ -205,17 +266,31 @@ impl AlbumDetail {
         global.on_credit_clicked({
             let (page, ctx) = (self.page.clone(), ctx.clone());
             move |row| {
-                let link = page
+                if let Some(artist) = page.credited_artist(row_of(row)) {
+                    ctx.nav.open(&ctx, Place::about(Route::Artist, artist));
+                }
+            }
+        });
+        global.on_credit_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |row| {
+                let artist = page.credited_artist(row_of(row));
+                if let Some(artist) = artist {
+                    song_menu::artist_tile(&ctx, artist);
+                }
+            }
+        });
+        global.on_similar_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |row| {
+                let id = page
                     .loaded
                     .borrow()
-                    .shown
-                    .as_ref()
-                    .and_then(|shown| shown.credits.get(row_of(row)))
-                    .map(|credit| credit.link.clone());
-                let artist =
-                    link.and_then(|link| link.strip_prefix(ARTIST_LINK).map(str::to_owned));
-                if let Some(artist) = artist {
-                    ctx.nav.open(&ctx, Place::about(Route::Artist, artist));
+                    .similar
+                    .get(row_of(row))
+                    .map(|album| album.id.clone());
+                if let Some(id) = id {
+                    song_menu::album_tile(&ctx, id);
                 }
             }
         });
@@ -243,6 +318,30 @@ impl Page {
             .album
             .as_ref()
             .map(|album| album.album.id.clone())
+    }
+
+    /// The artist the credit at `row` leads to, where it leads to one.
+    fn credited_artist(&self, row: usize) -> Option<String> {
+        let loaded = self.loaded.borrow();
+        let credit = loaded.shown.as_ref()?.credits.get(row)?;
+        credit.link.strip_prefix(ARTIST_LINK).map(str::to_owned)
+    }
+
+    fn booklets(&self) -> Vec<String> {
+        let loaded = self.loaded.borrow();
+        loaded
+            .shown
+            .as_ref()
+            .map(|shown| shown.booklets.clone())
+            .unwrap_or_default()
+    }
+
+    fn open_booklet(&self, ctx: &Ctx, entry: usize) {
+        self.open_menu(ctx, AlbumMenu::None);
+        if let Some(id) = self.id() {
+            let subject = booklet::subject(entry, &id);
+            ctx.nav.open(ctx, Place::about(Route::Booklet, subject));
+        }
     }
 
     fn songs(&self) -> Vec<Child> {
@@ -282,6 +381,8 @@ impl Page {
                 Ok(loaded) => {
                     *page.loaded.borrow_mut() = loaded;
                     page.show(&ctx);
+                    page.motion
+                        .play(&ctx, page.id(), crate::browse::HEADER_SIZE, show_motion);
                 }
                 Err(error) => ctx.show_error(&error.to_string()),
             }
@@ -357,7 +458,7 @@ impl Page {
         global.set_art(self.covers.image(&shown.cover));
         global.set_about(shown.about.as_str().into());
         global.set_source_name(shown.source.as_str().into());
-        global.set_has_booklet(shown.has_booklet);
+        global.set_has_booklet(!shown.booklets.is_empty());
         global.set_rating(shown.rating);
         global.set_download_icon(if shown.is_kept { "check" } else { "download" }.into());
         global.set_menu(self.menu.get());
@@ -365,13 +466,16 @@ impl Page {
         self.loaded.borrow_mut().shown = Some(shown);
         // The screen is chosen by what the album holds, which is known only once it is here.
         let chrome = ui.global::<Chrome>();
-        let route = chrome.get_route();
-        if matches!(route, Route::Album | Route::ClassicalAlbum) {
-            chrome.set_route(if is_classical {
-                Route::ClassicalAlbum
-            } else {
-                Route::Album
-            });
+        let screen = if is_classical {
+            Route::ClassicalAlbum
+        } else {
+            Route::Album
+        };
+        let is_album = |route| matches!(route, Route::Album | Route::ClassicalAlbum);
+        if is_album(chrome.get_route()) {
+            chrome.set_route(screen);
+        } else if is_album(chrome.get_under()) {
+            chrome.set_under(screen);
         }
     }
 
@@ -397,6 +501,49 @@ impl Page {
         }
     }
 
+    fn offer_playlists(self: &Rc<Self>, ctx: &Ctx) {
+        let (page, ctx) = (self.clone(), ctx.clone());
+        let generation = page.generation.get();
+        slint::spawn_local(async move {
+            let answer = playlist_targets(&ctx).await;
+            if page.generation.get() != generation {
+                return;
+            }
+            match answer {
+                Ok(playlists) => {
+                    let (ids, names): (Vec<_>, Vec<_>) = playlists
+                        .into_iter()
+                        .map(|playlist| (playlist.id, SharedString::from(playlist.name)))
+                        .unzip();
+                    *page.targets.borrow_mut() = ids;
+                    if let Some(ui) = ctx.ui() {
+                        ui.global::<AlbumPage>()
+                            .set_choices(model_of(names.into_iter()));
+                    }
+                    page.open_menu(&ctx, AlbumMenu::Playlists);
+                }
+                Err(error) => ctx.show_error(&error.to_string()),
+            }
+        })
+        .expect("the event loop is running when a button is pressed");
+    }
+
+    fn add_to_playlist(&self, ctx: &Ctx, choice: usize) {
+        let Some(id) = self.targets.borrow().get(choice).cloned() else {
+            return;
+        };
+        let songs = self.songs();
+        self.open_menu(ctx, AlbumMenu::None);
+        let ctx = ctx.clone();
+        slint::spawn_local(async move {
+            match ctx.source.add_to_playlist(&id, songs).await {
+                Ok(()) => ctx.show_done("Added to the playlist"),
+                Err(error) => ctx.show_error(&error.to_string()),
+            }
+        })
+        .expect("the event loop is running when a button is pressed");
+    }
+
     fn rate(self: &Rc<Self>, ctx: &Ctx, pressed: i32) {
         let Some(id) = self.id() else { return };
         let current = self
@@ -408,7 +555,7 @@ impl Page {
         let stars = album::rating_after(current, pressed);
         let (page, ctx) = (self.clone(), ctx.clone());
         slint::spawn_local(async move {
-            if let Err(error) = ctx.source.rate_album(&id, stars).await {
+            if let Err(error) = ctx.source.set_rating(&id, stars).await {
                 ctx.show_error(&error.to_string());
             }
             page.reload(&ctx);
@@ -434,16 +581,14 @@ impl Page {
         .expect("the event loop is running when a button is pressed");
     }
 
+    fn song_of_row(&self, row: usize) -> Option<Child> {
+        let loaded = self.loaded.borrow();
+        let at = loaded.shown.as_ref()?.entries.get(row)?.song;
+        loaded.album.as_ref()?.song.get(at).cloned()
+    }
+
     fn toggle_loved(self: &Rc<Self>, ctx: &Ctx, row: usize) {
-        let song = {
-            let loaded = self.loaded.borrow();
-            let at = loaded
-                .shown
-                .as_ref()
-                .and_then(|shown| shown.entries.get(row))
-                .map(|entry| entry.song);
-            at.and_then(|at| loaded.album.as_ref()?.song.get(at).cloned())
-        };
+        let song = self.song_of_row(row);
         let Some(song) = song else { return };
         let (page, ctx) = (self.clone(), ctx.clone());
         slint::spawn_local(async move {

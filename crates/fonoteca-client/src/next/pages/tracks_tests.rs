@@ -17,7 +17,6 @@ const DESKTOP: (u32, u32) = (1440, 960);
 const TABLET: (u32, u32) = (900, 960);
 const PHONE: (u32, u32) = (412, 915);
 const LAPTOP: (u32, u32) = (1280, 800);
-const SAMPLE_SONGS: usize = 248;
 /// `Theme.phone-breakpoint`.
 const NARROWEST_DESKTOP: u32 = 700;
 /// `Theme.compact-actions-breakpoint`.
@@ -83,7 +82,8 @@ fn tracks_sort_filter_play_and_menus() {
         .invoke_page_selected(SidebarPage::Tracks);
     settle();
     assert_eq!(chrome.get_route(), Route::Tracks);
-    assert_eq!(tracks.get_tracks().row_count(), SAMPLE_SONGS);
+    // The rest of the 248 come as the page is scrolled.
+    assert_eq!(tracks.get_tracks().row_count(), 200);
     assert_eq!(tracks.get_track_count(), "248 tracks");
     photograph(&ui, "tracks");
 

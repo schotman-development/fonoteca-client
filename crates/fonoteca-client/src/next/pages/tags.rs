@@ -8,10 +8,12 @@ use slint::{ComponentHandle, SharedString};
 
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
+use crate::next::menu::{Line, Look, Menu, Question};
 use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::songs::{Songs, table_column, toggle_loved, track_line};
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::{Place, title};
+use crate::next::song_menu::{self, About};
 use crate::next::source::{Reply, SourceError};
 use crate::next::ui::{AppWindow, Route, SharedChrome, TagsMenu, TagsPage, TileSummary};
 use crate::next::view::tags::{self, Overlay};
@@ -153,6 +155,15 @@ impl Page {
                 page.show_overlay(&ctx, overlay);
             }
         });
+        global.on_rename_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || {
+                if let Overlay::Menu { tag, .. } = page.overlay() {
+                    page.show_overlay(&ctx, Overlay::Nothing);
+                    page.ask_to_rename(&ctx, tag);
+                }
+            }
+        });
         global.on_new_tag_in_clicked({
             let (page, ctx) = (self.clone(), ctx.clone());
             move || {
@@ -204,9 +215,12 @@ impl Page {
                     return;
                 }
                 page.change(&ctx, move |ctx| {
-                    Box::pin(
-                        async move { ctx.source.create_tag(name.trim(), parent.as_deref()).await },
-                    )
+                    Box::pin(async move {
+                        ctx.source
+                            .create_tag(name.trim(), parent.as_deref())
+                            .await
+                            .map(drop)
+                    })
                 });
             }
         });
@@ -260,6 +274,45 @@ impl Page {
             let (page, ctx) = (self.clone(), ctx.clone());
             move |row| page.songs.play_from(&ctx, row_of(row))
         });
+        global.on_tag_menu_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || page.open_tag_menu(&ctx)
+        });
+        global.on_play_more_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || song_menu::play_ways(&ctx, "Play", page.songs.listed())
+        });
+        global.on_track_menu_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move |row| {
+                if let Some(song) = page.songs.song_at(row_of(row)) {
+                    let page = page.clone();
+                    song_menu::open(
+                        &ctx,
+                        About {
+                            songs: vec![song],
+                            changed: Some(Rc::new(move |ctx| page.load(ctx))),
+                            ..About::default()
+                        },
+                    );
+                }
+            }
+        });
+        global.on_columns_clicked({
+            let (page, ctx) = (self.clone(), ctx.clone());
+            move || {
+                let choices = page.songs.table.borrow().column_choices();
+                let page = page.clone();
+                song_menu::columns_menu(
+                    &ctx,
+                    choices,
+                    Rc::new(move |ctx, choice| {
+                        page.songs.table.borrow_mut().toggle_column(choice);
+                        page.show_songs(ctx);
+                    }),
+                );
+            }
+        });
         global.on_play_clicked({
             let (page, ctx) = (self.clone(), ctx.clone());
             move || page.songs.play_from(&ctx, 0)
@@ -273,6 +326,79 @@ impl Page {
                 }
             }
         });
+    }
+
+    fn ask_to_rename(self: &Rc<Self>, ctx: &Ctx, tag: String) {
+        let name = self
+            .tags
+            .borrow()
+            .iter()
+            .find(|t| t.id == tag)
+            .map(|t| t.name.clone());
+        let page = self.clone();
+        ctx.menus.ask(
+            ctx,
+            Question {
+                title: "Rename tag".into(),
+                note: String::new(),
+                name,
+                action: "Rename",
+                is_danger: false,
+                answer: Rc::new(move |ctx, name| {
+                    if name.is_empty() {
+                        return;
+                    }
+                    let tag = tag.clone();
+                    page.change(ctx, move |ctx| {
+                        Box::pin(async move { ctx.source.rename_tag(&tag, &name).await })
+                    });
+                }),
+            },
+        );
+    }
+
+    /// The menu of the tag the page is about.
+    fn open_tag_menu(self: &Rc<Self>, ctx: &Ctx) {
+        let Some(tag) = self.place.borrow().clone() else {
+            return;
+        };
+        let (page, renamed) = (self.clone(), tag.clone());
+        let rename = Line::new("Rename", move |ctx| {
+            page.ask_to_rename(ctx, renamed.clone())
+        });
+        let page = self.clone();
+        let delete = Line::new("Delete", move |ctx| {
+            let (page, tag) = (page.clone(), tag.clone());
+            ctx.menus.ask(
+                ctx,
+                Question {
+                    title: "Delete this tag?".into(),
+                    note: "The songs stay.".into(),
+                    name: None,
+                    action: "Delete",
+                    is_danger: true,
+                    answer: Rc::new(move |ctx, _| {
+                        let tag = tag.clone();
+                        page.change(ctx, move |ctx| {
+                            Box::pin(async move {
+                                ctx.source.delete_tag(&tag).await?;
+                                ctx.nav.open(&ctx, Place::of(Route::Tags));
+                                Ok(())
+                            })
+                        });
+                    }),
+                },
+            );
+        })
+        .looking(Look::Danger);
+        ctx.menus.show(
+            ctx,
+            Menu {
+                title: title(Route::Tags).into(),
+                lines: vec![rename, delete],
+                ..Menu::default()
+            },
+        );
     }
 
     /// A copy, so that no borrow is held while what asked for it opens another.

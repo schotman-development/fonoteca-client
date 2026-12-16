@@ -28,6 +28,9 @@ pub trait QueuePlayer {
     fn toggle_work(&self, key: u64);
     /// Loves the current song, or takes the love back.
     fn toggle_loved(&self);
+    /// Keeps a love or a rating given outside the queue on the queued copies of the song.
+    fn remember_loved(&self, id: &str, loved: bool);
+    fn remember_rating(&self, id: &str, stars: u8);
 }
 
 pub trait SoundPlayer {
@@ -37,4 +40,8 @@ pub trait SoundPlayer {
     fn pick_output(&self, index: usize);
     fn signal_path(&self) -> Vec<Step>;
     fn toggle_mute(&self);
+    /// Sets the output's volume from 0 to 100, which ends a mute.
+    fn set_volume(&self, percent: i32);
+    /// Takes up the sound processing, leveling and seek bar the settings now ask for.
+    fn settings_changed(&self);
 }

@@ -39,7 +39,7 @@ mod tests {
     use crate::next::route::Place;
     use crate::next::sample::{Sample, SamplePlayer};
     use crate::next::search_box;
-    use crate::next::ui::{AlbumsPage, Chrome, FilterPicker, Route, SharedChrome, Step};
+    use crate::next::ui::{Chrome, FilterEditor, FilterPicker, Route, SharedChrome, Step};
 
     const DESKTOP: LogicalSize = LogicalSize::new(1280.0, 900.0);
     const PHONE: LogicalSize = LogicalSize::new(412.0, 900.0);
@@ -136,18 +136,18 @@ mod tests {
     #[test]
     fn escape_still_works_after_a_picker_closes_with_its_search_field() {
         let (ui, _ctx) = started_on_albums();
-        let albums = ui.global::<AlbumsPage>();
+        let editor = ui.global::<FilterEditor>();
         click(&ui, "Filters");
         click(&ui, "Add rule");
         click(&ui, "Search fields");
         press(&ui, "a");
-        assert_eq!(albums.get_picker_search(), "a", "the field has focus");
+        assert_eq!(editor.get_picker_search(), "a", "the field has focus");
 
         press(&ui, Key::Escape);
-        assert_eq!(albums.get_picker(), FilterPicker::None);
-        assert!(albums.get_filters_open());
+        assert_eq!(editor.get_picker(), FilterPicker::None);
+        assert!(editor.get_open());
         press(&ui, Key::Escape);
-        assert!(!albums.get_filters_open());
+        assert!(!editor.get_open());
         press(&ui, Key::Escape);
         assert_eq!(ui.global::<Chrome>().get_route(), Route::Genres);
     }

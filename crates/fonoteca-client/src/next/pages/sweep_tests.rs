@@ -12,14 +12,15 @@ use std::time::Duration;
 
 use i_slint_backend_testing::{ElementHandle, ElementQuery};
 use slint::platform::{PointerEventButton, WindowEvent};
-use slint::{ComponentHandle, LogicalPosition, PhysicalSize, Timer};
+use slint::{ComponentHandle, LogicalPosition, Model, PhysicalSize, Timer};
 
 use crate::next::ctx::Ctx;
 use crate::next::route::Place;
 use crate::next::sample::{Sample, SamplePlayer};
 use crate::next::ui::{
-    AccountPage, AlbumPage, AlbumsPage, AppWindow, Chrome, PlaylistPage, PlaylistsPage, RadioPage,
-    Route, SearchPage, SettingsPage, SharedChrome, SoundPage, TagsPage, TracksPage,
+    AccountPage, AlbumPage, AlbumsPage, AppWindow, Chrome, FilterEditor, PlaylistPage,
+    PlaylistsPage, RadioPage, Route, SearchPage, SettingsPage, SharedChrome, SoundPage, TagsPage,
+    TracksPage,
 };
 
 const WIDTHS: [u32; 9] = [412, 700, 800, 820, 860, 900, 1000, 1100, 1280];
@@ -63,7 +64,7 @@ const WHEEL_TO_THE_END: f32 = -100_000.0;
 const NARROWEST_TITLE_LETTER: f32 = 9.0;
 const LETTERS: [&str; 3] = ["q", "z", "j"];
 /// The Year field of the album filters, which offers more values than a low window has room for.
-const YEAR_FIELD: i32 = 2;
+const YEAR_FIELD: &str = "Release year";
 /// A text of at least so many letters in a box no wider than this is cut to an ellipsis or to a few
 /// letters before one.
 const CUT_SHORT: [(usize, f32); 3] = [(3, 14.0), (6, 40.0), (8, 48.0)];
@@ -127,11 +128,21 @@ struct Layer {
     open: fn(&AppWindow),
 }
 
+/// Opens the filters of Albums and adds a rule on the field titled `title`.
+fn add_filter_rule_on(ui: &AppWindow, title: &str) {
+    ui.global::<AlbumsPage>().invoke_filters_clicked();
+    let editor = ui.global::<FilterEditor>();
+    editor.invoke_rule_added();
+    let choices = editor.get_field_choices();
+    let at = choices
+        .iter()
+        .position(|choice| choice.label == title)
+        .unwrap_or_else(|| panic!("no field called {title}"));
+    editor.invoke_field_picked(at as i32);
+}
+
 fn add_filter_rule(ui: &AppWindow) {
-    let albums = ui.global::<AlbumsPage>();
-    albums.invoke_filters_clicked();
-    albums.invoke_rule_added();
-    albums.invoke_field_picked(0);
+    add_filter_rule_on(ui, "Genres");
 }
 
 fn layers() -> Vec<Layer> {
@@ -140,18 +151,15 @@ fn layers() -> Vec<Layer> {
         layer(Route::Albums, "filters", add_filter_rule),
         layer(Route::Albums, "rule values", |ui| {
             add_filter_rule(ui);
-            ui.global::<AlbumsPage>().invoke_rule_value_clicked(0);
+            ui.global::<FilterEditor>().invoke_rule_value_clicked(0);
         }),
         layer(Route::Albums, "rule fields", |ui| {
             add_filter_rule(ui);
-            ui.global::<AlbumsPage>().invoke_rule_field_clicked(0);
+            ui.global::<FilterEditor>().invoke_rule_field_clicked(0);
         }),
         layer(Route::Albums, "rule years", |ui| {
-            let albums = ui.global::<AlbumsPage>();
-            albums.invoke_filters_clicked();
-            albums.invoke_rule_added();
-            albums.invoke_field_picked(YEAR_FIELD);
-            albums.invoke_rule_value_clicked(0);
+            add_filter_rule_on(ui, YEAR_FIELD);
+            ui.global::<FilterEditor>().invoke_rule_value_clicked(0);
         }),
         layer(Route::Tracks, "columns", |ui| {
             ui.global::<TracksPage>().invoke_columns_clicked();

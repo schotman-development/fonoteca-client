@@ -14,6 +14,7 @@ use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::songs::toggle_loved;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::Place;
+use crate::next::song_menu::{self, About};
 use crate::next::source::history::Listen;
 use crate::next::ui::{AppWindow, HistoryEntry, HistoryPage, Route};
 use crate::next::view::history;
@@ -61,6 +62,26 @@ impl Feature for History {
                 if let Some(listen) = listen {
                     let page = page.clone();
                     toggle_loved(&ctx, listen.song, move |ctx| page.load(ctx));
+                }
+            }
+        });
+        global.on_entry_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |row| {
+                let listen = usize::try_from(row)
+                    .ok()
+                    .and_then(|row| page.shown().into_iter().nth(row))
+                    .filter(|listen| listen.in_library);
+                if let Some(listen) = listen {
+                    let page = page.clone();
+                    song_menu::open(
+                        &ctx,
+                        About {
+                            songs: vec![listen.song],
+                            changed: Some(Rc::new(move |ctx| page.load(ctx))),
+                            ..About::default()
+                        },
+                    );
                 }
             }
         });

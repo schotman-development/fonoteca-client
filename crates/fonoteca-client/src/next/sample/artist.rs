@@ -3,14 +3,16 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::path::PathBuf;
 
 use opensubsonic::{AlbumID3, ArtistID3, ArtistWithAlbumsID3, Child};
 use serde_json::{from_value, json};
 
 use crate::next::sample::tracks::{artist_id, songs_of};
 use crate::next::sample::{ALBUMS, COVER_DIRECTORY, Sample, cover_of, sample_albums};
-use crate::next::source::artist::{ArtistNotes, ArtistSource};
+use crate::next::source::artist::{ArtistNotes, ArtistSource, Relations};
 use crate::next::source::{Album, Reply, SourceError};
+use crate::next::view::artist::Tile;
 
 const BANNER_COUNT: usize = 2;
 const TOP_SONGS: usize = 10;
@@ -167,6 +169,16 @@ fn artist_named(id: &str) -> Result<ArtistID3, SourceError> {
 }
 
 impl ArtistSource for Sample {
+    fn artist_plays(&self) -> Reply<'_, HashMap<String, i64>> {
+        Box::pin(async {
+            let mut plays = HashMap::new();
+            for album in sample_albums() {
+                *plays.entry(artist_id(&album.artist)).or_default() += i64::from(album.plays);
+            }
+            Ok(plays)
+        })
+    }
+
     fn artists(&self) -> Reply<'_, Vec<ArtistID3>> {
         Box::pin(async { Ok(artists()) })
     }
@@ -181,6 +193,27 @@ impl ArtistSource for Sample {
                 .map(|(index, album)| album_of(album, index))
                 .collect();
             Ok(ArtistWithAlbumsID3 { artist, album })
+        })
+    }
+
+    /// Invented: each sample artist is a band of two, and the first album of the library covers
+    /// their songs.
+    fn artist_relations<'a>(&'a self, id: &'a str) -> Reply<'a, Relations> {
+        Box::pin(async move {
+            artist_named(id)?;
+            let member = |name: &str, detail: &str| Tile {
+                id: String::new(),
+                title: name.into(),
+                detail: detail.into(),
+                cover: PathBuf::new(),
+            };
+            Ok(Relations {
+                members: vec![
+                    member("Mara Lindqvist", "since 1992 \u{b7} voice"),
+                    member("Teo Brandt", "1992-98 \u{b7} drums"),
+                ],
+                ..Relations::default()
+            })
         })
     }
 
@@ -208,6 +241,7 @@ impl ArtistSource for Sample {
                     BIOGRAPHY_SOURCE.into()
                 },
                 biography,
+                source_url: String::new(),
                 born: profile
                     .map(|profile| profile.1.to_owned())
                     .unwrap_or_default(),

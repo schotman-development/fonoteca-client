@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
+use opensubsonic::Child;
 use slint::{ComponentHandle, SharedString};
 
 use crate::next::ctx::Ctx;
@@ -11,6 +12,7 @@ use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::songs::{Songs, table_column, toggle_loved, track_line};
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::{Place, title};
+use crate::next::song_menu::{self, About};
 use crate::next::source::folders::{Listing, MusicFolder};
 use crate::next::ui::{AppWindow, FolderLine, FoldersPage, Route, RowState, SharedChrome};
 use crate::next::view::folders;
@@ -59,6 +61,64 @@ impl Feature for Folders {
                 if let Some(folder) = folder {
                     ctx.nav.open(&ctx, Place::about(Route::Folders, folder.id));
                 }
+            }
+        });
+        global.on_play_more_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move || {
+                page.with_folder_songs(&ctx, None, |ctx, songs| {
+                    song_menu::play_ways(ctx, "Play", songs);
+                })
+            }
+        });
+        global.on_folder_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |row| {
+                let Some(folder) = page.shown.borrow().get(row_of(row)).cloned() else {
+                    return;
+                };
+                page.with_folder_songs(&ctx, Some(folder.id), move |ctx, songs| {
+                    song_menu::open(
+                        ctx,
+                        About {
+                            songs,
+                            title: folder.name,
+                            offers_play: true,
+                            ..About::default()
+                        },
+                    );
+                });
+            }
+        });
+        global.on_track_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |row| {
+                if let Some(song) = page.songs.song_at(row_of(row)) {
+                    let page = page.clone();
+                    song_menu::open(
+                        &ctx,
+                        About {
+                            songs: vec![song],
+                            changed: Some(Rc::new(move |ctx| page.load(ctx))),
+                            ..About::default()
+                        },
+                    );
+                }
+            }
+        });
+        global.on_columns_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move || {
+                let choices = page.songs.table.borrow().column_choices();
+                let page = page.clone();
+                song_menu::columns_menu(
+                    &ctx,
+                    choices,
+                    Rc::new(move |ctx, choice| {
+                        page.songs.table.borrow_mut().toggle_column(choice);
+                        page.show(ctx);
+                    }),
+                );
             }
         });
         global.on_play_clicked({
@@ -135,15 +195,25 @@ impl Page {
 
     /// Plays everything under the folder that is open.
     fn play_all(self: &Rc<Self>, ctx: &Ctx) {
-        let (page, ctx) = (self.clone(), ctx.clone());
+        self.with_folder_songs(ctx, None, |ctx, songs| ctx.player.play_songs(songs, 0));
+    }
+
+    /// Hands `act` every song under the folder with `id`, or under the one that is open.
+    fn with_folder_songs(
+        self: &Rc<Self>,
+        ctx: &Ctx,
+        id: Option<String>,
+        act: impl FnOnce(&Ctx, Vec<Child>) + 'static,
+    ) {
+        let folder = id.unwrap_or_else(|| self.folder.borrow().clone());
+        let ctx = ctx.clone();
         slint::spawn_local(async move {
-            let folder = page.folder.borrow().clone();
             match ctx.source.folder_songs(&folder).await {
-                Ok(songs) => ctx.player.play_songs(songs, 0),
+                Ok(songs) => act(&ctx, songs),
                 Err(error) => ctx.show_error(&error.to_string()),
             }
         })
-        .expect("the event loop is running when Play is pressed");
+        .expect("the event loop is running when a button is pressed");
     }
 
     fn load(self: &Rc<Self>, ctx: &Ctx) {

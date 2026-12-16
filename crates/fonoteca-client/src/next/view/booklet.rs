@@ -15,6 +15,19 @@ pub fn position(number: usize, count: usize) -> String {
     format!("{} of {count}", number + 1)
 }
 
+/// What the booklet's route is about: which of the album's booklets, and the album.
+pub fn subject(entry: usize, album: &str) -> String {
+    format!("{entry}:{album}")
+}
+
+/// The booklet and the album a `subject` names; a bare album means its first.
+pub fn parts(subject: &str) -> (usize, &str) {
+    subject
+        .split_once(':')
+        .and_then(|(entry, album)| Some((entry.parse().ok()?, album)))
+        .unwrap_or((0, subject))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

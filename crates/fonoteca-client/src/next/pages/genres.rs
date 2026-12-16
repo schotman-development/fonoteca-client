@@ -5,11 +5,13 @@ use std::rc::Rc;
 
 use slint::{ComponentHandle, SharedString};
 
+use crate::browse::{directory_tag, start_of};
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
 use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::{Place, title};
+use crate::next::song_menu;
 use crate::next::source::SourceError;
 use crate::next::source::genres::GenreEntry;
 use crate::next::ui::{AppWindow, GenreSummary, GenresPage, Route, SharedChrome, TileSummary};
@@ -47,6 +49,9 @@ struct Shown {
     artists: Vec<Tile>,
     stations: Vec<Station>,
     subgenres: Vec<Tile>,
+    /// The genre shown, and its description in full.
+    name: String,
+    description: String,
 }
 
 struct Genre {
@@ -89,6 +94,75 @@ impl Feature for Genres {
         global.on_artist_clicked(opens(Route::Artist, |shown, at| {
             shown.artists.get(at).map(|tile| tile.id.clone())
         }));
+        global.on_album_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |row| {
+                let id = usize::try_from(row)
+                    .ok()
+                    .and_then(|at| Some(page.shown.borrow().albums.get(at)?.id.clone()));
+                if let Some(id) = id {
+                    song_menu::album_tile(&ctx, id);
+                }
+            }
+        });
+        global.on_artist_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |row| {
+                let id = usize::try_from(row)
+                    .ok()
+                    .and_then(|at| Some(page.shown.borrow().artists.get(at)?.id.clone()));
+                if let Some(id) = id {
+                    song_menu::artist_tile(&ctx, id);
+                }
+            }
+        });
+        global.on_more_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move || {
+                if let Some(ui) = ctx.ui() {
+                    let global = ui.global::<GenresPage>();
+                    global.set_description(page.shown.borrow().description.as_str().into());
+                    global.set_has_more(false);
+                }
+            }
+        });
+        global.on_albums_see_all_clicked({
+            let ctx = ctx.clone();
+            move || {
+                if let Some(ui) = ctx.ui() {
+                    let global = ui.global::<GenresPage>();
+                    global.set_all_albums(!global.get_all_albums());
+                }
+            }
+        });
+        global.on_artists_see_all_clicked({
+            let ctx = ctx.clone();
+            move || {
+                if let Some(ui) = ctx.ui() {
+                    let global = ui.global::<GenresPage>();
+                    global.set_all_artists(!global.get_all_artists());
+                }
+            }
+        });
+        global.on_stations_see_all_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move || {
+                // The radio's page of a genre lists more of them, as in the old app.
+                let tag = directory_tag(&page.shown.borrow().name);
+                ctx.nav.open(&ctx, Place::about(Route::RadioGenre, tag));
+            }
+        });
+        global.on_station_menu_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move |index| {
+                let station = usize::try_from(index)
+                    .ok()
+                    .and_then(|index| page.shown.borrow().stations.get(index).cloned());
+                if let Some(station) = station {
+                    song_menu::station_tile(&ctx, station, true);
+                }
+            }
+        });
         global.on_station_clicked({
             let (page, ctx) = (self.page.clone(), ctx.clone());
             move |index| {
@@ -178,6 +252,14 @@ impl Page {
         let tiles = |tiles: &[Tile]| {
             model_of::<TileSummary>(tiles.iter().map(|tile| self.covers.summary(tile)))
         };
+        // A look again at the same genre keeps what was opened up.
+        let is_same = self.shown.borrow().name == name;
+        if !is_same {
+            global.set_all_albums(false);
+            global.set_all_artists(false);
+        }
+        let short = start_of(&page.description);
+        let is_cut = short != page.description && !(is_same && !global.get_has_more());
         global.set_title(name.into());
         global.set_cover(
             albums
@@ -189,7 +271,13 @@ impl Page {
             page.parents.iter().map(|p| SharedString::from(p.as_str())),
         ));
         global.set_totals(page.totals.into());
-        global.set_description(page.description.into());
+        global.set_has_more(is_cut);
+        global.set_description(if is_cut {
+            short.into()
+        } else {
+            page.description.as_str().into()
+        });
+        global.set_source_url(page.source_url.into());
         global.set_source_name(page.source.into());
         global.set_albums(tiles(&albums));
         global.set_artists(tiles(&artists));
@@ -207,6 +295,8 @@ impl Page {
             artists,
             stations,
             subgenres: page.subgenres,
+            name: name.into(),
+            description: page.description,
         };
     }
 

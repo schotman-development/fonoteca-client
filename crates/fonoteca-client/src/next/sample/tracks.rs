@@ -124,6 +124,7 @@ impl TracksSource for Sample {
         Box::pin(async {
             let mut songs = sample_songs();
             self.tracks.mark(&mut songs);
+            self.album.mark(&mut songs);
             Ok(songs)
         })
     }

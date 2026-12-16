@@ -5,9 +5,9 @@ use std::rc::Rc;
 
 use opensubsonic::Auth;
 
-use crate::next::server::ServerSource;
 use crate::next::server::session::Session;
-use crate::next::source::onboarding::{OnboardingSource, ServerFound};
+use crate::next::server::{ServerSource, loves};
+use crate::next::source::onboarding::{Offers, OnboardingSource, ServerFound, Unreachable};
 use crate::next::source::{Reply, SourceError};
 use crate::store::{self, StoreError};
 use crate::{Account, Login};
@@ -37,6 +37,68 @@ fn host(address: &str) -> &str {
 }
 
 impl OnboardingSource for ServerSource {
+    fn offers(&self) -> Offers {
+        let session = self.session.borrow();
+        let supports = |extension| {
+            session
+                .as_ref()
+                .is_some_and(|session| session.client.supports(extension))
+        };
+        Offers {
+            compositions: supports(crate::browse::COMPOSITIONS),
+            tags: supports(crate::browse::TAGS),
+            playlist_folders: supports(crate::browse::FOLDERS),
+            smart_playlists: supports(crate::browse::SMART_PLAYLISTS),
+            smart_playlist_groups: session.as_ref().is_some_and(|session| {
+                (session.client).supports_version(
+                    crate::browse::SMART_PLAYLISTS,
+                    crate::browse::smart::GROUPS_VERSION,
+                )
+            }),
+        }
+    }
+
+    fn unreachable(&self) -> Option<Unreachable> {
+        let session = self.session.borrow();
+        let session = session.as_ref()?;
+        let problem = session.problem.as_ref()?;
+        Some(Unreachable {
+            problem: format!("Your server didn't answer: {problem}"),
+            has_downloads: self.kept_music.has_songs_from(&session.address),
+        })
+    }
+
+    fn reconnect(&self) -> Reply<'_, ()> {
+        Box::pin(async move {
+            let unreached = self.session()?;
+            if unreached.problem.is_none() {
+                return Ok(());
+            }
+            let signed_in = Session::open(&unreached.address, unreached.login.clone()).await?;
+            let mut session = self.session.borrow_mut();
+            // Signed out while this was under way, and maybe in again since.
+            if session
+                .as_ref()
+                .is_some_and(|now| Rc::ptr_eq(now, &unreached))
+            {
+                *session = Some(Rc::new(signed_in));
+            }
+            Ok(())
+        })
+    }
+
+    fn expect_fresh(&self) {
+        if let Ok(session) = self.session() {
+            session.expect_fresh();
+        }
+    }
+
+    fn sync_loves(&self) {
+        if let Ok(session) = self.session() {
+            loves::sync(session);
+        }
+    }
+
     /// Signs in with what was kept, so that a start opens the library.
     fn kept_sign_in(&self) -> Reply<'_, Option<String>> {
         Box::pin(async move {
@@ -46,9 +108,11 @@ impl OnboardingSource for ServerSource {
             let Some(account) = store::load().await else {
                 return Ok(None);
             };
-            let session = Session::open(&account.server, account.login)
-                .await
-                .map_err(|error| SourceError(format!("Your server didn't answer: {error}")))?;
+            let session = match Session::open(&account.server, account.login.clone()).await {
+                Ok(session) => session,
+                // Still signed in: the library opens on what this device kept.
+                Err(error) => Session::unreached(&account.server, account.login, error.0)?,
+            };
             let address = session.address.clone();
             *self.session.borrow_mut() = Some(Rc::new(session));
             *self.sign_in_kept.borrow_mut() = kept_note(Ok(()));
@@ -78,6 +142,9 @@ impl OnboardingSource for ServerSource {
         {
             eprintln!("What this device kept of the account wasn't all removed: {error}");
         }
+        if let Err(error) = self.kept_music.remove_all() {
+            eprintln!("The downloads weren't all removed: {error}");
+        }
         slint::spawn_local(async {
             if let Err(error) = store::forget().await {
                 eprintln!("The sign-in wasn't forgotten: {error}");
@@ -100,13 +167,8 @@ impl OnboardingSource for ServerSource {
         })
     }
 
-    fn check_server<'a>(&'a self, address: &'a str) -> Reply<'a, ()> {
-        Box::pin(async move {
-            crate::find_server(address)
-                .await
-                .map(drop)
-                .map_err(SourceError)
-        })
+    fn check_server<'a>(&'a self, address: &'a str) -> Reply<'a, bool> {
+        Box::pin(async move { crate::find_server(address).await.map_err(SourceError) })
     }
 
     fn sign_in<'a>(&'a self, address: &'a str, auth: &'a Auth) -> Reply<'a, ()> {

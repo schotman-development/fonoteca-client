@@ -1,6 +1,10 @@
 pub mod counts;
+pub mod filters;
+pub mod people_sort;
+pub mod playlist_targets;
 pub mod settings;
 pub mod sidebar;
+pub mod smart_start;
 pub mod songs;
 pub mod tile;
 
