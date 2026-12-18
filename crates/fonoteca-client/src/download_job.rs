@@ -15,8 +15,8 @@ mod android {
     use crate::AppWindow;
     use crate::media::ACTIVITY;
 
-    /// The window the job's stop acts on: that of the app's latest start.
-    static WINDOW: Mutex<Option<slint::Weak<AppWindow>>> = Mutex::new(None);
+    /// What the job's stop does: that of the app's latest start.
+    static ON_STOP: Mutex<Option<Box<dyn Fn() + Send>>> = Mutex::new(None);
 
     // jni 0.22's macro calls an atomic method that newer Rust renamed.
     #[allow(deprecated)]
@@ -34,7 +34,15 @@ mod android {
     }
 
     pub fn wire(ui: &AppWindow) {
-        *WINDOW.lock().unwrap() = Some(ui.as_weak());
+        let weak = ui.as_weak();
+        on_stop(move || {
+            let _ = weak.upgrade_in_event_loop(|ui| ui.invoke_stop_downloads());
+        });
+    }
+
+    /// Has the job's stop go to `stopped`, on the Java side's thread.
+    pub fn on_stop(stopped: impl Fn() + Send + 'static) {
+        *ON_STOP.lock().unwrap() = Some(Box::new(stopped));
     }
 
     /// Starts the job for about `bytes` of downloading, over an unmetered
@@ -97,8 +105,8 @@ mod android {
         _env: &mut Env<'local>,
         _class: JClass<'local>,
     ) -> jni::errors::Result<()> {
-        if let Some(window) = WINDOW.lock().unwrap().clone() {
-            let _ = window.upgrade_in_event_loop(|ui| ui.invoke_stop_downloads());
+        if let Some(stopped) = ON_STOP.lock().unwrap().as_ref() {
+            stopped();
         }
         Ok(())
     }

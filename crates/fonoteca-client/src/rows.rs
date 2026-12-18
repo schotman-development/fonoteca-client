@@ -17,7 +17,7 @@ impl Credit {
 }
 
 /// The labels of `credits` in one line: "Anna Bach, Carl Dohl".
-#[cfg(feature = "next")]
+#[cfg(all(feature = "next", not(target_family = "wasm")))]
 pub fn labels(credits: &[Credit]) -> String {
     let labels: Vec<&str> = credits.iter().map(|credit| credit.label.as_str()).collect();
     labels.join(", ")

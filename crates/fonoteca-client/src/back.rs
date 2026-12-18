@@ -11,15 +11,19 @@ use crate::AppWindow;
 /// offered it already, and a step back through the app when none of them
 /// takes it.
 pub fn pressed(ui: &AppWindow, offered: bool) {
-    if offered || !taken(ui) {
-        ui.invoke_step_back();
+    pressed_in(ui.window(), offered, || ui.invoke_step_back());
+}
+
+/// [`pressed`] for any window, with what steps back through its app.
+pub fn pressed_in(window: &slint::Window, offered: bool, step_back: impl FnOnce()) {
+    if offered || !taken(window) {
+        step_back();
     }
 }
 
 /// Whether what has the keys takes back, pressed and let go.
-fn taken(ui: &AppWindow) -> bool {
+fn taken(window: &slint::Window) -> bool {
     let key = SharedString::from(Key::Back);
-    let window = ui.window();
     let pressed = window.dispatch_event_with_result(WindowEvent::KeyPressed { text: key.clone() });
     let released = window.dispatch_event_with_result(WindowEvent::KeyReleased { text: key });
     [pressed, released]
@@ -39,8 +43,8 @@ mod android {
     use crate::AppWindow;
     use crate::media::ACTIVITY;
 
-    /// The window back acts on: that of the app's latest start.
-    static WINDOW: Mutex<Option<slint::Weak<AppWindow>>> = Mutex::new(None);
+    /// What back does: that of the app's latest start.
+    static ON_BACK: Mutex<Option<Box<dyn Fn(bool) + Send>>> = Mutex::new(None);
 
     // jni 0.22's macro calls an atomic method that newer Rust renamed.
     #[allow(deprecated)]
@@ -56,10 +60,19 @@ mod android {
         Ok(())
     }
 
-    /// Has back come to `ui`. Runs once Slint has started, which asks
-    /// Android for back too: of the two, Android asks the later first.
+    /// Has back come to `ui`.
     pub fn wire(ui: &AppWindow) {
-        *WINDOW.lock().unwrap() = Some(ui.as_weak());
+        let weak = ui.as_weak();
+        listen(move |offered| {
+            let _ = weak.upgrade_in_event_loop(move |ui| super::pressed(&ui, offered));
+        });
+    }
+
+    /// Has back go to `on_back`, on the Java side's thread, `offered` already
+    /// as a key. Runs once Slint has started, which asks Android for back
+    /// too: of the two, Android asks the later first.
+    pub fn listen(on_back: impl Fn(bool) + Send + 'static) {
+        *ON_BACK.lock().unwrap() = Some(Box::new(on_back));
         let activity = ACTIVITY.read().unwrap();
         let (Some(activity), Ok(vm)) = (activity.as_ref(), JavaVM::singleton()) else {
             return;
@@ -81,10 +94,9 @@ mod android {
         _class: JClass<'local>,
         offered: jboolean,
     ) -> jni::errors::Result<()> {
-        let Some(window) = WINDOW.lock().unwrap().clone() else {
-            return Ok(());
-        };
-        let _ = window.upgrade_in_event_loop(move |ui| super::pressed(&ui, offered));
+        if let Some(on_back) = ON_BACK.lock().unwrap().as_ref() {
+            on_back(offered);
+        }
         Ok(())
     }
 }
