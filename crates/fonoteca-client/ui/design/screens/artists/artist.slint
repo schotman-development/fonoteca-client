@@ -8,7 +8,7 @@ import { Exception } from "../../exceptions.slint";
 import { Link, LinkSize, Tab, StarRating } from "../../actions.slint";
 import { PageSurface, ArtistHeader, SidebarPage, BottomBarPage } from "../../chrome.slint";
 import { Form, FloatingMenu, Sheet } from "../../overlays.slint";
-import { RowState, TrackRow, TrackLead, PhoneListRow, PhoneLead, PhoneEnd, SourceLine, DetailLine, DetailStyle } from "../../rows.slint";
+import { RowState, TrackRow, TrackLead, PhoneListRow, PhoneLead, PhoneEnd, SourceLine, DetailLine, DetailStyle, Paragraph } from "../../rows.slint";
 import { PlayingTrack } from "../albums.slint";
 import { DetailPage } from "../album-detail/parts.slint";
 import { TileSection, ReleaseSection, ArtistActions } from "parts.slint";
@@ -119,12 +119,8 @@ component Biography inherits VerticalLayout {
             VerticalLayout {
                 spacing: Theme.spacing-8;
                 for paragraph[index] in root.paragraphs: VerticalLayout {
-                    if index < root.shown: Text {
+                    if index < root.shown: Paragraph {
                         text: paragraph;
-                        overflow: elide;
-                        wrap: word-wrap;
-                        color: Theme.text-primary;
-                        font-size: Theme.font-size-16;
                     }
                 }
                 HorizontalLayout {
@@ -410,6 +406,8 @@ export component ArtistScreen inherits PageSurface {
         playing-track: root.playing-track;
 
         ArtistHeader {
+            // Without it the page's layout squeezes the header and the tabs overlap its buttons.
+            min-height: self.preferred-height;
             form: root.form;
             banner: root.banner;
             picture: root.picture;

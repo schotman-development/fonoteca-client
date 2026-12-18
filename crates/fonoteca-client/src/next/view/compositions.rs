@@ -7,6 +7,7 @@ use crate::browse::{
     COMPOSITION, COVER, LOVED, PIECE_COLUMNS, Table, composition_text, count, filtered,
     saved_table, sorted, titles, years,
 };
+use crate::next::view::home::grouped;
 use crate::next::view::table::{
     DEFAULT_PAGE_WIDTH, Heading, columns_that_fit, headings, joined, sort_label,
 };
@@ -173,7 +174,7 @@ pub fn build(pieces: &[Composition], state: &State) -> View {
     let order = state.order(pieces);
     let drawn = state.drawn_columns();
     View {
-        count: count(order.len(), "composition", "compositions"),
+        count: grouped(order.len()),
         sort_label: sort_label(PIECE_COLUMNS, &state.table),
         headings: headings(PIECE_COLUMNS, &state.table, &drawn, state.page_width),
         rows: order
@@ -255,7 +256,7 @@ mod tests {
                 "Performances"
             ]
         );
-        assert_eq!(view.count, "3 compositions");
+        assert_eq!(view.count, "3");
         assert_eq!(view.sort_label, "Library order");
     }
 
@@ -276,7 +277,7 @@ mod tests {
         state.set_filter_text("ravel".into());
         let view = build(&library(), &state);
         assert_eq!(titles(&view), ["Boléro"]);
-        assert_eq!(view.count, "1 composition");
+        assert_eq!(view.count, "1");
         assert_eq!(state.filter_text(), "ravel");
     }
 

@@ -1,4 +1,6 @@
 import { Theme } from "theme.slint";
+import { Icon } from "icon.slint";
+import { Touch, Landing, Fling, FingerSpeed } from "touch.slint";
 
 // A key that scrolls the page: the arrows a line, Page Up and Down and Space a page, Home and End
 // to the ends.
@@ -11,19 +13,406 @@ export global PageKeys {
     in-out property <PageKey> key;
 }
 
-// What scrolls a whole page, for the keys the window hands on.
-export component PageScroll inherits Flickable {
+// What letting go of a pull or a swipe does, as a round button that comes with the finger: faint
+// at first, lit once the finger has come all the way.
+component GestureHint inherits Rectangle {
+    in property <string> icon;
+    // How much of the way the finger has come.
+    in property <float> progress;
+
+    property <bool> ready: root.progress >= 1;
+    width: Theme.size-40;
+    height: self.width;
+    border-radius: self.width / 2;
+    background: root.ready ? Theme.accent-solid : Theme.surface-raised;
+    border-width: Theme.spacing-1;
+    border-color: Theme.border-default;
+    opacity: min(root.progress, 1);
+
+    Icon {
+        name: root.icon;
+        colour: root.ready ? Theme.accent-on-solid : Theme.text-primary;
+    }
+}
+
+// What scrolls a whole page: the wheel, the keys the window hands on, and a drag of its own for a
+// finger, which Slint 1.18's Flickable gets wrong on a phone. A finger's drag follows the finger
+// from where it went down and glides on when let go, as Android's lists do (Fling), along one
+// axis: up or down, or sideways on a page wider than the view, whichever way it went more. It
+// leaves alone a control with a drag of its own, as a seek bar has, and a shelf sliding itself
+// (Landing). A finger that stops a glide taps nothing, as on Android, and the wheel or a key take
+// over from it. A finger pulling the page down from its top asks for a refresh; one swiping in
+// from the left edge for a step back, from the right edge for a step forward (Touch). A mouse
+// does neither: it scrolls with the wheel and the keys.
+export component PageScroll inherits Rectangle {
+    in-out property <length> content-width <=> flick.content-width;
+    in-out property <length> content-height <=> flick.content-height;
+    in-out property <length> content-x <=> flick.content-x;
+    in-out property <length> content-y <=> flick.content-y;
+    out property <bool> busy: root.taken || root.gliding;
+    // A list inside a sheet or panel rather than a page: it follows the finger and glides, but
+    // has no pull to refresh and no swipes from the sides, which belong to the page under it.
+    in property <bool> plain;
+    // Whether something on it is being dragged by its own grip, which the page then leaves be.
+    in property <bool> locked;
+
+    horizontal-stretch: 1;
+    vertical-stretch: 1;
+    clip: true;
+
+    changed content-y => {
+        Touch.page-at = flick.content-y;
+    }
+
     private property <int> presses: PageKeys.presses;
     private property <length> line: Theme.size-48;
-    private property <length> page: max(self.line, self.height - self.line);
+    private property <length> page: max(root.line, root.height - root.line);
 
     changed presses => {
-        let by = PageKeys.key == PageKey.line-down ? -self.line
-            : PageKeys.key == PageKey.line-up ? self.line
-            : PageKeys.key == PageKey.page-down ? -self.page
-            : PageKeys.key == PageKey.page-up ? self.page
-            : PageKeys.key == PageKey.top ? self.content-height
-            : -self.content-height;
-        self.content-y = clamp(self.content-y + by, min(0px, self.height - self.content-height), 0px);
+        let by = PageKeys.key == PageKey.line-down ? -root.line
+            : PageKeys.key == PageKey.line-up ? root.line
+            : PageKeys.key == PageKey.page-down ? -root.page
+            : PageKeys.key == PageKey.page-up ? root.page
+            : PageKeys.key == PageKey.top ? flick.content-height
+            : -flick.content-height;
+        flick.content-y = clamp(flick.content-y + by, min(0px, flick.height - flick.content-height), 0px);
+    }
+
+    // How much of the way a pull or a swipe's `reach` the finger has come, on each: a pull is a
+    // drag down past the page's top.
+    property <float> pulled: drag.swiping && root.from-top && !root.plain ? root.dragged-to / Theme.gesture-reach : 0;
+    property <float> backed: back-edge.pressed ? (back-edge.mouse-x - back-edge.pressed-x) / Theme.gesture-reach : 0;
+    property <float> forwarded: forward-edge.pressed ? (forward-edge.pressed-x - forward-edge.mouse-x) / Theme.gesture-reach : 0;
+
+    // Whether the finger has gone more up or down than sideways since it went down, which the
+    // drag waits for before it takes the finger.
+    property <bool> upright: abs(finger.mouse-y - drag.pressed-position.y) >= abs(finger.mouse-x - drag.pressed-position.x);
+    // How far right and down the page goes.
+    property <length> right: min(0px, flick.width - flick.content-width);
+    property <length> bottom: min(0px, flick.height - flick.content-height);
+    // Whether the drag has the finger, and whether sideways; how far the page goes that way,
+    // where it was when the drag took the finger, and where the finger has dragged it to since,
+    // past its top when pulled.
+    property <bool> taken;
+    property <bool> across;
+    property <length> far: root.across ? root.right : root.bottom;
+    property <length> page-at: root.across ? flick.content-x : flick.content-y;
+    property <length> taken-at;
+    property <length> finger-at: root.across ? drag.current-position.x : drag.current-position.y;
+    property <length> pressed-at: root.across ? drag.pressed-position.x : drag.pressed-position.y;
+    property <length> dragged-to: root.taken-at + root.finger-at - root.pressed-at;
+    // Whether the drag took the finger down from the page's top, a pull.
+    property <bool> from-top: !root.across && root.taken-at >= 0;
+
+    // Whether the drag slides a shelf the finger went sideways on rather than the page.
+    property <bool> shelving;
+
+    // When the finger landed, and whether a control with a drag of its own, or a shelf, claimed
+    // it on its first move (Landing). The drag leaves the finger to such a control, and to a
+    // shelf sliding itself.
+    property <bool> gripped: Landing.gripped == Landing.count;
+    property <bool> shelved: Landing.shelved == Landing.count;
+    property <bool> yielded: root.gripped || root.locked;
+    // Whether the finger stopped a glide, which leaves it tapping nothing.
+    property <bool> caught;
+
+    // Where a fling glides the page from, how far, for how long, how far along its curve it has
+    // come, and where it last put the page.
+    property <length> glide-from;
+    property <length> glide-by;
+    property <duration> glide-time;
+    property <bool> gliding;
+    property <float> glided;
+    property <length> glided-to;
+    states [
+        flung when root.gliding: {
+            glided: 1;
+            in {
+                animate glided { duration: root.glide-time; easing: Fling.curve; }
+            }
+        }
+    ]
+    changed glided => {
+        if !root.gliding {
+            return;
+        }
+        // The wheel, a key or a bar moved the page meanwhile: they take over.
+        if root.page-at != root.glided-to {
+            root.gliding = false;
+            return;
+        }
+        let to = root.glide-from + root.glide-by * root.glided;
+        root.move-to(to);
+        root.glided-to = root.page-at;
+        if root.glided >= 1 || to < root.far || to > 0 {
+            root.gliding = false;
+        }
+    }
+
+    // Puts the page `at` along the drag's axis, as far as it goes.
+    function move-to(at: length) {
+        if root.across {
+            flick.content-x = clamp(at, root.right, 0px);
+        } else {
+            flick.content-y = clamp(at, root.bottom, 0px);
+        }
+    }
+
+    // A finger landed: it stops a glide, and what is under it may claim it anew.
+    function land() {
+        Landing.count += 1;
+        root.caught = root.gliding;
+        root.gliding = false;
+    }
+
+    // The drag takes the finger, along the way it went more.
+    function take() {
+        root.taken = true;
+        root.caught = false;
+        root.across = !root.upright;
+        root.shelving = root.across && root.shelved;
+        root.taken-at = root.page-at;
+        root.gliding = false;
+        speed.begin(root.finger-at);
+        if root.shelving {
+            Landing.sliding = true;
+        }
+    }
+
+    speed := FingerSpeed { }
+
+    // Around the drag, so it sees each move first, as Slint asks the outer element first: where
+    // the finger is, for `upright`. Lifting a finger leaves the window, so each one lands anew.
+    finger := TouchArea {
+        width: parent.width;
+        height: parent.height;
+        enabled: drag.enabled;
+        changed has-hover => {
+            if self.has-hover {
+                root.land();
+            }
+        }
+
+        // It holds every press back a moment to see where it goes. Up or down it takes the finger
+        // from its first move on; sideways on a page wider than the view, or on a shelf once the
+        // shelf has seen that first move and claimed the finger.
+        drag := SwipeGestureHandler {
+            width: parent.width;
+            height: parent.height;
+            enabled: Touch.finger;
+            handle-swipe-up: root.upright && !root.yielded;
+            handle-swipe-down: root.upright && !root.yielded;
+            handle-swipe-left: !root.upright && (root.right < 0 || root.shelved) && !root.yielded;
+            handle-swipe-right: !root.upright && (root.right < 0 || root.shelved) && !root.yielded;
+            moved => {
+                if !self.swiping {
+                    return;
+                }
+                if root.taken {
+                    speed.follow(root.finger-at);
+                } else {
+                    root.take();
+                }
+                if root.shelving {
+                    Landing.slid = root.finger-at - root.pressed-at;
+                } else {
+                    root.move-to(root.dragged-to);
+                }
+            }
+            swiped => {
+                root.taken = false;
+                let flung = speed.at-release(root.finger-at);
+                if root.shelving {
+                    Landing.slid = root.finger-at - root.pressed-at;
+                    Landing.flung = flung;
+                    Landing.sliding = false;
+                    return;
+                }
+                if root.from-top && !root.plain && root.dragged-to >= Theme.gesture-reach {
+                    Touch.refresh();
+                    return;
+                }
+                root.glide-from = clamp(root.dragged-to, root.far, 0px);
+                root.glided-to = root.page-at;
+                // Short of an end, it eases into it rather than stopping dead on it, in that much
+                // less time, so it still leaves the finger as fast as the finger went.
+                let natural = Fling.distance(flung);
+                root.glide-by = clamp(root.glide-from + natural, root.far, 0px) - root.glide-from;
+                root.glide-time = natural == 0px ? 0ms : Fling.time(flung) * (root.glide-by / natural);
+                root.gliding = root.glide-by != 0px;
+            }
+            // A shelf goes back to where it rested.
+            cancelled => {
+                root.taken = false;
+                if root.shelving {
+                    Landing.slid = 0px;
+                    Landing.flung = 0;
+                    Landing.sliding = false;
+                }
+            }
+
+            // Slint drops the held press, and the page doesn't scroll, when the finger moves
+            // meanwhile over nothing that takes the move; this, under all of the page, takes it.
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+                enabled: drag.enabled;
+            }
+            flick := Flickable {
+                width: parent.width;
+                height: parent.height;
+                // A finger has the drag above. A touch screen's touches before a press has told a
+                // finger from a mouse are the Flickable's own, but not while a shelf slides.
+                interactive: !Touch.finger;
+                // A mouse drags what has a drag of its own; it scrolls with the wheel and keys.
+                mouse-drag-pan-enabled: false;
+                @children
+            }
+            // Over the page while a finger that stopped a glide is down, to take its tap: on
+            // Android one taps nothing.
+            TouchArea {
+                width: parent.width;
+                height: parent.height;
+                enabled: root.caught;
+                pointer-event(event) => {
+                    if event.kind == PointerEventKind.up || event.kind == PointerEventKind.cancel {
+                        root.caught = false;
+                    }
+                }
+            }
+        }
+    }
+    back-edge := TouchArea {
+        x: 0px;
+        width: Theme.gesture-edge;
+        enabled: Touch.finger && Touch.can-go-back && !root.plain;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.up && self.mouse-x - self.pressed-x >= Theme.gesture-reach {
+                Touch.back();
+            }
+        }
+    }
+    forward-edge := TouchArea {
+        x: parent.width - self.width;
+        width: Theme.gesture-edge;
+        enabled: Touch.finger && Touch.can-go-forward && !root.plain;
+        pointer-event(event) => {
+            if event.kind == PointerEventKind.up && self.pressed-x - self.mouse-x >= Theme.gesture-reach {
+                Touch.forward();
+            }
+        }
+    }
+    // Cut off at the page's sides, so the hints come in from beyond them.
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        clip: true;
+        if root.pulled > 0: GestureHint {
+            y: min(root.pulled, 1) * Theme.gesture-reach - self.height;
+            icon: "refresh";
+            progress: root.pulled;
+        }
+        if root.backed > 0: GestureHint {
+            x: min(root.backed, 1) * Theme.gesture-reach - self.width;
+            y: back-edge.mouse-y - self.height / 2;
+            icon: "chevron-left";
+            progress: root.backed;
+        }
+        if root.forwarded > 0: GestureHint {
+            x: parent.width - min(root.forwarded, 1) * Theme.gesture-reach;
+            y: forward-edge.mouse-y - self.height / 2;
+            icon: "chevron-right";
+            progress: root.forwarded;
+        }
+    }
+}
+
+// A row of tiles that slides sideways under a finger, which the page's drag moves for it (Landing:
+// the shelf claims the finger when it first moves over it, the page slides the shelf, and lets it
+// glide on from where it was let go), and by the wheel and the arrows beside it.
+export component ShelfScroll inherits Rectangle {
+    in-out property <length> content-width <=> flick.content-width;
+    in-out property <length> content-height <=> flick.content-height;
+    in-out property <length> content-x <=> flick.content-x;
+
+    clip: true;
+
+    property <length> right: min(0px, flick.width - flick.content-width);
+    // The finger that first moved over the shelf after landing on the page, by its count, and
+    // whether the page's drag slides the shelf for it; once it lets go, the shelf glides on.
+    property <int> landing: -1;
+    property <bool> page-slides: root.landing == Landing.count && Landing.sliding;
+    property <length> slid-from;
+    property <length> glide-from;
+    property <length> glide-by;
+    property <duration> glide-time;
+    property <bool> gliding;
+    property <float> glided;
+    property <length> glided-to;
+
+    // The shelf stays where it is for the finger that has found it; what the page slides it by is
+    // measured from there.
+    function claim() {
+        if root.landing != Landing.count {
+            root.landing = Landing.count;
+            root.slid-from = flick.content-x;
+            root.gliding = false;
+        }
+        Landing.shelved = Landing.count;
+    }
+
+    changed page-slides => {
+        if root.page-slides {
+            return;
+        }
+        let natural = Fling.distance(Landing.flung);
+        root.glide-from = clamp(root.slid-from + Landing.slid, root.right, 0px);
+        flick.content-x = root.glide-from;
+        root.glided-to = flick.content-x;
+        root.glide-by = clamp(root.glide-from + natural, root.right, 0px) - root.glide-from;
+        root.glide-time = natural == 0px ? 0ms : Fling.time(Landing.flung) * (root.glide-by / natural);
+        root.gliding = root.glide-by != 0px;
+    }
+    changed slid => {
+        if root.page-slides {
+            flick.content-x = clamp(root.slid-from + Landing.slid, root.right, 0px);
+        }
+    }
+    property <length> slid: Landing.slid;
+    states [
+        flung when root.gliding: {
+            glided: 1;
+            in {
+                animate glided { duration: root.glide-time; easing: Fling.curve; }
+            }
+        }
+    ]
+    changed glided => {
+        if !root.gliding {
+            return;
+        }
+        // The wheel or an arrow moved the shelf meanwhile: they take over.
+        if flick.content-x != root.glided-to {
+            root.gliding = false;
+            return;
+        }
+        flick.content-x = clamp(root.glide-from + root.glide-by * root.glided, root.right, 0px);
+        root.glided-to = flick.content-x;
+        if root.glided >= 1 {
+            root.gliding = false;
+        }
+    }
+
+    TouchArea {
+        changed mouse-x => { root.claim(); }
+        changed mouse-y => { root.claim(); }
+        flick := Flickable {
+            width: parent.width;
+            height: parent.height;
+            // A finger has the page's drag; the wheel and the arrows move it as ever.
+            interactive: !Touch.finger;
+            mouse-drag-pan-enabled: false;
+            @children
+        }
     }
 }

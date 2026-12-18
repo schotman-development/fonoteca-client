@@ -1,5 +1,6 @@
 // The lyrics of what plays, in the sheet of a desktop and the sheet of a phone: synced lines, plain
 // text, none, or a state that says why there are none.
+import { PageScroll } from "../../scroll.slint";
 import { Theme } from "../../theme.slint";
 import { Exception } from "../../exceptions.slint";
 import { Form } from "../../overlays.slint";
@@ -26,7 +27,8 @@ export component LyricsView inherits VerticalLayout {
 
     private property <bool> phone: root.form == Form.phone;
 
-    if root.content == LyricsContent.synced: Flickable {
+    if root.content == LyricsContent.synced: PageScroll {
+        plain: true;
         VerticalLayout {
             padding-left: Theme.spacing-8;
             padding-right: Theme.spacing-8;
@@ -41,7 +43,8 @@ export component LyricsView inherits VerticalLayout {
             }
         }
     }
-    if root.content == LyricsContent.plain: Flickable {
+    if root.content == LyricsContent.plain: PageScroll {
+        plain: true;
         VerticalLayout {
             padding-top: Theme.spacing-64;
             padding-bottom: Exception.spacing-104;

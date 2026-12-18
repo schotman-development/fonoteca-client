@@ -16,13 +16,9 @@ pub fn facts(
     roles: &str,
     listenbrainz_user: Option<&str>,
 ) -> Vec<(&'static str, String)> {
-    let server = if server_name.is_empty() {
-        server_address.to_owned()
-    } else {
-        format!("{server_name} at {server_address}")
-    };
     [
-        ("Server", server),
+        ("Server", server_name.to_owned()),
+        ("Address", server_address.to_owned()),
         ("Roles", roles.to_owned()),
         (
             "ListenBrainz",
@@ -74,7 +70,7 @@ mod tests {
         assert_eq!(
             facts("", "https://m.example", "", None),
             [
-                ("Server", "https://m.example".to_owned()),
+                ("Address", "https://m.example".to_owned()),
                 ("ListenBrainz", "Not connected".to_owned())
             ]
         );

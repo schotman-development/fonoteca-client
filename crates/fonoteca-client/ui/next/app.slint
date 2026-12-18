@@ -1,3 +1,4 @@
+import "../../data/fonts/Inter-VariableFont.ttf";
 import { Palette } from "std-widgets.slint";
 import { Theme } from "../design/theme.slint";
 import { Margins } from "../design/margins.slint";
@@ -6,7 +7,9 @@ import { Form } from "../design/overlays.slint";
 import { ToastLayer } from "../design/screens/downloads-dialogs-toast/toast.slint";
 import { Chrome } from "chrome.slint";
 import { SharedChrome } from "../design/frame.slint";
-import { Step } from "route.slint";
+import { Touch } from "../design/touch.slint";
+import { Route, Step } from "route.slint";
+import { Exception } from "../design/exceptions.slint";
 import { Routes } from "routes.slint";
 import { ActionMenu, ActionRoute, ActionShape } from "menu.slint";
 import { OnboardingRoute } from "pages/onboarding.slint";
@@ -14,6 +17,7 @@ import { OnboardingRoute } from "pages/onboarding.slint";
 export { Chrome } from "chrome.slint";
 export { PageKey, PageKeys } from "../design/scroll.slint";
 export { SharedChrome } from "../design/frame.slint";
+export { Touch, Landing } from "../design/touch.slint";
 export { ServerState } from "../design/chrome.slint";
 export { Route, Step } from "route.slint";
 export { ActionMenu, ActionLine, ActionShape } from "menu.slint";
@@ -46,8 +50,33 @@ export component AppWindow inherits Window {
     in-out property <ColorScheme> color-scheme <=> Palette.color-scheme;
 
     title: "Fonoteca";
+    // The system's own sans font differs per OS; the design is drawn in Inter.
+    default-font-family: "Inter";
     preferred-width: 1100px;
     preferred-height: 760px;
+
+    // The queue lies over the page at the right of a desktop, and the page leaves that room free
+    // where it is left a page's width; in a narrower window the queue covers the page.
+    property <bool> queue-beside-page: root.usable-width >= Exception.size-240 + Exception.size-480 + Exception.size-420;
+    property <length> panel-inset: Chrome.route == Route.queue && Chrome.form == Form.desktop && root.queue-beside-page ? Exception.size-420 : 0px;
+    changed panel-inset => { SharedChrome.panel-inset = self.panel-inset; }
+
+    // What a phone's cutout, status bar and gesture bar take, and the keyboard once it is up: no
+    // screen draws there. A test window has none, so a test asks for some.
+    in property <length> extra-inset-vertical: 0px;
+    in property <length> extra-inset-horizontal: 0px;
+    property <length> inset-top: root.safe-area-insets.top + root.extra-inset-vertical;
+    property <length> inset-left: root.safe-area-insets.left + root.extra-inset-horizontal;
+    property <length> inset-right: root.safe-area-insets.right + root.extra-inset-horizontal;
+    property <length> inset-bottom: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height) + root.extra-inset-vertical;
+    property <length> usable-width: root.width - root.inset-left - root.inset-right;
+    property <length> usable-height: root.height - root.inset-top - root.inset-bottom;
+
+    // What a swipe in from a side may do, which the page's edges ask of the window.
+    property <bool> can-go-back: Chrome.can-go-back;
+    changed can-go-back => { Touch.can-go-back = self.can-go-back; }
+    property <bool> can-go-forward: Chrome.can-go-forward;
+    changed can-go-forward => { Touch.can-go-forward = self.can-go-forward; }
 
     function update-form() {
         Chrome.form = root.width < Theme.phone-breakpoint ? Form.phone : Form.desktop;
@@ -109,23 +138,31 @@ export component AppWindow inherits Window {
         }
 
         if Chrome.step != Step.done: OnboardingRoute {
-            width: root.width;
-            height: root.height;
+            x: root.inset-left;
+            y: root.inset-top;
+            width: root.usable-width;
+            height: root.usable-height;
         }
         if Chrome.step == Step.done: Routes {
-            width: root.width;
-            height: root.height;
+            x: root.inset-left;
+            y: root.inset-top;
+            width: root.usable-width;
+            height: root.usable-height;
         }
     }
 
     if ActionMenu.shape != ActionShape.none: ActionRoute {
-        width: root.width;
-        height: root.height;
+        x: root.inset-left;
+        y: root.inset-top;
+        width: root.usable-width;
+        height: root.usable-height;
     }
 
     if Chrome.toast-message != "": ToastLayer {
-        width: root.width;
-        height: root.height;
+        x: root.inset-left;
+        y: root.inset-top;
+        width: root.usable-width;
+        height: root.usable-height;
         form: Chrome.form;
         meaning: Chrome.toast-meaning;
         message: Chrome.toast-message;

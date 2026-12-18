@@ -1,6 +1,7 @@
 // Client/Album: one album's page, its record, its songs, who made it and what is like it, with
 // the menus its Play and More buttons open and the tile menu of the Albums grid. Desktop and
 // Phone are `form`; the menus are states of `menu`. Composed from base components and Theme tokens only.
+import { ShelfScroll } from "../../scroll.slint";
 import { Margins } from "../../margins.slint";
 import { Theme } from "../../theme.slint";
 import { Exception } from "../../exceptions.slint";
@@ -221,6 +222,8 @@ export component AlbumScreen inherits PageSurface {
         playing-track: root.playing-track;
 
         VerticalLayout {
+            // The about text's maximum width must not narrow the whole page.
+            max-width: Exception.unbounded;
             padding-top: root.is-phone ? Theme.spacing-4 : Theme.spacing-8;
             padding-bottom: Theme.spacing-16;
             padding-left: root.page-margin;
@@ -335,7 +338,7 @@ export component AlbumScreen inherits PageSurface {
                         root.credits-forward-clicked();
                     }
                 }
-                credit-strip := Flickable {
+                credit-strip := ShelfScroll {
                     height: credit-tiles.preferred-height;
                     credit-tiles := HorizontalLayout {
                         spacing: root.is-phone ? Theme.spacing-12 : Theme.spacing-23;
@@ -367,7 +370,7 @@ export component AlbumScreen inherits PageSurface {
                     has-refresh: false;
                     has-arrows: false;
                 }
-                similar-strip := Flickable {
+                similar-strip := ShelfScroll {
                     height: similar-tiles.preferred-height;
                     similar-tiles := HorizontalLayout {
                         spacing: root.is-phone ? Theme.spacing-12 : Theme.spacing-23;

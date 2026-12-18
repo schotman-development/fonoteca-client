@@ -29,6 +29,8 @@ export global SharedChrome {
     // The sidebar's playlist that is the page shown, or -1.
     in property <int> current-playlist: -1;
     in property <bool> commands-open;
+    // The width at the right that a panel lying over the page takes, which the page leaves free.
+    in-out property <length> panel-inset;
     // A frame of the playing album's motion cover, empty where the still cover is to be seen.
     in property <image> bar-motion;
     in property <[CommandGroup]> commands;
@@ -175,6 +177,9 @@ export component PageFrame inherits PageSurface {
         if !root.is-phone: VerticalRule { }
         VerticalLayout {
             horizontal-stretch: 1;
+            HorizontalLayout {
+            VerticalLayout {
+            vertical-stretch: 1;
             if !root.is-phone: TopBar {
                 can-go-back: root.can-go-back;
                 can-go-forward: root.can-go-forward;
@@ -238,7 +243,16 @@ export component PageFrame inherits PageSurface {
             }
             VerticalLayout {
                 vertical-stretch: 1;
+                // A page's own maximum width, such as an about text's, must not narrow the top bar and
+                // the player bar beside it.
+                max-width: Exception.unbounded;
                 @children
+            }
+            }
+            Rectangle {
+                horizontal-stretch: 0;
+                width: SharedChrome.panel-inset;
+            }
             }
             if !root.is-phone: PlayerBar {
                 source: PlayerSource.track;

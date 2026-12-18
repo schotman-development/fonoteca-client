@@ -1,0 +1,118 @@
+// What a finger does to a page, as Android's own lists do it. Slint 1.18's Flickable slows evenly
+// with no top speed, so a quick swipe on a phone goes on far; the page's own drag (PageScroll)
+// follows the finger and glides on by what is here instead.
+import { Theme } from "theme.slint";
+
+// Whether every press counts as a finger's, which the page's drag, pull and edge swipes wait for:
+// the app turns it on where the screen is a touch screen, and tests, since Slint's test backend
+// can only send mouse presses. What the page asks of the app: the page again, and a step back or
+// forward.
+export global Touch {
+    in-out property <bool> finger;
+    in-out property <bool> can-go-back;
+    in-out property <bool> can-go-forward;
+    // Where the page last scrolled to, 0 at its top and below that as far as it has gone: what the
+    // tests read, since an element scrolled out of sight is not among those a test can find.
+    in-out property <length> page-at;
+    callback refresh();
+    callback back();
+    callback forward();
+}
+
+// A finger landing on a page. The page's drag holds it back from what is under it while it sees
+// where it goes, and drops it once it takes it, so what is under the finger learns of it only as
+// the finger first moves over it, and claims it then: a control with a drag of its own, which the
+// page's drag then leaves alone.
+export global Landing {
+    // Counts the fingers that have landed on a page, and gives the one a control claimed, and the
+    // one a shelf did.
+    in-out property <int> count;
+    in-out property <int> gripped: -1;
+    in-out property <int> shelved: -1;
+    // Whether the page's drag is sliding that shelf, how far it has slid it, and how fast the
+    // finger went when it let go.
+    in-out property <bool> sliding;
+    in-out property <length> slid;
+    in-out property <float> flung;
+}
+
+// How a drag glides on when a finger lets go of it while moving: as Android's lists do
+// (OverScroller with the default scroll friction), in logical pixels, which are Android's dp.
+export global Fling {
+    // The slowest and the fastest a fling goes, in px/s.
+    property <float> slowest: 50;
+    property <float> fastest: 8000;
+    // How far along its glide a fling is over its time: fast at first.
+    out property <easing> curve: cubic-bezier(0.175, 0.5, 0.35, 1);
+
+    // OverScroller's spline: a fling at speed v glides reach * (v / pace) ^ (rate / (rate - 1)) in
+    // (v / pace) ^ (1 / (rate - 1)) seconds. Its reach is the friction times Earth's gravity in
+    // dp/s², tuned by 0.84; its pace is the speed that glides for a second.
+    property <float> rate: ln(0.78) / ln(0.9);
+    property <length> reach: 0.015 * 9.80665 * 39.37 * 160 * 0.84 * Theme.spacing-1;
+    property <float> pace: self.reach / Theme.spacing-1 / 0.35;
+
+    // How far a fling at `speed` px/s glides, signed as the speed.
+    public pure function distance(speed: float) -> length {
+        if abs(speed) < self.slowest {
+            return 0px;
+        }
+        sign(speed) * self.reach * pow(min(abs(speed), self.fastest) / self.pace, self.rate / (self.rate - 1))
+    }
+
+    // How long a fling at `speed` px/s glides.
+    public pure function time(speed: float) -> duration {
+        if abs(speed) < self.slowest {
+            return 0ms;
+        }
+        1s * pow(min(abs(speed), self.fastest) / self.pace, 1 / (self.rate - 1))
+    }
+}
+
+// How fast a finger drags along one axis, in px/s, to fling with: over the last 50 to 100ms of
+// the drag only, as Android goes by its last tenth of a second, and not at all once it rested
+// 40ms before letting go. Slint times each move by when it handled it, not when the finger made
+// it, so a few moves handled at once would make a short span and a wild speed; a span counts as a
+// frame at least.
+export component FingerSpeed {
+    property <duration> stretch: 50ms;
+    property <duration> rest: 40ms;
+    property <duration> frame: 16ms;
+    // Where the finger was at the start of the stretch before the latest, which the speed goes
+    // from, and of the latest; when it last moved.
+    property <duration> from-time;
+    property <length> from-at;
+    property <duration> latest-time;
+    property <length> latest-at;
+    property <duration> moved-time;
+
+    // The finger took the drag at `at`.
+    public function begin(at: length) {
+        root.from-time = animation-tick();
+        root.from-at = at;
+        root.latest-time = root.from-time;
+        root.latest-at = at;
+        root.moved-time = root.from-time;
+    }
+
+    // The finger moved to `at`.
+    public function follow(at: length) {
+        let now = animation-tick();
+        if now - root.latest-time >= root.stretch {
+            root.from-time = root.latest-time;
+            root.from-at = root.latest-at;
+            root.latest-time = now;
+            root.latest-at = at;
+        }
+        root.moved-time = now;
+    }
+
+    // How fast the finger was going when it let go at `at`.
+    public function at-release(at: length) -> float {
+        let now = animation-tick();
+        if now - root.moved-time > root.rest {
+            return 0;
+        }
+        (at - root.from-at) / 1px / (max(now - root.from-time, root.frame) / 1s)
+    }
+}

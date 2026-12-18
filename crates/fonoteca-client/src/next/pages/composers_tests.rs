@@ -152,7 +152,7 @@ fn compositions_sort_filter_love_and_lead_to_a_composition() {
     let page = ui.global::<CompositionsPage>();
     assert_eq!(chrome.get_route(), Route::Compositions);
     assert_eq!(page.get_compositions().row_count(), SAMPLE_COMPOSITIONS);
-    assert_eq!(page.get_composition_count(), "15 compositions");
+    assert_eq!(page.get_composition_count(), "15");
     assert_eq!(page.get_columns().row_count(), 6);
     let first = page.get_compositions().row_data(0).unwrap();
     assert_eq!(first.title, "Boléro");
@@ -182,7 +182,7 @@ fn compositions_sort_filter_love_and_lead_to_a_composition() {
 
     page.set_filter_text("sibelius".into());
     settle();
-    assert_eq!(page.get_composition_count(), "2 compositions");
+    assert_eq!(page.get_composition_count(), "2");
     page.set_filter_text("".into());
     settle();
 

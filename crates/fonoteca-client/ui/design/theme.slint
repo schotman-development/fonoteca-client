@@ -144,6 +144,10 @@ export global Theme {
     out property <length> compact-actions-breakpoint: 1100px;
     // Not from the design: the window width below which Home sets its five figure cards three to a row; their words do not fit side by side beside the sidebar.
     out property <length> home-cards-breakpoint: 1350px;
+    // Not from the design: how far a finger pulls a page down from its top, or swipes in from a side, for letting go to count; no design node draws a gesture.
+    out property <length> gesture-reach: 72px;
+    // Not from the design: how wide the strips are at a page's sides that a swipe back or forward starts from.
+    out property <length> gesture-edge: 20px;
     // Not from the design: the window width below which Home shows one ranking at a time, as on a phone; three do not fit beside the sidebar.
     out property <length> home-rankings-breakpoint: 1100px;
 }

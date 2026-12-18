@@ -115,7 +115,7 @@ export component SoundProcessingScreen inherits PageSurface {
     frame := SettingsShell {
         width: root.width;
         height: root.height;
-        crumbs: [@tr("Settings"), @tr("Sound processing")];
+        crumbs: [@tr("Settings")];
         page := SettingsPage {
             form: root.form;
             window-width: root.width;
@@ -284,7 +284,7 @@ export component SoundProcessingScreen inherits PageSurface {
         floating: true;
         x: root.headroom-menu-x;
         y: min(root.headroom-menu-y, root.height - self.height - Theme.spacing-8);
-        width: root.is-phone ? Theme.size-380 : Exception.size-280;
+        width: root.is-phone ? min(Theme.size-380, root.width - 2 * Theme.spacing-16) : Exception.size-280;
         height: min(self.preferred-height, root.height - 2 * Theme.spacing-8);
         ChoiceLines {
             form: root.form;
@@ -372,7 +372,7 @@ export component SoundProcessingScreen inherits PageSurface {
         width: root.width;
         height: root.height;
         form: root.form;
-        dialog-width: root.is-phone ? Theme.size-380 : Exception.size-480;
+        dialog-width: root.is-phone ? min(Theme.size-380, root.width - 2 * Theme.spacing-16) : Exception.size-480;
         DialogHeading {
             form: root.form;
             title: @tr("Paste AutoEQ settings");

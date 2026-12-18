@@ -488,11 +488,18 @@ impl Page {
         global.set_tag_name(name.unwrap_or_default().into());
         global.set_folder_open(place.is_some());
 
-        let crumbs = [title(Route::Tags)]
-            .into_iter()
-            .chain(path.iter().map(|tag| tag.name.as_str()))
-            .map(SharedString::from);
-        ui.global::<SharedChrome>().set_crumbs(model_of(crumbs));
+        // The root has only the first crumb to show, as the design draws it.
+        let crumbs: Vec<SharedString> = if path.is_empty() {
+            Vec::new()
+        } else {
+            [title(Route::Tags)]
+                .into_iter()
+                .chain(path.iter().map(|tag| tag.name.as_str()))
+                .map(SharedString::from)
+                .collect()
+        };
+        ui.global::<SharedChrome>()
+            .set_crumbs(model_of(crumbs.into_iter()));
     }
 
     fn show_songs(&self, ctx: &Ctx) {

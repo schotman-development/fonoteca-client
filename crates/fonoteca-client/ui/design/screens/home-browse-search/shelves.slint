@@ -1,5 +1,6 @@
 // The strips a page of tiles and rankings is made of: a shelf of tiles that slides sideways, a
 // shelf of wide banners, and one ranked list.
+import { ShelfScroll } from "../../scroll.slint";
 import { Theme } from "../../theme.slint";
 import { Exception } from "../../exceptions.slint";
 import { Form } from "../../overlays.slint";
@@ -40,7 +41,7 @@ export component BannerShelf inherits VerticalLayout {
             root.refresh-clicked();
         }
     }
-    strip := Flickable {
+    strip := ShelfScroll {
         preferred-height: row.preferred-height;
         content-height: self.height;
         row := HorizontalLayout {

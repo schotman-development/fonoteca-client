@@ -11,6 +11,7 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Duration;
 
 use i_slint_backend_testing::{ElementHandle, ElementQuery};
+use slint::language::ColorScheme;
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, Model, PhysicalSize, Timer};
 
@@ -19,8 +20,8 @@ use crate::next::route::Place;
 use crate::next::sample::{Sample, SamplePlayer};
 use crate::next::ui::{
     AccountPage, AlbumPage, AlbumsPage, AppWindow, Chrome, FilterEditor, PlaylistPage,
-    PlaylistsPage, RadioPage, Route, SearchPage, SettingsPage, SharedChrome, SoundPage, TagsPage,
-    TracksPage,
+    PlaylistsPage, RadioPage, Route, SearchPage, SettingsPage, SharedChrome, SoundPage, Step,
+    TagsPage, TracksPage,
 };
 
 const WIDTHS: [u32; 9] = [412, 700, 800, 820, 860, 900, 1000, 1100, 1280];
@@ -41,6 +42,8 @@ const LONG_NAMES: [&str; 2] = [
 const NAME_WIDTHS: [u32; 3] = [412, 700, 1280];
 const TYPING_WIDTHS: [u32; 2] = [412, 1280];
 const LOW_HEIGHT: u32 = 640;
+/// What a phone's cutout, status bar and gesture bar might take on every side.
+const SAFE_INSET: f32 = 40.0;
 const SHORT_HEIGHT: u32 = 560;
 const USUAL_HEIGHT: u32 = 900;
 const MENU_WIDTHS: [u32; 1] = [1280];
@@ -338,6 +341,10 @@ fn clips(ui: &AppWindow) -> HashMap<String, Area> {
         }
         cut(&view, clip);
     }
+    // A shelf cuts its tiles off at its own sides and ends.
+    for shelf in ElementHandle::find_by_element_type_name(ui, "ShelfScroll") {
+        cut(&shelf, Area::of(&shelf));
+    }
     for line in ElementHandle::find_by_element_type_name(ui, "FieldInput") {
         cut(&line, Area::of(&line));
     }
@@ -382,7 +389,15 @@ fn pieces(ui: &AppWindow) -> Vec<Piece> {
     ] {
         for element in ElementHandle::find_by_element_type_name(ui, type_name) {
             let label = element.accessible_label().unwrap_or_default();
-            if element.computed_opacity() == 0.0 || (kind == Kind::Text && label.is_empty()) {
+            // The strips along a page's sides that a swipe back or forward starts from lie over
+            // what the page shows, by design.
+            let is_swipe_edge = element
+                .id()
+                .is_some_and(|id| id.ends_with("::back-edge") || id.ends_with("::forward-edge"));
+            if is_swipe_edge
+                || element.computed_opacity() == 0.0
+                || (kind == Kind::Text && label.is_empty())
+            {
                 continue;
             }
             let drawn = Area::of(&element);
@@ -593,6 +608,51 @@ fn every_screen_fits_every_width() {
             type_in_every_box(&ui);
             for fault in faults(&ui, width as f32) {
                 found.insert(format!("{screen} typed in: {fault}"));
+            }
+            ui.hide().unwrap();
+        }
+    }
+    assert_none(found);
+}
+
+/// A phone's cutout and bars take room, and nothing may be drawn in it: above and below on a phone
+/// held upright, at the sides on one held across.
+#[test]
+#[ignore = "needs a display"]
+fn no_screen_is_drawn_under_a_phones_cutout_or_bars() {
+    // (width, height, room above and below, room at the sides)
+    const WINDOWS: [(u32, u32, f32, f32); 2] = [
+        (412, USUAL_HEIGHT, SAFE_INSET, 0.0),
+        (1000, USUAL_HEIGHT, 0.0, SAFE_INSET),
+    ];
+    let mut found = BTreeSet::new();
+    for (width, height, vertical, horizontal) in WINDOWS {
+        for screen_to_open in screens() {
+            let (ui, ctx) = window(width, height);
+            ui.set_extra_inset_vertical(vertical);
+            ui.set_extra_inset_horizontal(horizontal);
+            open(&ui, &ctx, &screen_to_open.place);
+            if let Some(layer) = &screen_to_open.layer {
+                open_layer(&ui, layer);
+            }
+            for piece in pieces(&ui) {
+                let Area {
+                    left,
+                    top,
+                    right,
+                    bottom,
+                } = piece.area;
+                if left < horizontal - SLACK
+                    || top < vertical - SLACK
+                    || right > width as f32 - horizontal + SLACK
+                    || bottom > height as f32 - vertical + SLACK
+                {
+                    found.insert(format!(
+                        "{} at {width} in the unsafe area: {}",
+                        title_of(&screen_to_open),
+                        describe(&piece)
+                    ));
+                }
             }
             ui.hide().unwrap();
         }
@@ -1011,4 +1071,59 @@ fn fixed_titles_stay_whole_beside_a_long_detail() {
     }
     assert!(titles_seen > 0, "no page has a PageTitle");
     assert_none(found);
+}
+
+const PHOTO_SIZES: [(u32, u32); 2] = [(1440, 960), (412, 915)];
+
+/// Writes every screen as a PNG to $SNAPSHOT_DIR, one file per screen and size, to be looked at
+/// next to the design.
+#[test]
+#[ignore = "needs a display"]
+fn every_screen_is_photographed() {
+    let directory =
+        std::path::PathBuf::from(std::env::var("SNAPSHOT_DIR").expect("SNAPSHOT_DIR is set"));
+    // The dark frames of the design are photographed by setting SNAPSHOT_DARK.
+    let dark = std::env::var_os("SNAPSHOT_DARK").is_some();
+    let scheme = if dark {
+        ColorScheme::Dark
+    } else {
+        ColorScheme::Light
+    };
+    let suffix = if dark { "-dark" } else { "" };
+    for (width, height) in PHOTO_SIZES {
+        for (index, screen_to_open) in screens().iter().enumerate() {
+            let (ui, _ctx) = shown(screen_to_open, width, height);
+            ui.set_color_scheme(scheme);
+            settle();
+            let size = ui.window().size();
+            let pixels = ui.window().take_snapshot().unwrap();
+            let name: String = title_of(screen_to_open)
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join("-");
+            image::RgbaImage::from_raw(size.width, size.height, pixels.as_bytes().to_vec())
+                .unwrap()
+                .save(directory.join(format!("{index:02}-{name}-{width}{suffix}.png")))
+                .unwrap();
+            ui.hide().unwrap();
+        }
+        for step in [
+            Step::Opening,
+            Step::Server,
+            Step::SignIn,
+            Step::Listenbrainz,
+        ] {
+            let (ui, _ctx) = window(width, height);
+            ui.set_color_scheme(scheme);
+            ui.global::<Chrome>().set_step(step);
+            settle();
+            let size = ui.window().size();
+            let pixels = ui.window().take_snapshot().unwrap();
+            image::RgbaImage::from_raw(size.width, size.height, pixels.as_bytes().to_vec())
+                .unwrap()
+                .save(directory.join(format!("onboarding-{step:?}-{width}{suffix}.png")))
+                .unwrap();
+            ui.hide().unwrap();
+        }
+    }
 }

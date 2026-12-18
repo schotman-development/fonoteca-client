@@ -1,6 +1,7 @@
 // What the Radio screens are made of: a station, a shelf of them that slides sideways, the same
 // stations wrapped into rows under a genre, the box a menu or the language list floats in, and
 // the dialog that adds a station. The base files have no station tile, so MediaTile is the tile.
+import { ShelfScroll } from "../../scroll.slint";
 import { Theme } from "../../theme.slint";
 import { Exception } from "../../exceptions.slint";
 import { Form, MenuEntry, MenuEntryKind, MenuTick, Sheet, DialogLayer, DialogPlace, TextField, DialogHeading, DialogButtons } from "../../overlays.slint";
@@ -68,7 +69,7 @@ export component StationShelf inherits VerticalLayout {
             strip.content-x = min(0px, max(strip.width - strip.content-width, strip.content-x - strip.width));
         }
     }
-    strip := Flickable {
+    strip := ShelfScroll {
         preferred-height: row.preferred-height;
         content-height: self.height;
         row := HorizontalLayout {

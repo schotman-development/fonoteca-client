@@ -661,11 +661,18 @@ impl Page {
         let names = path.iter().map(|folder| folder.name.as_str());
         let name = names.clone().next_back();
         global.set_title(name.unwrap_or(title(Route::Playlists)).into());
-        let crumbs = [title(Route::Playlists)]
-            .into_iter()
-            .chain(names)
-            .map(SharedString::from);
-        ui.global::<SharedChrome>().set_crumbs(model_of(crumbs));
+        // The root has only the first crumb to show, as the design draws it.
+        let crumbs: Vec<SharedString> = if path.is_empty() {
+            Vec::new()
+        } else {
+            [title(Route::Playlists)]
+                .into_iter()
+                .chain(names)
+                .map(SharedString::from)
+                .collect()
+        };
+        ui.global::<SharedChrome>()
+            .set_crumbs(model_of(crumbs.into_iter()));
     }
 
     fn tile(&self, entry: &Entry) -> TileSummary {

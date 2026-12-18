@@ -5,12 +5,13 @@ use std::collections::BTreeSet;
 use opensubsonic::Child;
 
 use crate::browse::{
-    COLUMNS, COVER, LOVED, TITLE, Table, count, duration, filtered, saved_table, song_credits,
-    song_text, sorted, stars_of, titles,
+    COLUMNS, COVER, LOVED, TITLE, Table, duration, filtered, saved_table, song_credits, song_text,
+    sorted, stars_of, titles,
 };
 use crate::next::pages::shared::model_of;
 use crate::next::route::Place;
 use crate::next::ui::{DetailStyle, Route, TrackDetails, TrackField};
+use crate::next::view::home::grouped;
 use crate::next::view::table::{DEFAULT_PAGE_WIDTH, columns_that_fit, fitted_widths};
 use crate::prefs::Prefs;
 use crate::rows::Credit;
@@ -350,7 +351,7 @@ pub fn build(songs: &[Child], state: &State) -> View {
         _ => None,
     };
     View {
-        count: count(order.len(), "track", "tracks"),
+        count: grouped(order.len()),
         sort_label: sort_label(&state.table),
         headings: headings(&state.table, &drawn, state.page_width),
         rows: order
@@ -684,7 +685,7 @@ mod tests {
         state.set_filter_text("ines val".into());
         assert_eq!(titles(&library(), &state), ["Undertow", "Mistral"]);
         let view = build(&library(), &state);
-        assert_eq!(view.count, "2 tracks");
+        assert_eq!(view.count, "2");
         assert_eq!(view.order, [0, 2]);
     }
 

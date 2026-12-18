@@ -21,6 +21,8 @@ mod compositions;
 mod downloads;
 mod folders;
 mod genres;
+#[cfg(test)]
+mod gesture_tests;
 mod history;
 mod home;
 #[cfg(test)]

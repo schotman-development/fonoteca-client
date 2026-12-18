@@ -84,7 +84,7 @@ fn tracks_sort_filter_play_and_menus() {
     assert_eq!(chrome.get_route(), Route::Tracks);
     // The rest of the 248 come as the page is scrolled.
     assert_eq!(tracks.get_tracks().row_count(), 200);
-    assert_eq!(tracks.get_track_count(), "248 tracks");
+    assert_eq!(tracks.get_track_count(), "248");
     photograph(&ui, "tracks");
 
     click_on(&ui, "Title");
@@ -115,7 +115,7 @@ fn tracks_sort_filter_play_and_menus() {
 
     tracks.set_filter_text("ines val".into());
     settle();
-    assert_eq!(tracks.get_track_count(), "32 tracks");
+    assert_eq!(tracks.get_track_count(), "32");
     photograph(&ui, "tracks-filtered");
     tracks.set_filter_text("zzzz".into());
     settle();

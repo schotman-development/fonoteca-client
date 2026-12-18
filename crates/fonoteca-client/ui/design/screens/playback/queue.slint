@@ -2,6 +2,7 @@
 // moved, opened (a work shows its movements), selected and given a menu. Row menu, Reordering,
 // Selected, Long queue and Work playing are states of it. A desktop's queue is a panel over the
 // page; a phone's is a sheet of its own.
+import { PageScroll } from "../../scroll.slint";
 import { Theme } from "../../theme.slint";
 import { Exception, Ink } from "../../exceptions.slint";
 import { PageSurface, PanelSurface, VerticalRule } from "../../chrome.slint";
@@ -252,10 +253,11 @@ export component QueueScreen inherits PageSurface {
                         root.closed();
                     }
                 }
-                Flickable {
+                PageScroll {
                     vertical-stretch: 1;
+                    plain: true;
                     // Or a drag of a row's grip would scroll the list instead.
-                    interactive: root.dragged < 0;
+                    locked: root.dragged >= 0;
                     QueueList {
                         padding-top: Theme.spacing-8;
                         padding-bottom: Theme.spacing-9;
@@ -301,9 +303,10 @@ export component QueueScreen inherits PageSurface {
                 root.cleared();
             }
         }
-        Flickable {
+        PageScroll {
             vertical-stretch: 1;
-            interactive: root.dragged < 0;
+            plain: true;
+            locked: root.dragged >= 0;
             QueueList {
                 padding-bottom: Theme.spacing-96;
                 form: Form.phone;

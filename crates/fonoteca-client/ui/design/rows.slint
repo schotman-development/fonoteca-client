@@ -1,5 +1,7 @@
 // Rows, tables and headings: the lines a list, a table, a queue or a settings page is made of.
 // Every state, form and variant the design draws is a property here, so no screen builds its own.
+import { ShelfScroll } from "scroll.slint";
+import { Landing } from "touch.slint";
 import { Margins } from "margins.slint";
 import { Theme } from "theme.slint";
 import { Exception, Ink } from "exceptions.slint";
@@ -362,6 +364,8 @@ export component PhoneListRow inherits RowBase {
     // Room kept for the note, so that notes of different lengths, such as durations, end in one column.
     in property <length> note-width;
     callback menu-clicked();
+    // A phone's stripes run from edge to edge of the screen, square.
+    corner: 0px;
     min-height: Theme.size-64;
     preferred-height: max(root.min-height, content.preferred-height + 2 * Theme.spacing-8);
     label: root.title;
@@ -814,7 +818,9 @@ export component SettingsRow inherits StateRow {
     in property <string> title;
     in property <string> summary;
     private property <bool> phone: root.form == Form.phone;
-    height: root.phone ? Theme.size-72 : Theme.size-64;
+    // A phone's summary runs on to a second line instead of being cut, and the row grows with it.
+    min-height: root.phone ? Theme.size-72 : Theme.size-64;
+    preferred-height: root.phone ? max(self.min-height, words.preferred-height + 2 * Theme.spacing-8) : self.min-height;
     label: root.title;
 
     HorizontalLayout {
@@ -827,7 +833,7 @@ export component SettingsRow inherits StateRow {
                 size: root.phone ? Theme.size-24 : Theme.size-20;
             }
         }
-        VerticalLayout {
+        words := VerticalLayout {
             horizontal-stretch: 1;
             alignment: center;
             RowTitle {
@@ -837,6 +843,7 @@ export component SettingsRow inherits StateRow {
             }
             RowNote {
                 text: root.summary;
+                wrapped: root.phone;
             }
         }
         Middle {
@@ -1131,6 +1138,9 @@ export component QueueRow inherits RowBase {
             }
             if root.grip-offered: TouchArea {
                 mouse-cursor: grab;
+                // A finger that moves over the grip first is the grip's, not the list's under it.
+                changed mouse-x => { Landing.gripped = Landing.count; }
+                changed mouse-y => { Landing.gripped = Landing.count; }
                 pointer-event(event) => {
                     if event.kind == PointerEventKind.down {
                         root.grip-pressed();
@@ -1340,7 +1350,7 @@ export component TileShelf inherits VerticalLayout {
             strip.content-x = min(0px, max(strip.width - strip.content-width, strip.content-x - strip.width));
         }
     }
-    strip := Flickable {
+    strip := ShelfScroll {
         preferred-height: row.preferred-height;
         // A page that is short of height squeezes what has no least one, and a tile loses its detail.
         min-height: row.preferred-height;
@@ -1421,6 +1431,23 @@ export component PageTitle inherits Rectangle {
         alignment: end;
         spacing: Theme.spacing-12;
         @children
+    }
+}
+
+// A paragraph that wraps. A layout counts a wrapped text one line high, so this takes the height
+// of its lines at the width it is given.
+export component Paragraph inherits Rectangle {
+    in property <string> text;
+    in property <length> font-size: Theme.font-size-16;
+    height: lines.preferred-height;
+
+    lines := Text {
+        width: root.width;
+        text: root.text;
+        overflow: elide;
+        wrap: word-wrap;
+        color: Theme.text-primary;
+        font-size: root.font-size;
     }
 }
 

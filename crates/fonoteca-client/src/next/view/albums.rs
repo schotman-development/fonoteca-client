@@ -4,6 +4,7 @@ use std::cmp::Ordering;
 use std::path::PathBuf;
 
 use crate::next::source::Album;
+use crate::next::view::home::grouped;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Sort {
@@ -152,7 +153,7 @@ pub fn build(albums: &[Album], state: &State, allowed: Option<&[bool]>) -> View 
         .collect();
     shown.sort_by(|first, second| state.sort.compare(first, second));
     View {
-        count: shown.len().to_string(),
+        count: grouped(shown.len()),
         tiles: shown.into_iter().map(tile_of).collect(),
         sort_label: state.sort.label(),
         sort_open: state.sort_open,

@@ -287,6 +287,8 @@ NON_DESIGN_TOKENS = [
     ("settings-list-breakpoint", "1250px", "the window width below which the Settings pages leave out the list of pages beside them and the list becomes a page of its own; the sidebar, the list and the widest page, the EQ, need 1244px"),
     ("compact-actions-breakpoint", "1100px", "the window width below which a title bar draws Filters, Columns and Play as icons alone; the words do not fit beside the sidebar"),
     ("home-cards-breakpoint", "1350px", "the window width below which Home sets its five figure cards three to a row; their words do not fit side by side beside the sidebar"),
+    ("gesture-reach", "72px", "how far a finger pulls a page down from its top, or swipes in from a side, for letting go to count; no design node draws a gesture"),
+    ("gesture-edge", "20px", "how wide the strips are at a page's sides that a swipe back or forward starts from"),
     ("home-rankings-breakpoint", "1100px", "the window width below which Home shows one ranking at a time, as on a phone; three do not fit beside the sidebar"),
 ]
 

@@ -939,7 +939,7 @@ export enum DialogPlace { centre, upper-third }
 export component DialogLayer inherits Scrim {
     in property <Form> form;
     in property <DialogPlace> place: DialogPlace.centre;
-    in property <length> dialog-width: root.form == Form.phone ? Theme.size-380 : Exception.size-420;
+    in property <length> dialog-width: root.form == Form.phone ? min(Theme.size-380, root.width - 2 * Theme.spacing-16) : Exception.size-420;
 
     VerticalLayout {
         padding-left: root.form == Form.phone ? Theme.spacing-16 : 0;
@@ -1053,10 +1053,12 @@ export component Toast inherits Rectangle {
     in property <Form> form;
     in property <ToastMeaning> meaning;
     in property <string> message;
+    // The width the toast may take; the window less the room a phone's cutout leaves.
+    in property <length> room: Exception.unbounded;
     private property <bool> phone: root.form == Form.phone;
     private property <bool> failed: root.meaning == ToastMeaning.error;
     // A name in the message is cut once the toast is as wide as an error's.
-    private property <length> widest: root.phone ? Theme.size-380 : Theme.size-403;
+    private property <length> widest: root.phone ? min(Theme.size-380, root.room) : Theme.size-403;
     private property <float> phase: mod(animation-tick() / 1s, 1);
 
     height: root.failed ? row.preferred-height : root.phone ? Theme.size-48 : Theme.size-40;

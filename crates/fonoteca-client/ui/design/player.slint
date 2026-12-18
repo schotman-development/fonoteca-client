@@ -7,6 +7,7 @@ import { Icon } from "icon.slint";
 import { Button, ButtonKind, ButtonSize, PlayButton, PlayButtonSize, SoundButton, Link, LinkSize, Switch } from "actions.slint";
 import { Cover, SignalDot, SignalQuality, StatusTone, Status, Avatar, AvatarSize } from "media.slint";
 import { Form, FieldSelect, ValueInput, Panel } from "overlays.slint";
+import { Landing } from "touch.slint";
 
 // A layout puts a fixed-size item at the start of its cross axis; this sits it in the middle.
 component Middle inherits VerticalLayout {
@@ -1175,6 +1176,11 @@ export component EqGraph inherits Rectangle {
 
         TouchArea {
             mouse-cursor: move;
+            // A finger that moves over a point is the point's, not the page's under it (Landing).
+            // The page holds a press back to see where it goes; a finger that moves over the
+            // point first more sideways than up or down is the point's from then on.
+            changed mouse-x => { Landing.gripped = Landing.count; }
+            changed mouse-y => { Landing.gripped = Landing.count; }
             pointer-event(event) => {
                 if event.kind == PointerEventKind.down {
                     root.point-picked(point.number);

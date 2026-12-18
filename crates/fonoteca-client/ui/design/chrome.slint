@@ -1269,6 +1269,9 @@ export component BrandPanel inherits Rectangle {
 
     LogoInRings {
         form: Form.desktop;
+        // Outside a layout the rings would fill the panel's height and centre the logo in it.
+        width: self.preferred-width;
+        height: self.preferred-height;
         x: (parent.width - self.width) / 2;
         y: Exception.brand-logo-top;
     }

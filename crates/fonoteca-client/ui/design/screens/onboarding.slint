@@ -170,6 +170,7 @@ export component ServerScreen inherits StepFrame {
         text: "Looking on your network…";
         color: Theme.text-tertiary;
         font-size: Theme.font-size-14;
+        horizontal-alignment: root.is-phone ? center : left;
     }
     if root.search == ServerSearch.looking: SkeletonServerRow { }
 

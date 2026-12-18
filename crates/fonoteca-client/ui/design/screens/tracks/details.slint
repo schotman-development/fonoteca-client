@@ -1,5 +1,6 @@
 // What the Track screen shows of one song: every tag and fact the library holds, in a dialog on
 // a desktop and a sheet on a phone. Composed from base components only.
+import { PageScroll } from "../../scroll.slint";
 import { Theme } from "../../theme.slint";
 import { Exception } from "../../exceptions.slint";
 import { Button, ButtonKind, ButtonSize } from "../../actions.slint";
@@ -134,8 +135,9 @@ export component TrackDetailsLayer inherits Scrim {
                         wrap: word-wrap;
                     }
                 }
-                Flickable {
+                PageScroll {
                     vertical-stretch: 1;
+                    plain: true;
                     VerticalLayout {
                         padding: Theme.spacing-16;
                         spacing: Theme.spacing-12;

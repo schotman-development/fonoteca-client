@@ -689,6 +689,8 @@ impl Page {
                 global.set_saved(self.is_kept(name));
                 let banner = songs.first().and_then(|song| song.cover_art.as_deref());
                 global.set_banner_art(self.covers.image(Path::new(banner.unwrap_or_default())));
+                ui.global::<SharedChrome>()
+                    .set_crumbs(model_of([SharedString::from(name)].into_iter()));
                 name.clone()
             }
             Subject::Playlist(_) => {

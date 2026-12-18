@@ -10,7 +10,7 @@ use crate::next::ctx::Ctx;
 use crate::next::feature::{Feature, Features};
 use crate::next::history::History;
 use crate::next::route::{Place, bottom_bar_destination, sidebar_destination, title, trail};
-use crate::next::ui::{AppWindow, Chrome, Form, OnboardingPage, Route, SharedChrome, Step};
+use crate::next::ui::{AppWindow, Chrome, Form, OnboardingPage, Route, SharedChrome, Step, Touch};
 
 pub struct Nav {
     history: RefCell<History<Place>>,
@@ -206,10 +206,12 @@ impl Nav {
             return;
         }
         chrome.set_subject(place.subject.clone().unwrap_or_default().into());
-        let crumbs: Vec<_> = trail(place.route)
-            .into_iter()
-            .map(|route| title(route).into())
-            .collect();
+        let mut trail = trail(place.route);
+        // The design shows no crumb for a first screen.
+        if trail.len() == 1 {
+            trail.clear();
+        }
+        let crumbs: Vec<_> = trail.into_iter().map(|route| title(route).into()).collect();
         shared.set_crumbs(ModelRc::new(VecModel::from(crumbs)));
     }
 
@@ -231,7 +233,7 @@ pub fn wire(ctx: &Ctx, ui: &AppWindow) {
         let ctx = ctx.clone();
         move || ctx.nav.step_back(&ctx)
     });
-    chrome.on_refresh({
+    let refresh = {
         let ctx = ctx.clone();
         move || {
             if ctx
@@ -242,6 +244,20 @@ pub fn wire(ctx: &Ctx, ui: &AppWindow) {
                 ctx.nav.reload(&ctx);
             }
         }
+    };
+    chrome.on_refresh(refresh.clone());
+    let touch = ui.global::<Touch>();
+    touch.on_refresh(refresh);
+    // Every press on a phone is a finger's, the first one too.
+    #[cfg(target_os = "android")]
+    touch.set_finger(true);
+    touch.on_back({
+        let ctx = ctx.clone();
+        move || ctx.nav.back(&ctx)
+    });
+    touch.on_forward({
+        let ctx = ctx.clone();
+        move || ctx.nav.forward(&ctx)
     });
     let shared = ui.global::<SharedChrome>();
     shared.on_back({
@@ -356,7 +372,7 @@ mod tests {
 
         ctx.nav.forward(&ctx);
         assert_eq!(chrome.get_under(), Route::Genres);
-        ctx.nav.open(&ctx, Place::of(Route::Tracks));
+        ctx.nav.open(&ctx, Place::about(Route::Genre, "Jazz"));
         assert_eq!(chrome.get_under(), Route::Queue);
         assert_ne!(crumbs(), before);
     }
