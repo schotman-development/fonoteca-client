@@ -8,6 +8,7 @@ use opensubsonic::{Child, SONIC_SIMILARITY};
 
 use crate::browse::similar_albums::{MATCHES_PER_SONG, rank, songs_to_ask_about};
 use crate::next::server::session::Session;
+use crate::next::server::together;
 use crate::next::source::{Album, SourceError};
 
 pub async fn of(session: &Session, id: &str) -> Result<Vec<Album>, SourceError> {
@@ -20,19 +21,17 @@ pub async fn of(session: &Session, id: &str) -> Result<Vec<Album>, SourceError> 
         .await?
         .song;
     let seeds = songs_to_ask_about(&songs);
-    let answers = session
-        .read(async move |client| {
-            let mut answers = Vec::new();
-            for seed in &seeds {
-                answers.push(
-                    client
-                        .get_sonic_similar_tracks(seed, Some(MATCHES_PER_SONG))
-                        .await?,
-                );
-            }
-            Ok(answers)
+    let asks = seeds.into_iter().map(|seed| {
+        session.read(async move |client| {
+            client
+                .get_sonic_similar_tracks(&seed, Some(MATCHES_PER_SONG))
+                .await
         })
-        .await?;
+    });
+    let answers = together::all(asks)
+        .await
+        .into_iter()
+        .collect::<Result<Vec<_>, _>>()?;
     let mut found: Vec<Child> = rank(id, &answers)
         .into_iter()
         .map(|alike| alike.song)

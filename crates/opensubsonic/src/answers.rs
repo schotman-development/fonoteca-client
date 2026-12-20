@@ -35,10 +35,11 @@ const FORMAT: u32 = 1;
 /// the moment the app opens; the Settings page asks the server every time,
 /// with [`crate::Client::asking_the_server`], as a kept answer says nothing
 /// of what it is doing now.
-const KEPT: [&str; 23] = [
+const KEPT: [&str; 24] = [
     "getAlbumList2",
     "getAlbum",
     "getAlbumInfo2",
+    "getSonicSimilarTracks",
     "getAlbumBooklets",
     "getArtists",
     "getArtist",
@@ -733,6 +734,8 @@ mod tests {
     fn page_reads_are_kept_and_searches_are_not() {
         assert_eq!(key("getAlbum", &[("id", "a1")]), r#"getAlbum[["id","a1"]]"#);
         assert!(read_key("getScanStatus", &[]).is_some());
+        // The server takes seconds to compare songs by sound, so a second look must not ask again.
+        assert!(read_key("getSonicSimilarTracks", &[("id", "s1".into())]).is_some());
         assert_ne!(
             key("getAlbum", &[("id", "a1")]),
             key("getAlbum", &[("id", "a2")])

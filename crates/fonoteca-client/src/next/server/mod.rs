@@ -26,6 +26,7 @@ mod session;
 mod settings;
 mod similar_albums;
 mod tags;
+mod together;
 mod tracks;
 
 use std::cell::RefCell;
