@@ -263,6 +263,14 @@ impl AlbumDetail {
             let (page, ctx) = (self.page.clone(), ctx.clone());
             move |row| page.toggle_loved(&ctx, row_of(row))
         });
+        global.on_names_clicked({
+            let (page, ctx) = (self.page.clone(), ctx.clone());
+            move || {
+                if let Some(artist) = page.first_credited_artist() {
+                    ctx.nav.open(&ctx, Place::about(Route::Artist, artist));
+                }
+            }
+        });
         global.on_credit_clicked({
             let (page, ctx) = (self.page.clone(), ctx.clone());
             move |row| {
@@ -325,6 +333,15 @@ impl Page {
         let loaded = self.loaded.borrow();
         let credit = loaded.shown.as_ref()?.credits.get(row)?;
         credit.link.strip_prefix(ARTIST_LINK).map(str::to_owned)
+    }
+
+    /// The first artist the album credits, whom its name line leads to.
+    fn first_credited_artist(&self) -> Option<String> {
+        let loaded = self.loaded.borrow();
+        let credits = &loaded.shown.as_ref()?.credits;
+        credits
+            .iter()
+            .find_map(|credit| credit.link.strip_prefix(ARTIST_LINK).map(str::to_owned))
     }
 
     fn booklets(&self) -> Vec<String> {

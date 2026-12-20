@@ -9,7 +9,7 @@ import { Link, LinkSize, StarRating } from "../../actions.slint";
 import { PageSurface, RecordHeader, RecordPicture, ServerState } from "../../chrome.slint";
 import { Form, MenuEntry, MenuEntryKind, SheetHeading, FloatingMenu, Sheet } from "../../overlays.slint";
 import { ShelfHeading, SourceLine, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
-import { TileSummary, AlbumTile, MediaTile, TileArtwork, TileForm } from "../../media.slint";
+import { TileSummary, AlbumTile, MediaTile, PhoneTiles, TileArtwork, TileForm } from "../../media.slint";
 import { PlayingTrack } from "../albums.slint";
 import { HomeScreen, LibraryFigures } from "../home-browse-search/home.slint";
 import { BannerEntry, RankingEntry } from "../home-browse-search/shelves.slint";
@@ -178,6 +178,8 @@ export component AlbumScreen inherits PageSurface {
     // The playlists the album can be added to, while the menu asks which.
     in property <[string]> choices;
     callback choice-picked(int);
+    // The artist's name under the title.
+    callback names-clicked();
     callback play-clicked();
     callback play-options-clicked();
     callback download-clicked();
@@ -208,7 +210,7 @@ export component AlbumScreen inherits PageSurface {
     private property <bool> is-phone: root.form == Form.phone;
     private property <Form> row-form: root.is-phone ? Form.phone : Form.desktop;
     private property <TileForm> tile-form: root.is-phone ? TileForm.phone-shelf : TileForm.desktop;
-    private property <length> tile-width: root.is-phone ? Theme.size-184 : Theme.size-154;
+    private property <length> tile-width: root.is-phone ? PhoneTiles.side : Theme.size-154;
     private property <length> page-margin: root.is-phone ? Theme.spacing-16 : Margins.page;
 
     DetailPage {
@@ -239,6 +241,7 @@ export component AlbumScreen inherits PageSurface {
                 names: root.names;
                 facts: root.facts;
                 art: root.art;
+                names-clicked => { root.names-clicked(); }
 
                 actions := AlbumActions {
                     form: root.form;
@@ -574,7 +577,6 @@ export component AlbumTilePopupScreen inherits PageSurface {
     in property <LibraryFigures> figures;
     in property <[TileSummary]> recently-added;
     in property <[TileSummary]> last-played-albums;
-    in property <[TileSummary]> top-rated-albums;
     in property <[TileSummary]> last-listened-artists;
     in property <[TileSummary]> saved-stations;
     in property <[string]> periods;
@@ -599,7 +601,6 @@ export component AlbumTilePopupScreen inherits PageSurface {
         figures: root.figures;
         recently-added: root.recently-added;
         last-played-albums: root.last-played-albums;
-        top-rated-albums: root.top-rated-albums;
         last-listened-artists: root.last-listened-artists;
         saved-stations: root.saved-stations;
         periods: root.periods;

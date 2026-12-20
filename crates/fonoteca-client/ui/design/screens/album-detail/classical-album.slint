@@ -21,6 +21,8 @@ export component ClassicalAlbumScreen inherits PageSurface {
     in property <string> download-icon: "download";
     in property <string> download-label;
     in property <[AlbumEntry]> entries;
+    // The names under the title.
+    callback names-clicked();
     callback play-clicked();
     callback play-options-clicked();
     callback download-clicked();
@@ -56,6 +58,7 @@ export component ClassicalAlbumScreen inherits PageSurface {
                 names: root.names;
                 facts: root.facts;
                 art: root.art;
+                names-clicked => { root.names-clicked(); }
 
                 AlbumActions {
                     form: root.form;

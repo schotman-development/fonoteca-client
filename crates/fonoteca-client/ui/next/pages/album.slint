@@ -26,6 +26,7 @@ export global AlbumPage {
     in property <AlbumMenu> menu;
     in property <[string]> choices;
     callback choice-picked(int);
+    callback names-clicked();
     callback play-clicked();
     callback play-options-clicked();
     callback download-clicked();
@@ -76,6 +77,7 @@ export component AlbumRoute inherits AlbumScreen {
     similar: AlbumPage.similar;
     menu: AlbumPage.menu;
 
+    names-clicked => { AlbumPage.names-clicked(); }
     play-clicked => { AlbumPage.play-clicked(); }
     play-options-clicked => { AlbumPage.play-options-clicked(); }
     download-clicked => { AlbumPage.download-clicked(); }
@@ -121,6 +123,7 @@ export component ClassicalAlbumRoute inherits ClassicalAlbumScreen {
     download-icon: AlbumPage.download-icon;
     entries: AlbumPage.entries;
 
+    names-clicked => { AlbumPage.names-clicked(); }
     play-clicked => { AlbumPage.play-clicked(); }
     play-options-clicked => { AlbumPage.play-options-clicked(); }
     download-clicked => { AlbumPage.download-clicked(); }

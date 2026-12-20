@@ -419,3 +419,26 @@ fn an_album_with_a_motion_cover_moves_on_its_page_and_on_now_playing() {
     settle();
     assert_eq!(player.get_motion().size().width, 0);
 }
+
+#[test]
+#[ignore = "needs a display"]
+fn pressing_the_artist_under_the_title_opens_the_artist() {
+    let ui = AppWindow::new().unwrap();
+    crate::next::start(&ui);
+    ui.show().unwrap();
+    resize(&ui, PHONE);
+    open_album(&ui, FIRST_SAMPLE_ALBUM);
+
+    let names = ElementHandle::find_by_element_id(&ui, "RecordHeader::names-text")
+        .next()
+        .unwrap();
+    let at = names.absolute_position();
+    let position = LogicalPosition::new(at.x + 8.0, at.y + 8.0);
+    let button = PointerEventButton::Left;
+    ui.window()
+        .dispatch_event(WindowEvent::PointerPressed { position, button });
+    ui.window()
+        .dispatch_event(WindowEvent::PointerReleased { position, button });
+    settle();
+    assert_eq!(ui.global::<Chrome>().get_route(), Route::Artist);
+}
