@@ -370,36 +370,81 @@ impl Page {
             .unwrap_or_default()
     }
 
+    /// Shows the songs as soon as they are here. What is said about the album, what is kept and
+    /// what is like it are slower to come and are added when each arrives.
     fn load(self: &Rc<Self>, ctx: &Ctx, id: String) {
         let (page, ctx) = (self.clone(), ctx.clone());
         let generation = page.generation.get();
         slint::spawn_local(async move {
-            let source = &ctx.source;
-            let answer = async {
-                let album = source.album(&id).await?;
-                let notes = source.album_notes(&id).await?;
-                let similar = source.similar_albums(&id).await?;
-                let kept = source.downloads().await?;
-                let link = Item::Album(album.clone()).link();
-                let is_kept = kept.iter().any(|item| item.link() == link);
-                Ok::<_, crate::next::source::SourceError>(Loaded {
-                    album: Some(album),
-                    notes,
-                    similar,
-                    is_kept,
-                    shown: None,
-                })
-            }
-            .await;
+            let answer = ctx.source.album(&id).await;
             if page.generation.get() != generation {
                 return;
             }
             match answer {
-                Ok(loaded) => {
-                    *page.loaded.borrow_mut() = loaded;
+                Ok(album) => {
+                    let kept = match page.is_kept(&ctx, &album).await {
+                        Ok(kept) => kept,
+                        Err(error) => return ctx.show_error(&error.to_string()),
+                    };
+                    if page.generation.get() != generation {
+                        return;
+                    }
+                    *page.loaded.borrow_mut() = Loaded {
+                        album: Some(album),
+                        is_kept: kept,
+                        ..Loaded::default()
+                    };
                     page.show(&ctx);
                     page.motion
                         .play(&ctx, page.id(), crate::browse::HEADER_SIZE, show_motion);
+                    page.load_notes(&ctx, id.clone(), generation);
+                    page.load_similar(&ctx, id, generation);
+                }
+                Err(error) => ctx.show_error(&error.to_string()),
+            }
+        })
+        .expect("the event loop is running when a route is entered");
+    }
+
+    async fn is_kept(
+        &self,
+        ctx: &Ctx,
+        album: &AlbumID3WithSongs,
+    ) -> Result<bool, crate::next::source::SourceError> {
+        let link = Item::Album(album.clone()).link();
+        let kept = ctx.source.downloads().await?;
+        Ok(kept.iter().any(|item| item.link() == link))
+    }
+
+    fn load_notes(self: &Rc<Self>, ctx: &Ctx, id: String, generation: u64) {
+        let (page, ctx) = (self.clone(), ctx.clone());
+        slint::spawn_local(async move {
+            let answer = ctx.source.album_notes(&id).await;
+            if page.generation.get() != generation {
+                return;
+            }
+            match answer {
+                Ok(notes) => {
+                    page.loaded.borrow_mut().notes = notes;
+                    page.show(&ctx);
+                }
+                Err(error) => ctx.show_error(&error.to_string()),
+            }
+        })
+        .expect("the event loop is running when a route is entered");
+    }
+
+    fn load_similar(self: &Rc<Self>, ctx: &Ctx, id: String, generation: u64) {
+        let (page, ctx) = (self.clone(), ctx.clone());
+        slint::spawn_local(async move {
+            let answer = ctx.source.similar_albums(&id).await;
+            if page.generation.get() != generation {
+                return;
+            }
+            match answer {
+                Ok(similar) => {
+                    page.loaded.borrow_mut().similar = similar;
+                    page.show(&ctx);
                 }
                 Err(error) => ctx.show_error(&error.to_string()),
             }
