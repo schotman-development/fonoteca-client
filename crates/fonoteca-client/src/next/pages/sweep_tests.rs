@@ -513,6 +513,8 @@ fn all_of(ui: &AppWindow, base: &str) -> Vec<ElementHandle> {
 fn open_layer(ui: &AppWindow, layer: &Layer) {
     let closed = all_of(ui, "Panel").len();
     (layer.open)(ui);
+    // A sheet rises for 200 ms before it rests where it is measured.
+    settle();
     settle();
     assert!(
         all_of(ui, "Panel").len() > closed,
@@ -632,6 +634,8 @@ fn no_screen_is_drawn_under_a_phones_cutout_or_bars() {
             ui.set_extra_inset_vertical(vertical);
             ui.set_extra_inset_horizontal(horizontal);
             open(&ui, &ctx, &screen_to_open.place);
+            // A screen with a sheet open rises for 200 ms before it rests.
+            settle();
             if let Some(layer) = &screen_to_open.layer {
                 open_layer(&ui, layer);
             }

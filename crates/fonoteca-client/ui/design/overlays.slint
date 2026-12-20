@@ -907,19 +907,59 @@ export component SheetHandle inherits Rectangle {
     }
 }
 
-// A phone sheet rising from the bottom edge under the veil; pulling its handle down, or pressing
-// the veil, asks to close it. The children are what it holds under the handle.
-export component Sheet inherits Scrim {
-    VerticalLayout {
-        padding-top: Theme.spacing-48;
-        alignment: end;
-        Panel {
+// A phone sheet rising from the bottom edge under the veil, and sinking back before it is gone;
+// pulling its handle down, or pressing the veil, asks to close it. The children are what it holds
+// under the handle.
+export component Sheet inherits Rectangle {
+    callback dismissed();
+
+    // How far up the sheet is: 0 below the window, 1 where it rests.
+    private property <float> rise: 0;
+    private property <bool> leaving;
+    private property <duration> travel: 200ms;
+
+    animate rise { duration: root.travel; easing: ease-out; }
+    init => { root.rise = 1; }
+
+    // The sheet sinks first, and the layer is asked to close once it is down.
+    function close() {
+        if !root.leaving {
+            root.leaving = true;
+            root.rise = 0;
+        }
+    }
+
+    Timer {
+        interval: root.travel;
+        running: root.leaving;
+        triggered => {
+            self.running = false;
+            root.leaving = false;
+            root.dismissed();
+            root.rise = 1;
+        }
+    }
+
+    Rectangle {
+        background: Ink.page-veil;
+        opacity: root.rise;
+        TouchArea {
+            clicked => { root.close(); }
+        }
+    }
+    Rectangle {
+        width: parent.width;
+        height: min(sheet-panel.preferred-height, parent.height - Theme.spacing-48);
+        y: parent.height - self.height + (1 - root.rise) * parent.height;
+        sheet-panel := Panel {
+            width: parent.width;
+            height: parent.height;
             sheet: true;
             inset: 0;
             VerticalLayout {
                 padding-bottom: Theme.spacing-16;
                 SheetHandle {
-                    pulled-down => { root.dismissed(); }
+                    pulled-down => { root.close(); }
                 }
                 // Under the handle, so pulling the handle still closes a sheet that scrolls.
                 ScrollingContent {
