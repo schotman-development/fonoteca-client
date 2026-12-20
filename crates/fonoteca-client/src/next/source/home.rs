@@ -56,8 +56,6 @@ pub struct CreatedPlaylist {
 pub trait HomeSource {
     /// The albums played last, the latest first.
     fn played_albums(&self) -> Reply<'_, Vec<Album>>;
-    /// The albums rated highest, the best first.
-    fn top_rated_albums(&self) -> Reply<'_, Vec<Album>>;
     fn listening(&self, period: Period) -> Reply<'_, Listening>;
     fn created_for_you(&self) -> Reply<'_, Vec<CreatedPlaylist>>;
 }

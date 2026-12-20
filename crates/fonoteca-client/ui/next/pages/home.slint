@@ -10,7 +10,6 @@ export global HomePage {
     in property <LibraryFigures> figures;
     in property <[TileSummary]> recently-added;
     in property <[TileSummary]> last-played-albums;
-    in property <[TileSummary]> top-rated-albums;
     in property <[TileSummary]> last-listened-artists;
     in property <[TileSummary]> saved-stations;
     in property <[string]> periods;
@@ -42,7 +41,6 @@ export component HomeRoute inherits HomeScreen {
     figures: HomePage.figures;
     recently-added: HomePage.recently-added;
     last-played-albums: HomePage.last-played-albums;
-    top-rated-albums: HomePage.top-rated-albums;
     last-listened-artists: HomePage.last-listened-artists;
     saved-stations: HomePage.saved-stations;
     periods: HomePage.periods;

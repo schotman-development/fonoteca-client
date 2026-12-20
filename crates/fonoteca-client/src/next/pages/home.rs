@@ -1,4 +1,4 @@
-//! Home: what the library holds, the shelves of what was added, played and rated, the listening
+//! Home: what the library holds, the shelves of what was added and played, the listening
 //! rankings, the playlists made for the person and their stations.
 
 use std::cell::{Cell, RefCell};
@@ -43,7 +43,6 @@ struct Shown {
     figures: LibraryFigures,
     recently_added: Vec<Tile>,
     played: Vec<Tile>,
-    top_rated: Vec<Tile>,
     artists: Vec<Tile>,
     stations: Vec<ShownStation>,
     listening: Listening,
@@ -120,7 +119,6 @@ impl Feature for Home {
                     let (tiles, is_artist) = match shelf {
                         HomeShelf::RecentlyAdded => (&shown.recently_added, false),
                         HomeShelf::LastPlayedAlbums => (&shown.played, false),
-                        HomeShelf::TopRatedAlbums => (&shown.top_rated, false),
                         HomeShelf::LastListenedArtists => (&shown.artists, true),
                         _ => return,
                     };
@@ -178,7 +176,6 @@ impl Page {
         let (tiles, route) = match shelf {
             HomeShelf::RecentlyAdded => (&shown.recently_added, Route::Album),
             HomeShelf::LastPlayedAlbums => (&shown.played, Route::Album),
-            HomeShelf::TopRatedAlbums => (&shown.top_rated, Route::Album),
             HomeShelf::LastListenedArtists => (&shown.artists, Route::Artist),
             // Stations are played above; the other two are not shelves of tiles.
             HomeShelf::SavedStations | HomeShelf::CreatedForYou | HomeShelf::YourListening => {
@@ -236,11 +233,9 @@ impl Page {
             shown.recently_added = home::recently_added(&albums);
         });
         let played = ctx.source.played_albums().await?;
-        let top_rated = ctx.source.top_rated_albums().await?;
         let stations = ctx.source.saved_stations().await?;
         self.apply(ctx, generation, |shown| {
             shown.played = home::album_tiles(&played);
-            shown.top_rated = home::album_tiles(&top_rated);
             shown.artists = home::last_listened_artists(&played, &artists);
             shown.stations = own_stations(&stations);
         });
@@ -276,7 +271,6 @@ impl Page {
         page.set_figures(shown.figures.clone());
         page.set_recently_added(self.tiles(&shown.recently_added));
         page.set_last_played_albums(self.tiles(&shown.played));
-        page.set_top_rated_albums(self.tiles(&shown.top_rated));
         page.set_last_listened_artists(self.tiles(&shown.artists));
         page.set_saved_stations(model_of(shown.stations.iter().map(|station| {
             self.covers

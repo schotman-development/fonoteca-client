@@ -84,7 +84,6 @@ fn home_shows_its_sections_and_leads_on_from_each() {
     assert_eq!(home.get_title(), "Welcome, sample");
     assert_eq!(home.get_figures().albums, SAMPLE_ALBUMS);
     assert_eq!(home.get_top_albums().row_count(), RANKING_LENGTH);
-    assert!(home.get_top_rated_albums().row_count() > 0);
     assert!(home.get_last_listened_artists().row_count() > 0);
     assert_eq!(home.get_created_for_you().row_count(), 3);
     photograph(

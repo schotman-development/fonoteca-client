@@ -13,7 +13,7 @@ import { Shell } from "shell.slint";
 import { BannerEntry, RankingEntry, BannerShelf, RankingColumn } from "shelves.slint";
 import { TileSummary } from "../../media.slint";
 import { TileShelf } from "../../rows.slint";
-import { PageScroll } from "../../scroll.slint";
+import { PageScroll, PageSwipe } from "../../scroll.slint";
 
 export struct LibraryFigures {
     artists: string,
@@ -23,7 +23,7 @@ export struct LibraryFigures {
     compositions: string,
 }
 
-export enum HomeShelf { recently-added, last-played-albums, top-rated-albums, last-listened-artists, saved-stations, created-for-you, your-listening }
+export enum HomeShelf { recently-added, last-played-albums, last-listened-artists, saved-stations, created-for-you, your-listening }
 
 component LibraryFigureCards inherits VerticalLayout {
     in property <Form> form;
@@ -89,7 +89,6 @@ component HomeContent inherits PageScroll {
     in property <LibraryFigures> figures;
     in property <[TileSummary]> recently-added;
     in property <[TileSummary]> last-played-albums;
-    in property <[TileSummary]> top-rated-albums;
     in property <[TileSummary]> last-listened-artists;
     in property <[TileSummary]> saved-stations;
     in property <[string]> periods;
@@ -115,7 +114,6 @@ component HomeContent inherits PageScroll {
     private property <int> ranking-count: 3;
     private property <bool> is-phone: root.form == Form.phone;
     private property <bool> is-paged: root.is-phone || root.window-width < Theme.home-rankings-breakpoint;
-
     vertical-stretch: 1;
     content-height: page.preferred-height;
     // Empty shelves would otherwise narrow the page, and the frame around it, to the figure cards.
@@ -165,16 +163,6 @@ component HomeContent inherits PageScroll {
         }
         TileShelf {
             form: root.form;
-            title: "Top rated albums";
-            tiles: root.top-rated-albums;
-            has-see-all: false;
-            has-refresh: false;
-            has-arrows: !root.is-phone;
-            tile-clicked(index) => { root.tile-clicked(HomeShelf.top-rated-albums, index); }
-            menu-clicked(index) => { root.tile-menu-clicked(HomeShelf.top-rated-albums, index); }
-        }
-        TileShelf {
-            form: root.form;
             title: "Last listened artists";
             artwork: TileArtwork.person;
             tiles: root.last-listened-artists;
@@ -213,29 +201,40 @@ component HomeContent inherits PageScroll {
                     }
                 }
             }
-            HorizontalLayout {
-                // A narrow desktop gives the room between the lists to their names.
-                spacing: root.window-width < Theme.home-cards-breakpoint ? Theme.spacing-24 : Theme.spacing-48;
-                if !root.is-paged || root.ranking-page == 0: RankingColumn {
-                    form: root.form;
-                    title: root.top-albums-title;
-                    entries: root.top-albums;
-                    picture: RankedPicture.square;
-                    two-lines: true;
-                    entry-clicked(index) => { root.ranking-clicked(0, index); }
-                }
-                if !root.is-paged || root.ranking-page == 1: RankingColumn {
-                    form: root.form;
-                    title: root.top-artists-title;
-                    entries: root.top-artists;
-                    picture: RankedPicture.round;
-                    entry-clicked(index) => { root.ranking-clicked(1, index); }
-                }
-                if !root.is-paged || root.ranking-page == 2: RankingColumn {
-                    form: root.form;
-                    title: root.top-genres-title;
-                    entries: root.top-genres;
-                    entry-clicked(index) => { root.ranking-clicked(2, index); }
+            // A finger swipes between the lists on a phone: it claims the finger as a shelf does, the
+            // page's drag follows it, and letting go far enough or fast enough turns the page.
+            PageSwipe {
+                preferred-height: lists.preferred-height;
+                enabled: root.is-paged;
+                count: root.ranking-count;
+                page <=> root.ranking-page;
+                lists := HorizontalLayout {
+                    x: parent.shift;
+                    width: parent.width;
+                    height: parent.height;
+                    // A narrow desktop gives the room between the lists to their names.
+                    spacing: root.window-width < Theme.home-cards-breakpoint ? Theme.spacing-24 : Theme.spacing-48;
+                    if !root.is-paged || root.ranking-page == 0: RankingColumn {
+                        form: root.form;
+                        title: root.top-albums-title;
+                        entries: root.top-albums;
+                        picture: RankedPicture.square;
+                        two-lines: true;
+                        entry-clicked(index) => { root.ranking-clicked(0, index); }
+                    }
+                    if !root.is-paged || root.ranking-page == 1: RankingColumn {
+                        form: root.form;
+                        title: root.top-artists-title;
+                        entries: root.top-artists;
+                        picture: RankedPicture.round;
+                        entry-clicked(index) => { root.ranking-clicked(1, index); }
+                    }
+                    if !root.is-paged || root.ranking-page == 2: RankingColumn {
+                        form: root.form;
+                        title: root.top-genres-title;
+                        entries: root.top-genres;
+                        entry-clicked(index) => { root.ranking-clicked(2, index); }
+                    }
                 }
             }
             if root.is-paged: SlideDots {
@@ -273,7 +272,6 @@ export component HomeScreen inherits Shell {
     in property <LibraryFigures> figures;
     in property <[TileSummary]> recently-added;
     in property <[TileSummary]> last-played-albums;
-    in property <[TileSummary]> top-rated-albums;
     in property <[TileSummary]> last-listened-artists;
     in property <[TileSummary]> saved-stations;
     in property <[string]> periods;
@@ -301,7 +299,6 @@ export component HomeScreen inherits Shell {
         figures: root.figures;
         recently-added: root.recently-added;
         last-played-albums: root.last-played-albums;
-        top-rated-albums: root.top-rated-albums;
         last-listened-artists: root.last-listened-artists;
         saved-stations: root.saved-stations;
         periods: root.periods;

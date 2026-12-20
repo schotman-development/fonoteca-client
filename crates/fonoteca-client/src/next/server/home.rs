@@ -44,15 +44,6 @@ impl HomeSource for ServerSource {
         })
     }
 
-    fn top_rated_albums(&self) -> Reply<'_, Vec<Album>> {
-        // A server may list the albums it has no rating of after the rated.
-        Box::pin(async move {
-            let is_rated = |album: &AlbumID3| album.user_rating.is_some();
-            let session = self.session()?;
-            shelf(&session, AlbumListType::Highest, is_rated).await
-        })
-    }
-
     fn listening(&self, period: Period) -> Reply<'_, Listening> {
         Box::pin(async move {
             let session = self.session()?;

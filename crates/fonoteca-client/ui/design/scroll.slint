@@ -416,3 +416,35 @@ export component ShelfScroll inherits Rectangle {
         }
     }
 }
+
+// Pages a finger swipes between, such as the lists of a phone's Home: it claims the finger as a
+// shelf does, the page's drag moves what is in it by `shift` while the finger is down, and letting
+// go far enough, or fast enough, turns the page.
+export component PageSwipe inherits TouchArea {
+    in property <int> count;
+    in-out property <int> page;
+    out property <length> shift: root.swiping == Landing.count && Landing.sliding ? clamp(Landing.slid, -root.width, root.width) : 0px;
+
+    // The finger a swipe is of.
+    property <int> swiping: -1;
+    // How fast a finger lets go for a swipe that went only part of the way to turn the page.
+    property <float> quick: 600;
+
+    function claim() {
+        root.swiping = Landing.count;
+        Landing.shelved = Landing.count;
+    }
+
+    changed mouse-x => { root.claim(); }
+    changed mouse-y => { root.claim(); }
+    changed shift => {
+        if root.shift != 0px || Landing.sliding {
+            return;
+        }
+        if Landing.slid <= -Theme.gesture-reach || (Landing.flung < -root.quick && Landing.slid < -Theme.spacing-16) {
+            root.page = min(root.count - 1, root.page + 1);
+        } else if Landing.slid >= Theme.gesture-reach || (Landing.flung > root.quick && Landing.slid > Theme.spacing-16) {
+            root.page = max(0, root.page - 1);
+        }
+    }
+}

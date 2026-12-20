@@ -84,15 +84,6 @@ impl HomeSource for Sample {
         Box::pin(async { Ok(played_albums()) })
     }
 
-    fn top_rated_albums(&self) -> Reply<'_, Vec<Album>> {
-        Box::pin(async {
-            let mut albums = sample_albums();
-            albums.retain(|album| album.favorite);
-            albums.truncate(SHELF_LENGTH);
-            Ok(albums)
-        })
-    }
-
     fn listening(&self, period: Period) -> Reply<'_, Listening> {
         Box::pin(async move { Ok(listening(period)) })
     }
