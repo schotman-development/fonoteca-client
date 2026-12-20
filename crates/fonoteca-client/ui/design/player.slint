@@ -598,6 +598,8 @@ export component MiniPlayer inherits Rectangle {
         }
 
         Middle {
+            // The title takes the room that is left; a layout of its own would share it.
+            horizontal-stretch: 0;
             PlayButton {
                 size: PlayButtonSize.medium;
                 playing: root.playing;
@@ -605,6 +607,7 @@ export component MiniPlayer inherits Rectangle {
             }
         }
         if !root.is-live: Middle {
+            horizontal-stretch: 0;
             Button {
                 kind: ButtonKind.ghost;
                 size: ButtonSize.large;
@@ -668,6 +671,8 @@ export component NowPlayingHeading inherits Rectangle {
         }
 
         HorizontalLayout {
+            // The words take what is left; as a layout of its own it would share the width with them.
+            horizontal-stretch: 0;
             alignment: start;
 
             if root.source != PlayerSource.live: Button {
