@@ -6,7 +6,7 @@ import { Theme } from "../../theme.slint";
 import { Exception } from "../../exceptions.slint";
 import { Form, MenuEntry, MenuEntryKind, MenuTick, Sheet, DialogLayer, DialogPlace, TextField, DialogHeading, DialogButtons } from "../../overlays.slint";
 import { ShelfHeading } from "../../rows.slint";
-import { MediaTile, TileForm, BadgeMeaning } from "../../media.slint";
+import { MediaTile, PhoneTiles, TileForm, BadgeMeaning } from "../../media.slint";
 import { FloatingMenu } from "../../overlays.slint";
 
 export struct Station {
@@ -76,7 +76,7 @@ export component StationShelf inherits VerticalLayout {
             alignment: start;
             spacing: root.is-phone ? Theme.spacing-12 : Theme.spacing-23;
             for station[index] in root.shelf.stations: StationTile {
-                min-width: root.is-phone ? Theme.size-184 : Theme.size-154;
+                min-width: root.is-phone ? PhoneTiles.side : Theme.size-154;
                 form: root.is-phone ? TileForm.phone-shelf : TileForm.desktop;
                 station: station;
                 clicked => {

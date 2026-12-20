@@ -275,11 +275,15 @@ fn tile_at(ui: &AppWindow, label: &str) -> Option<LogicalPosition> {
 
 /// A phone's window on Home, where the shelves are, with a finger as its pointer.
 fn phone_on_home() -> (AppWindow, Ctx) {
+    phone_on_home_at(PHONE.0)
+}
+
+fn phone_on_home_at(width: u32) -> (AppWindow, Ctx) {
     let ui = AppWindow::new().unwrap();
     let ctx = crate::next::wire(&ui, Sample::default(), SamplePlayer::new());
     ctx.nav.start(&ctx);
     ui.show().unwrap();
-    ui.window().set_size(PhysicalSize::new(PHONE.0, 900));
+    ui.window().set_size(PhysicalSize::new(width, 900));
     ctx.nav.open(&ctx, Place::of(Route::Home));
     for _ in 0..20 {
         idle(200);
@@ -440,4 +444,94 @@ fn a_finger_on_an_eq_point_moves_the_point_and_not_the_page() {
         scrolled_to,
         "the page scrolled under the point"
     );
+}
+
+/// Phones of other widths than the design's: a shelf shows whole tiles to its edge, and never half
+/// of one.
+#[test]
+#[ignore = "needs a display"]
+fn a_phones_shelf_shows_whole_tiles_across_its_width() {
+    for width in [360_u32, 393, 412, 430] {
+        let (ui, _ctx) = phone_on_home_at(width);
+        idle(300);
+        let tiles: Vec<_> = ElementHandle::find_by_element_type_name(&ui, "MediaTile").collect();
+        let first = &tiles[0];
+        let (left, side) = (first.absolute_position().x, first.size().width);
+        let seen = tiles
+            .iter()
+            .filter(|tile| tile.absolute_position().y == first.absolute_position().y)
+            .filter(|tile| tile.absolute_position().x < width as f32)
+            .count();
+        let last = tiles
+            .iter()
+            .filter(|tile| tile.absolute_position().y == first.absolute_position().y)
+            .nth(seen - 1)
+            .unwrap();
+        let right = last.absolute_position().x + last.size().width;
+        assert_eq!(left, 16.0, "at {width}");
+        assert!(side > 140.0, "tiles at {width} are {side} wide");
+        assert!(
+            (right - (width as f32 - 16.0)).abs() < TOLERANCE,
+            "at {width} the last whole tile ends at {right}, short of the edge"
+        );
+        ui.hide().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn a_finger_swipes_between_the_lists_of_the_stats() {
+    let (ui, _ctx) = phone_on_home();
+    let home = ui.global::<crate::next::ui::HomePage>();
+    assert_eq!(home.get_ranking_page(), 0);
+    // The lists are far down the page: the wheel brings them up.
+    let mut list = None;
+    for _ in 0..40 {
+        list = ElementHandle::find_by_element_type_name(&ui, "RankingColumn").next();
+        if list.as_ref().is_some_and(|list| {
+            let y = list.absolute_position().y;
+            (100.0..700.0).contains(&y)
+        }) {
+            break;
+        }
+        ui.window().dispatch_event(WindowEvent::PointerScrolled {
+            position: LANDING,
+            delta_x: 0.0,
+            delta_y: -150.0,
+        });
+        idle(60);
+    }
+    let list = list.expect("the lists are on the page");
+    let at = list.absolute_position();
+    let on_list = LogicalPosition::new(300.0, at.y + 40.0);
+    drag(
+        &ui,
+        on_list,
+        &[
+            (FRAME_MS, -4.0, 1.0),
+            (FRAME_MS, -40.0, 2.0),
+            (FRAME_MS, -90.0, 3.0),
+            (FRAME_MS, -150.0, 4.0),
+        ],
+        100,
+    );
+    idle(200);
+    assert_eq!(
+        home.get_ranking_page(),
+        1,
+        "a swipe left shows the next list"
+    );
+    drag(
+        &ui,
+        on_list,
+        &[
+            (FRAME_MS, 4.0, 1.0),
+            (FRAME_MS, 40.0, 2.0),
+            (FRAME_MS, 90.0, 3.0),
+            (FRAME_MS, 150.0, 4.0),
+        ],
+        100,
+    );
+    idle(200);
+    assert_eq!(home.get_ranking_page(), 0, "a swipe right goes back");
 }

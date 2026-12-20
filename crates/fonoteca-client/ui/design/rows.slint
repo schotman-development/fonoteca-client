@@ -8,7 +8,7 @@ import { Exception, Ink } from "exceptions.slint";
 import { Icon } from "icon.slint";
 import { Button, ButtonKind, ButtonSize, Checkbox, Pressable } from "actions.slint";
 import { Form } from "overlays.slint";
-import { MediaTile, TileArtwork, TileForm, TileSummary } from "media.slint";
+import { MediaTile, PhoneTiles, TileArtwork, TileForm, TileSummary } from "media.slint";
 
 export enum RowState { default, hovered, playing, selected }
 export enum SortDirection { none, ascending, descending }
@@ -66,6 +66,8 @@ component RowCover inherits Rectangle {
     clip: true;
 
     Image {
+        width: parent.width;
+        height: parent.height;
         source: root.source;
         image-fit: cover;
     }
@@ -1359,7 +1361,7 @@ export component TileShelf inherits VerticalLayout {
             alignment: start;
             spacing: root.is-phone ? Theme.spacing-12 : Theme.spacing-23;
             for tile[index] in root.tiles: MediaTile {
-                min-width: root.is-phone ? Theme.size-184 : Theme.size-154;
+                min-width: root.is-phone ? PhoneTiles.side : Theme.size-154;
                 form: root.is-phone ? TileForm.phone-shelf : TileForm.desktop;
                 artwork: tile.is-folder ? TileArtwork.folder : tile.covers.length > 0 ? TileArtwork.mosaic : root.artwork;
                 title: tile.title;

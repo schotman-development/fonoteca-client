@@ -313,6 +313,16 @@ export component TileBadge inherits Rectangle {
 export enum TileArtwork { cover, person, mosaic, folder }
 export enum TileForm { desktop, phone-shelf, phone-grid }
 
+// What a phone's tiles measure: as many to a row as the page holds at about the design's width, and
+// that row filled to its edges, so a shelf never shows half a tile and a grid is never narrower than
+// its page. The app says how wide the row is.
+export global PhoneTiles {
+    in-out property <length> row-width: 2 * Theme.size-184 + Theme.spacing-12;
+    out property <length> gap: Theme.spacing-12;
+    out property <int> columns: max(2, floor((root.row-width + root.gap) / (Theme.size-184 + root.gap)));
+    out property <length> side: (root.row-width - (root.columns - 1) * root.gap) / root.columns;
+}
+
 // The one tile: artwork with a name and a line under it. Album, person, playlist and folder
 // tiles below only choose the artwork. Selection mode is `selectable`; a ticked tile is
 // `selected`. The whole tile is the hit area, as drawn.
@@ -346,7 +356,7 @@ export component MediaTile inherits Rectangle {
     private property <bool> pressed-long;
     private property <bool> wraps-title: root.wrap-title || root.artwork == TileArtwork.mosaic;
     private property <bool> is-round: root.artwork == TileArtwork.person;
-    private property <length> art-side: root.is-phone ? Theme.size-184 : Theme.size-154;
+    private property <length> art-side: root.is-phone ? PhoneTiles.side : Theme.size-154;
     private property <length> corner: root.is-round ? root.art-side / 2 : Theme.radius-8;
     // A round picture keeps its marks inside the circle's bounding corner.
     private property <length> inset: !root.is-round ? Theme.spacing-10 : root.is-phone ? Exception.round-inset-phone : Exception.round-inset-desktop;
@@ -545,7 +555,7 @@ export component SkeletonTile inherits Rectangle {
     in property <TileForm> form: TileForm.desktop;
 
     private property <bool> is-phone: root.form != TileForm.desktop;
-    private property <length> side: root.is-phone ? Theme.size-184 : Theme.size-154;
+    private property <length> side: root.is-phone ? PhoneTiles.side : Theme.size-154;
     private property <length> title-height: root.is-phone ? Theme.line-height-22 : Theme.line-height-21;
 
     preferred-width: root.side;
@@ -619,10 +629,10 @@ export component TileGrid inherits Rectangle {
     callback menu-clicked(int, length, length);
 
     private property <bool> is-phone: root.form != TileForm.desktop;
-    private property <length> tile-width: root.is-phone ? Theme.size-184 : Theme.size-154;
+    private property <length> tile-width: root.is-phone ? PhoneTiles.side : Theme.size-154;
     private property <length> column-gap: root.is-phone ? Theme.spacing-12 : Theme.spacing-23;
     private property <length> row-gap: root.is-phone ? Theme.spacing-20 : Theme.spacing-28;
-    private property <int> columns: max(1, floor((root.width + root.column-gap) / (root.tile-width + root.column-gap)));
+    private property <int> columns: root.is-phone ? PhoneTiles.columns : max(1, floor((root.width + root.column-gap) / (root.tile-width + root.column-gap)));
     private property <int> loading-rows: 4;
     private property <int> count: root.loading ? root.columns * root.loading-rows : root.tiles.length;
     private property <int> rows: ceil(root.count / root.columns);
@@ -769,7 +779,7 @@ export component GenreTile inherits Rectangle {
 
     private property <bool> is-phone: root.form == Form.phone;
 
-    preferred-width: root.is-phone ? Theme.size-184 : Exception.size-329;
+    preferred-width: root.is-phone ? PhoneTiles.side : Exception.size-329;
     preferred-height: root.is-phone ? Exception.size-103 : Exception.size-185;
     border-radius: Theme.radius-8;
     clip: true;

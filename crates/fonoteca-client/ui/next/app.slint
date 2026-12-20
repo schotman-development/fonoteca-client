@@ -8,6 +8,7 @@ import { ToastLayer } from "../design/screens/downloads-dialogs-toast/toast.slin
 import { Chrome } from "chrome.slint";
 import { SharedChrome } from "../design/frame.slint";
 import { Touch } from "../design/touch.slint";
+import { PhoneTiles } from "../design/media.slint";
 import { Route, Step } from "route.slint";
 import { Exception } from "../design/exceptions.slint";
 import { Routes } from "routes.slint";
@@ -71,6 +72,8 @@ export component AppWindow inherits Window {
     property <length> inset-bottom: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height) + root.extra-inset-vertical;
     property <length> usable-width: root.width - root.inset-left - root.inset-right;
     property <length> usable-height: root.height - root.inset-top - root.inset-bottom;
+    // A phone page keeps this margin at each side, and its tiles divide what is left between them.
+    changed usable-width => { PhoneTiles.row-width = self.usable-width - 2 * Theme.spacing-16; }
 
     // What a swipe in from a side may do, which the page's edges ask of the window.
     property <bool> can-go-back: Chrome.can-go-back;
@@ -102,7 +105,10 @@ export component AppWindow inherits Window {
         triggered => { root.focus-checked(); }
     }
 
-    init => { root.update-form(); }
+    init => {
+        root.update-form();
+        PhoneTiles.row-width = root.usable-width - 2 * Theme.spacing-16;
+    }
     changed width => { root.update-form(); }
 
     keys := FocusScope {

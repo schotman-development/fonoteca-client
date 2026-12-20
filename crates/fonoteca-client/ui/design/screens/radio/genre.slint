@@ -8,6 +8,7 @@ import { Form } from "../../overlays.slint";
 import { PageTitle } from "../../rows.slint";
 import { PlayingTrack } from "../albums.slint";
 import { CrumbPage } from "../genres-tags-folders/page.slint";
+import { PhoneTiles } from "../../media.slint";
 import { Station, StationGrid, SaveStationActions } from "parts.slint";
 
 export component RadioGenreScreen inherits PageSurface {
@@ -40,7 +41,7 @@ export component RadioGenreScreen inherits PageSurface {
     private property <bool> phone: root.form == Form.phone;
     // As many tiles as fit between the page's margins, two on a phone.
     private property <length> tile-column: Theme.size-154 + Theme.spacing-23;
-    private property <int> columns: root.phone ? 2 : max(1, floor((root.width - Exception.size-240 - Theme.spacing-1 - Margins.page - Margins.page + Theme.spacing-23) / root.tile-column));
+    private property <int> columns: root.phone ? PhoneTiles.columns : max(1, floor((root.width - Exception.size-240 - Theme.spacing-1 - Margins.page - Margins.page + Theme.spacing-23) / root.tile-column));
 
     page := CrumbPage {
         width: root.width;
