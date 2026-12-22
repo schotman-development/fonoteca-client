@@ -1,21 +1,22 @@
 // Client/Playlist, in both forms: one playlist's page, its record, its songs as a table of the
 // columns the reader picked (a list on the phone), or works with their movements under them.
-// Downloading, the menus of Play, More and one song, the add-to-playlist page of the phone, the
-// selection with its menu and the Rename and Delete dialogs are states of it. Composed from base
+// Downloading, the menus of Play, More and one song, the add-to-playlist page of the phone and
+// the Rename and Delete dialogs are states of it; what is picked is acted on from the app's bar. Composed from base
 // components and Theme tokens only.
 import { Margins } from "../../margins.slint";
 import { Theme } from "../../theme.slint";
 import { Exception } from "../../exceptions.slint";
 import { PageSurface, RecordHeader, RecordPicture, ServerState } from "../../chrome.slint";
-import { Form, MenuEntry, MenuEntryKind, SheetHeading, SelectionBar, SelectionOffer } from "../../overlays.slint";
+import { Form, MenuEntry, MenuEntryKind, SheetHeading } from "../../overlays.slint";
 import { RowState, ColumnsLine, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
 import { PlaylistsPage, PlayingTrack, MenuItem, ActionLines, ChoiceLines, HangingActions, PlaylistDialog, PlaylistDialogLayer, PlaylistActions, PlaylistColumn, PlaylistSong, SongList } from "parts.slint";
 import { Sheet } from "../../overlays.slint";
+import { PickList, Selecting } from "../../selection.slint";
 
 export { PlaylistDialog, PlayingTrack, PlaylistColumn, PlaylistSong }
 
-// Which menu is open: Play's, More's, one song's, or the selection's.
-export enum PlaylistMenu { none, play, more, song, selection }
+// Which menu is open: Play's, More's or one song's.
+export enum PlaylistMenu { none, play, more, song }
 
 export component PlaylistScreen inherits PageSurface {
     in property <Form> form <=> page.form;
@@ -43,10 +44,8 @@ export component PlaylistScreen inherits PageSurface {
     in property <[PlaylistSong]> songs;
     in property <bool> read-only;
     in property <bool> fixed;
-    in property <bool> selecting;
-    in property <string> selected-count;
     in property <PlaylistMenu> menu: PlaylistMenu.none;
-    // Where a desktop menu of a song or of the selection hangs; Play's and More's hang from their buttons.
+    // Where a desktop menu of a song hangs; Play's and More's hang from their buttons.
     in property <length> menu-x;
     in property <length> menu-y;
     // The song a song menu belongs to; a phone sheet names it above its lines.
@@ -68,8 +67,6 @@ export component PlaylistScreen inherits PageSurface {
     callback song-heart-clicked(int);
     callback song-menu-clicked(int);
     callback menu-dismissed();
-    callback selection-menu-clicked();
-    callback selection-cleared();
     callback play-next-clicked();
     callback add-to-queue-clicked();
     callback shuffle-now-clicked();
@@ -127,17 +124,9 @@ export component PlaylistScreen inherits PageSurface {
         { label: @tr("Download"), kind: MenuEntryKind.plain },
         { label: @tr("Select"), kind: MenuEntryKind.plain },
     ];
-    private property <[MenuItem]> selection-items: [
-        { label: @tr("Play now"), kind: MenuEntryKind.plain },
-        { label: @tr("Play next"), kind: MenuEntryKind.plain },
-        { label: @tr("Add to queue"), kind: MenuEntryKind.plain },
-        { label: @tr("Add to playlist"), kind: MenuEntryKind.submenu, submenu-open: root.submenu-line == 3 },
-        { label: @tr("Tags"), kind: MenuEntryKind.plain, hidden: !ServerState.has-tags },
-    ];
     private property <[MenuItem]> open-items: root.menu == PlaylistMenu.play ? root.play-items
         : root.menu == PlaylistMenu.more ? root.more-items
-        : root.menu == PlaylistMenu.song ? root.song-items
-        : root.selection-items;
+        : root.song-items;
     private property <length> open-x: root.menu == PlaylistMenu.play ? actions.play-x
         : root.menu == PlaylistMenu.more ? actions.more-x
         : root.menu-x;
@@ -174,13 +163,6 @@ export component PlaylistScreen inherits PageSurface {
             if index == 11 { root.tags-clicked(); }
             if index == 12 { root.download-song-clicked(); }
             if index == 13 { root.select-clicked(); }
-        }
-        if root.menu == PlaylistMenu.selection {
-            if index == 0 { root.play-now-clicked(); }
-            if index == 1 { root.play-next-clicked(); }
-            if index == 2 { root.add-to-queue-clicked(); }
-            if index == 3 { root.submenu-clicked(index); }
-            if index == 4 { root.tags-clicked(); }
         }
     }
 
@@ -233,6 +215,10 @@ export component PlaylistScreen inherits PageSurface {
             form: root.form;
             columns: root.columns;
             songs: root.songs;
+            pickable: true;
+            song-picked(index, range) => {
+                Selecting.picked(PickList.playlist-songs, 0, index, range);
+            }
             column-sorted(index) => {
                 root.column-sorted(index);
             }
@@ -245,22 +231,6 @@ export component PlaylistScreen inherits PageSurface {
             song-menu-clicked(index) => {
                 root.song-menu-clicked(index);
             }
-        }
-    }
-
-    // The bar sits above the player on a desktop and above the mini player on a phone.
-    if root.selecting: SelectionBar {
-        form: root.form;
-        offers: SelectionOffer.menu;
-        count: root.selected-count;
-        width: self.preferred-width;
-        x: (root.width - self.width) / 2 + (root.is-phone ? 0px : (Exception.size-240 + Theme.spacing-1) / 2);
-        y: root.height - self.height - (root.is-phone ? Theme.spacing-136 + Theme.spacing-16 : Exception.size-80 + Theme.spacing-24);
-        menu-clicked => {
-            root.selection-menu-clicked();
-        }
-        cleared => {
-            root.selection-cleared();
         }
     }
 

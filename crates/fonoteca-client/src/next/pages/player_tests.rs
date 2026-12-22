@@ -9,8 +9,8 @@ use slint::{ComponentHandle, LogicalPosition, Model, PhysicalSize, SharedString,
 
 use crate::next::start;
 use crate::next::ui::{
-    AppWindow, Chrome, LyricsContent, PlayerPage, PlayerSource, QueueEntryKind, QueueRowState,
-    Route, SharedChrome, Touch,
+    AppWindow, Chrome, LyricsContent, PickList, PlayerPage, PlayerSource, QueueEntryKind,
+    QueueRowState, Route, Selecting, SharedChrome, Touch,
 };
 
 const DESKTOP: PhysicalSize = PhysicalSize {
@@ -203,14 +203,15 @@ fn the_playback_screens_do_what_their_buttons_say() {
     let glass = place_of(&page, "Glass Orchard");
     page.invoke_menu_clicked(glass, 300.0);
     page.invoke_menu_picked(3);
-    page.invoke_entry_clicked(place_of(&page, "Copper Rain"));
-    assert_eq!(page.get_selection_label(), "2 selected");
+    let selecting = ui.global::<Selecting>();
+    selecting.invoke_picked(PickList::Queue, 0, place_of(&page, "Copper Rain"), false);
+    assert_eq!(selecting.get_count(), "2 selected");
     let marked = page.get_entries().row_data(glass as usize).unwrap();
     assert_eq!(marked.state, QueueRowState::Selected);
     page.invoke_selection_menu_clicked();
     photograph(&ui, "queue-selection");
     page.invoke_selection_remove_clicked();
-    assert_eq!(page.get_selection_label(), "");
+    assert_eq!(selecting.get_count(), "");
     assert!(!titles(&page).iter().any(|title| title == "Glass Orchard"));
     page.invoke_cleared();
     assert_eq!(titles(&page).len(), 2, "the heading and what plays");

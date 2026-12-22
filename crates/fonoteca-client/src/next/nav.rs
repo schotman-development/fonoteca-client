@@ -10,6 +10,7 @@ use crate::next::ctx::Ctx;
 use crate::next::feature::{Feature, Features};
 use crate::next::history::History;
 use crate::next::route::{Place, bottom_bar_destination, sidebar_destination, title, trail};
+use crate::next::selection_bar;
 use crate::next::ui::{AppWindow, Chrome, Form, OnboardingPage, Route, SharedChrome, Step, Touch};
 
 pub struct Nav {
@@ -43,6 +44,9 @@ impl Nav {
             self.leave(ctx, &under);
         }
         *self.history.borrow_mut() = History::starting_at(place.clone());
+        // What was picked may not be in the library signed in to now.
+        ctx.selection.borrow_mut().clear();
+        selection_bar::show_bar(ctx);
         self.arrive(ctx, &place);
     }
 
@@ -61,6 +65,18 @@ impl Nav {
         for place in under.iter().chain([&shown]) {
             if let Some(feature) = self.feature_of(place.route) {
                 feature.enter(ctx, place);
+            }
+        }
+    }
+
+    /// Has the page shown, and one under a panel, draw again what they hold, as after the
+    /// selection changed.
+    pub fn redraw(&self, ctx: &Ctx) {
+        let shown = self.history.borrow().current().route;
+        let under = self.under.borrow().as_ref().map(|under| under.route);
+        for route in under.into_iter().chain([shown]) {
+            if let Some(feature) = self.feature_of(route) {
+                feature.redraw(ctx);
             }
         }
     }
@@ -118,7 +134,7 @@ impl Nav {
         let closed = self
             .feature_of(route)
             .is_some_and(|feature| feature.close_overlay(ctx, route));
-        if !closed {
+        if !closed && !selection_bar::clear(ctx) {
             self.back(ctx);
         }
     }

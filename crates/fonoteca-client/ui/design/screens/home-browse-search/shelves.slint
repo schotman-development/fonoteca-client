@@ -19,6 +19,7 @@ export struct RankingEntry {
     detail: string,
     plays: string,
     cover: image,
+    selected: bool,
 }
 
 export component BannerShelf inherits VerticalLayout {
@@ -67,7 +68,11 @@ export component RankingColumn inherits VerticalLayout {
     in property <[RankingEntry]> entries;
     in property <RankedPicture> picture: RankedPicture.none;
     in property <bool> two-lines;
+    // Whether its rows can be picked into the selection.
+    in property <bool> pickable;
     callback entry-clicked(int);
+    // A row was picked; with true, a range up to it.
+    callback entry-picked(int, bool);
 
     private property <bool> is-phone: root.form == Form.phone;
 
@@ -98,6 +103,11 @@ export component RankingColumn inherits VerticalLayout {
         detail: entry.detail;
         plays: entry.plays;
         cover: entry.cover;
+        selected: entry.selected;
+        pickable: root.pickable;
+        chosen(range) => {
+            root.entry-picked(index, range);
+        }
         clicked => {
             root.entry-clicked(index);
         }

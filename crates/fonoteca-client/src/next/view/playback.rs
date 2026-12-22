@@ -10,27 +10,32 @@ use crate::play::{PREVIOUS_SHOWN, QUEUE_SHOWN, queue_entry, seconds_after};
 use crate::queue::{Queue, Row, Shape};
 use crate::{browse, lyrics, queue_drag};
 
-/// Songs of the queue picked by the person, remembered with the first one's id so that a queue
-/// that changed under them is noticed.
-#[derive(Clone, PartialEq, Debug)]
+/// Songs of the queue picked by the person, remembered with their ids so that a queue that changed
+/// under them is noticed.
+#[derive(Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Picked {
     pub songs: Range<usize>,
-    id: String,
+    ids: Vec<String>,
 }
 
 impl Picked {
     fn at(queue: &Queue, songs: Range<usize>) -> Self {
-        let id = queue
-            .get(songs.start)
-            .map_or_else(String::new, |song| song.id.clone());
-        Self { songs, id }
+        let ids = Self::ids_at(queue, &songs);
+        Self { songs, ids }
     }
 
+    fn ids_at(queue: &Queue, songs: &Range<usize>) -> Vec<String> {
+        songs
+            .clone()
+            .filter_map(|at| queue.get(at))
+            .map(|song| song.id.clone())
+            .collect()
+    }
+
+    /// Whether every song picked is still where it was: a work's row loses its pick when one of
+    /// its movements goes, not only its first.
     pub fn is_still_in(&self, queue: &Queue) -> bool {
-        self.songs.end <= queue.len()
-            && queue
-                .get(self.songs.start)
-                .is_some_and(|song| song.id == self.id)
+        self.songs.end <= queue.len() && Self::ids_at(queue, &self.songs) == self.ids
     }
 }
 
@@ -311,15 +316,6 @@ pub const SELECTION_ACTIONS: [Action; 5] = [
     Action::Tags,
 ];
 
-/// Empty when nothing is selected, which is what hides the selection bar.
-pub fn selection_label(selected: usize) -> String {
-    if selected == 0 {
-        String::new()
-    } else {
-        format!("{selected} selected")
-    }
-}
-
 #[derive(Clone, PartialEq, Debug)]
 pub enum Words {
     Looking,
@@ -585,6 +581,14 @@ mod tests {
     }
 
     #[test]
+    fn a_picked_row_is_gone_once_any_of_its_songs_is() {
+        let queue = Queue::new(["a", "b", "c", "d"].map(song).to_vec());
+        let picked = Picked::at(&queue, 0..3);
+        assert!(picked.is_still_in(&queue));
+        assert!(!picked.is_still_in(&Queue::new(["a", "c", "d"].map(song).to_vec())));
+    }
+
+    #[test]
     fn a_dragged_row_lands_in_the_gap_it_was_carried_to() {
         let shown = queue_lines(&plain_queue(), Some(0), &[], AT_SONG_END);
         assert_eq!(shown.drop_slot(1, 0.2), None);
@@ -607,8 +611,6 @@ mod tests {
             row_actions(LineState::Default, true, false),
             [Action::PlayNow, Action::Select, Action::Remove]
         );
-        assert_eq!(selection_label(0), "");
-        assert_eq!(selection_label(2), "2 selected");
     }
 
     fn lyrics_list(json: &str) -> LyricsList {

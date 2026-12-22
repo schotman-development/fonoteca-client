@@ -7,6 +7,7 @@ import { Form } from "../../overlays.slint";
 import { RowState, CompositionRow, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
 import { Shell } from "../home-browse-search/shell.slint";
 import { PageScroll } from "../../scroll.slint";
+import { PickList, Selecting } from "../../selection.slint";
 
 export struct ComposerWork {
     title: string,
@@ -68,6 +69,10 @@ export component ComposerScreen inherits Shell {
                         albums: work.albums;
                         cover: work.cover;
                         striped: work.striped;
+                        pickable: true;
+                        chosen(range) => {
+                            Selecting.picked(PickList.composer-works, 0, index, range);
+                        }
                         clicked => {
                             root.work-clicked(index);
                         }
@@ -80,6 +85,11 @@ export component ComposerScreen inherits Shell {
                         detail: work.detail;
                         cover: work.cover;
                         striped: work.striped;
+                        selected: work.state == RowState.selected;
+                        pickable: true;
+                        chosen(range) => {
+                            Selecting.picked(PickList.composer-works, 0, index, range);
+                        }
                         clicked => {
                             root.work-clicked(index);
                         }

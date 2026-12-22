@@ -7,9 +7,11 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
+use crate::next::pages::shared::row_state;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::Place;
-use crate::next::ui::{AppWindow, CompositionPage, PerformanceEntry, Route, RowState};
+use crate::next::selection::Pick;
+use crate::next::ui::{AppWindow, CompositionPage, PerformanceEntry, PickList, Route};
 use crate::next::view::composition::{self, Shown};
 
 pub struct CompositionDetail {
@@ -26,6 +28,8 @@ impl CompositionDetail {
 
 #[derive(Default)]
 struct Page {
+    /// The work shown, whose recordings the performances are.
+    work: RefCell<String>,
     shown: RefCell<Option<Shown>>,
     performances: Rc<VecModel<PerformanceEntry>>,
     covers: Covers,
@@ -71,7 +75,12 @@ impl Feature for CompositionDetail {
             ctx.show_error("No composition was chosen.");
             return;
         };
+        self.page.work.replace(id.clone());
         self.page.load(ctx, id);
+    }
+
+    fn redraw(&self, ctx: &Ctx) {
+        self.page.show(ctx);
     }
 
     fn leave(&self, ctx: &Ctx, _route: Route) {
@@ -118,11 +127,27 @@ impl Page {
             global.set_cover(Default::default());
             return;
         };
+        let work = self.work.borrow();
+        let picks = shown
+            .performances
+            .iter()
+            .map(|performance| {
+                vec![Pick::Recording {
+                    work: work.clone(),
+                    album: performance.album_id.clone(),
+                }]
+            })
+            .collect();
+        let marks = ctx
+            .selection
+            .borrow_mut()
+            .marks(PickList::CompositionPerformances, 0, picks);
         self.performances.set_vec(
             shown
                 .performances
                 .iter()
-                .map(|performance| PerformanceEntry {
+                .zip(marks)
+                .map(|(performance, selected)| PerformanceEntry {
                     album: performance.album.as_str().into(),
                     performers: performance.performers.as_str().into(),
                     performed: performance.performed.as_str().into(),
@@ -130,7 +155,7 @@ impl Page {
                     year: performance.year.as_str().into(),
                     length: performance.length.as_str().into(),
                     cover: self.covers.image(&performance.cover),
-                    state: RowState::Default,
+                    state: row_state(selected),
                     striped: performance.is_striped,
                 })
                 .collect::<Vec<_>>(),

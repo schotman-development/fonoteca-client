@@ -6,7 +6,7 @@ import { PageScroll } from "../../scroll.slint";
 import { Theme } from "../../theme.slint";
 import { Exception, Ink } from "../../exceptions.slint";
 import { PageSurface, PanelSurface, VerticalRule } from "../../chrome.slint";
-import { Form, MenuEntry, MenuEntryKind, SelectionBar, SelectionOffer, SheetHandle } from "../../overlays.slint";
+import { Form, MenuEntry, MenuEntryKind, SelectionBar, SheetHandle } from "../../overlays.slint";
 import { QueueRowKind, QueueRowState, QueueRow, QueueMovementRow, QueueHeading, QueuePanelHeader, QueueInsertionLine, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
 import { Cover } from "../../media.slint";
 import { PhoneSheetBar } from "../../player.slint";
@@ -14,6 +14,7 @@ import { Shell } from "../home-browse-search/shell.slint";
 import { PlayingTrack } from "../albums.slint";
 import { FloatingMenu, Panel, Scrim } from "../../overlays.slint";
 import { Sheet } from "../../overlays.slint";
+import { PickList, Selecting } from "../../selection.slint";
 
 export enum QueueEntryKind { heading, song, work, movement, more }
 
@@ -90,6 +91,8 @@ component QueueLine inherits VerticalLayout {
     in property <QueueEntry> entry;
     in property <bool> is-dragged;
     in property <bool> is-dropped-before;
+    // With whether Shift held it, for a range.
+    callback chosen(bool);
     callback entry-clicked();
     callback menu-clicked(length);
     callback toggle-clicked();
@@ -115,6 +118,10 @@ component QueueLine inherits VerticalLayout {
         title: root.entry.title;
         details: root.entry.details;
         cover: root.entry.cover;
+        pickable: true;
+        chosen(range) => {
+            root.chosen(range);
+        }
         clicked => {
             root.entry-clicked();
         }
@@ -180,6 +187,9 @@ component QueueList inherits VerticalLayout {
             entry: entry;
             is-dragged: root.dragged == index;
             is-dropped-before: root.drop-before == index;
+            chosen(range) => {
+                Selecting.picked(PickList.queue, 0, index, range);
+            }
             entry-clicked => {
                 root.entry-clicked(index);
             }
@@ -207,6 +217,9 @@ component QueueList inherits VerticalLayout {
             entry: entry;
             is-dragged: root.dragged == index;
             is-dropped-before: root.drop-before == index;
+            chosen(range) => {
+                Selecting.picked(PickList.queue, 0, index, range);
+            }
             entry-clicked => {
                 root.entry-clicked(index);
             }
@@ -322,7 +335,6 @@ export component QueueScreen inherits PageSurface {
     in property <bool> can-go-forward;
 
     // Selecting: the bar says how much is selected, and its own menu opens over it.
-    in property <string> selection-label;
     in property <bool> selection-menu-open;
     in property <[QueueMenuEntry]> selection-menu-entries;
 
@@ -343,7 +355,7 @@ export component QueueScreen inherits PageSurface {
 
     private property <bool> phone: root.form == Form.phone;
     private property <bool> menu-open: root.menu-index >= 0;
-    private property <bool> selecting: root.selection-label != "";
+    private property <bool> selecting: Selecting.count != "";
     private property <length> desktop-panel-width: Exception.size-420;
     private property <length> desktop-panel-x: root.width - root.desktop-panel-width;
     private property <length> selection-bar-y: root.height - Exception.size-80 - Theme.size-48 - Theme.spacing-24;
@@ -475,8 +487,8 @@ export component QueueScreen inherits PageSurface {
 
     if root.selecting: SelectionBar {
         form: root.form;
-        offers: SelectionOffer.remove-and-menu;
-        count: root.selection-label;
+        offers: Selecting.offers;
+        count: Selecting.count;
         width: root.phone ? Exception.size-312 : Exception.size-272;
         x: root.phone ? (root.width - self.width) / 2 : root.desktop-panel-x + (root.desktop-panel-width - self.width) / 2;
         y: root.phone ? root.height - self.height - Theme.spacing-24 : root.selection-bar-y;

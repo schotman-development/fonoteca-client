@@ -9,6 +9,7 @@ import { Icon } from "icon.slint";
 import { Button, ButtonKind, ButtonSize, Checkbox, Pressable } from "actions.slint";
 import { Form } from "overlays.slint";
 import { MediaTile, PhoneTiles, TileArtwork, TileForm, TileSummary } from "media.slint";
+import { PickGesture, Selecting } from "selection.slint";
 
 export enum RowState { default, hovered, playing, selected }
 export enum SortDirection { none, ascending, descending }
@@ -93,8 +94,14 @@ component RowBase inherits Rectangle {
     in property <length> corner: Theme.radius-8;
     in property <string> label;
     in property <bool> selected;
+    // A row of something that can be picked: a right-click, a long press, the Menu key, Shift+F10,
+    // a Shift-click and a Ctrl-click pick it, and so does a click while `selecting`.
+    in property <bool> pickable;
+    in property <bool> selecting: root.pickable && Selecting.open;
     out property <bool> pointer-over: touch.has-hover;
     callback clicked();
+    // With true, every row from the one picked before it is picked too.
+    callback chosen(bool);
     border-radius: root.corner;
     background: root.fill;
     accessible-role: list-item;
@@ -106,9 +113,27 @@ component RowBase inherits Rectangle {
 
     touch := TouchArea {
         clicked => {
-            root.clicked();
+            gesture.click();
+        }
+        pointer-event(event) => {
+            gesture.pointer(event);
+        }
+        moved => {
+            gesture.moved(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
         }
         @children
+    }
+    gesture := PickGesture {
+        width: root.width;
+        height: root.height;
+        pickable: root.pickable;
+        selecting: root.selecting;
+        chosen(range) => {
+            root.chosen(range);
+        }
+        clicked => {
+            root.clicked();
+        }
     }
 }
 
@@ -1061,9 +1086,9 @@ export component QueueRow inherits RowBase {
     callback grip-moved(length);
     callback grip-released();
     private property <bool> phone: root.form == Form.phone;
-    private property <bool> selecting: root.shown == QueueRowState.selectable || root.shown == QueueRowState.selected;
+    private property <bool> marks-shown: root.shown == QueueRowState.selectable || root.shown == QueueRowState.selected;
     private property <bool> menu-offered: root.phone && root.kind == QueueRowKind.song ? root.shown == QueueRowState.default || root.shown == QueueRowState.hovered || root.shown == QueueRowState.playing : root.shown == QueueRowState.hovered;
-    private property <bool> grip-offered: root.phone ? root.shown != QueueRowState.playing : root.shown == QueueRowState.hovered || root.shown == QueueRowState.lifted || root.selecting;
+    private property <bool> grip-offered: root.phone ? root.shown != QueueRowState.playing : root.shown == QueueRowState.hovered || root.shown == QueueRowState.lifted || root.marks-shown;
     private property <length> artwork-side: root.phone ? Theme.size-48 : Theme.size-40;
     min-height: root.phone ? Theme.size-64 : Theme.size-56;
     preferred-height: max(root.min-height, content.preferred-height);
@@ -1079,7 +1104,7 @@ export component QueueRow inherits RowBase {
         padding-bottom: Theme.spacing-8;
         padding-left: root.phone ? Theme.spacing-16 : Theme.spacing-12;
         spacing: Theme.spacing-12;
-        if root.selecting: Middle {
+        if root.marks-shown: Middle {
             QueueSelectMark {
                 form: root.form;
                 chosen: root.shown == QueueRowState.selected;
@@ -1324,7 +1349,11 @@ export component TileShelf inherits VerticalLayout {
     in property <bool> has-see-all;
     in property <bool> has-refresh;
     in property <bool> has-arrows;
+    // Whether its tiles can be picked into the selection.
+    in property <bool> pickable;
     callback tile-clicked(int);
+    // A tile was picked; with true, a range up to it.
+    callback tile-picked(int, bool);
     callback see-all-clicked();
     callback refresh-clicked();
     // The tile and where its menu button is on the window, so the glue can hang the menu from it.
@@ -1372,8 +1401,13 @@ export component TileShelf inherits VerticalLayout {
                 icon-name: tile.icon-name;
                 has-badge: tile.has-badge;
                 badge: tile.badge;
+                pickable: root.pickable;
+                selected: tile.selected;
                 clicked => {
                     root.tile-clicked(index);
+                }
+                chosen(range) => {
+                    root.tile-picked(index, range);
                 }
                 menu-clicked => {
                     root.menu-clicked(index, self.absolute-position.x + self.width - Theme.spacing-10 - Exception.menu-size, self.absolute-position.y + self.min-width - Theme.spacing-10 + Theme.spacing-4);

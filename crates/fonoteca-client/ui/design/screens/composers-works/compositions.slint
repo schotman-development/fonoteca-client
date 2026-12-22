@@ -10,6 +10,7 @@ import { RowState, SortDirection, ColumnAlign, TableHeader, ColumnHeading, Table
 import { PhoneFiltersLine } from "../../phone-filters.slint";
 import { Shell } from "../home-browse-search/shell.slint";
 import { PageScroll } from "../../scroll.slint";
+import { PickList, Selecting } from "../../selection.slint";
 
 // A column of the table; the first is the title's, which carries the cover.
 export struct CompositionColumn {
@@ -134,6 +135,10 @@ export component CompositionsScreen inherits Shell {
                     loved: entry.loved;
                     title-column-width: root.columns[0].width;
                     striped: entry.striped;
+                    pickable: true;
+                    chosen(range) => {
+                        Selecting.picked(PickList.compositions, 0, index, range);
+                    }
                     clicked => {
                         root.composition-clicked(index);
                     }
@@ -165,6 +170,11 @@ export component CompositionsScreen inherits Shell {
                     loved: entry.loved;
                     cover: entry.cover;
                     striped: entry.striped;
+                    selected: entry.state == RowState.selected;
+                    pickable: true;
+                    chosen(range) => {
+                        Selecting.picked(PickList.compositions, 0, index, range);
+                    }
                     clicked => {
                         root.composition-clicked(index);
                     }

@@ -14,9 +14,10 @@ use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::songs::toggle_loved;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::Place;
+use crate::next::selection::Pick;
 use crate::next::song_menu::{self, About};
 use crate::next::source::history::Listen;
-use crate::next::ui::{AppWindow, HistoryEntry, HistoryPage, Route};
+use crate::next::ui::{AppWindow, HistoryEntry, HistoryPage, PickList, Route};
 use crate::next::view::history;
 
 pub struct History {
@@ -101,6 +102,10 @@ impl Feature for History {
         self.page.load(ctx);
     }
 
+    fn redraw(&self, ctx: &Ctx) {
+        self.page.show(ctx);
+    }
+
     fn leave(&self, _ctx: &Ctx, _route: Route) {
         self.page.generation.set(self.page.generation.get() + 1);
         self.page.number.set(0);
@@ -157,15 +162,32 @@ impl Page {
             .duration_since(UNIX_EPOCH)
             .map_or(0, |since| since.as_secs() as i64);
         let shown = history::build(&self.listens.borrow(), self.number.get(), now);
-        global.set_entries(model_of(shown.entries.iter().map(|entry| HistoryEntry {
-            title: entry.title.as_str().into(),
-            artist: entry.artist.as_str().into(),
-            album: entry.album.as_str().into(),
-            when: entry.when.as_str().into(),
-            cover: self.covers.image(Path::new(&entry.cover)),
-            in_library: entry.in_library,
-            loved: entry.is_loved,
-        })));
+        // A listen from elsewhere of a song the library does not hold cannot be picked.
+        let picks = self
+            .shown()
+            .iter()
+            .map(|listen| match listen.in_library {
+                true => vec![Pick::song(&listen.song)],
+                false => Vec::new(),
+            })
+            .collect();
+        let marks = ctx
+            .selection
+            .borrow_mut()
+            .marks(PickList::History, 0, picks);
+        let marks = marks.into_iter().chain(std::iter::repeat(false));
+        global.set_entries(model_of(shown.entries.iter().zip(marks).map(
+            |(entry, selected)| HistoryEntry {
+                selected,
+                title: entry.title.as_str().into(),
+                artist: entry.artist.as_str().into(),
+                album: entry.album.as_str().into(),
+                when: entry.when.as_str().into(),
+                cover: self.covers.image(Path::new(&entry.cover)),
+                in_library: entry.in_library,
+                loved: entry.is_loved,
+            },
+        )));
         global.set_has_previous_page(shown.has_previous);
         global.set_has_next_page(shown.has_next);
     }

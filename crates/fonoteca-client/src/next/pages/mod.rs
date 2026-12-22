@@ -49,6 +49,8 @@ mod search;
 #[cfg(test)]
 mod search_tests;
 #[cfg(test)]
+mod selection_tests;
+#[cfg(test)]
 mod server_state_tests;
 mod settings;
 #[cfg(test)]

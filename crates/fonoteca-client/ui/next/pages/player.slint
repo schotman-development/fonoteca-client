@@ -20,7 +20,6 @@ export global PlayerPage {
     in property <int> menu-index: -1;
     in property <[QueueMenuEntry]> menu-entries;
     in property <length> menu-y;
-    in property <string> selection-label;
     in property <bool> selection-menu-open;
     in property <[QueueMenuEntry]> selection-menu-entries;
 
@@ -113,7 +112,6 @@ export component QueueRoute inherits QueueScreen {
     menu-index: PlayerPage.menu-index;
     menu-entries: PlayerPage.menu-entries;
     menu-y: PlayerPage.menu-y;
-    selection-label: PlayerPage.selection-label;
     selection-menu-open: PlayerPage.selection-menu-open;
     selection-menu-entries: PlayerPage.selection-menu-entries;
 

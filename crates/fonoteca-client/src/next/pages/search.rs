@@ -14,15 +14,15 @@ use crate::next::menu::{Line, Menu};
 use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::Place;
+use crate::next::selection::Pick;
 use crate::next::song_menu::{self, About};
 use crate::next::source::SourceError;
 use crate::next::ui::{
-    AppWindow, CompositionResult, Route, SearchPage, SearchSection, SharedChrome, TileSummary,
-    TrackResult,
+    AppWindow, CompositionResult, PickList, Route, SearchPage, SearchSection, SharedChrome,
+    TileSummary, TrackResult,
 };
 use crate::next::view::radio::{self, ShownStation, Stations};
 use crate::next::view::search::{self, Found, Shown};
-use crate::next::view::tile::Tile;
 use crate::radio::Station as Tuned;
 
 pub struct Search {
@@ -181,6 +181,10 @@ impl Feature for Search {
         self.page.search(ctx, typed.as_str());
     }
 
+    fn redraw(&self, ctx: &Ctx) {
+        self.page.show(ctx);
+    }
+
     fn leave(&self, _ctx: &Ctx, _route: Route) {
         self.page.typing.stop();
         self.page.generation.set(self.page.generation.get() + 1);
@@ -265,31 +269,59 @@ impl Page {
         let mut results = self.results.borrow_mut();
         results.shown = search::build(&results.found, &self.query.borrow());
         let shown = &results.shown;
-        page.set_artists(self.tiles(&shown.artists));
-        page.set_albums(self.tiles(&shown.albums));
-        page.set_composers(self.tiles(&shown.composers));
-        page.set_playlist_results(self.tiles(&shown.playlists));
-        page.set_tracks(model_of(shown.tracks.iter().map(|track| TrackResult {
-            title: track.title.as_str().into(),
-            artists: track.artists.as_str().into(),
-            length: track.length.as_str().into(),
-            cover: self.covers.image(track.cover.as_ref()),
-            loved: track.is_loved,
-        })));
-        page.set_compositions(model_of(shown.compositions.iter().map(|work| {
-            CompositionResult {
+        let covers = &self.covers;
+        let tiles = |section, tiles, pick| {
+            covers.picked(ctx, (PickList::SearchTiles, section), tiles, pick)
+        };
+        page.set_artists(tiles(0, &shown.artists, Pick::Artist));
+        page.set_albums(tiles(1, &shown.albums, Pick::Album));
+        page.set_composers(tiles(2, &shown.composers, Pick::Composer));
+        page.set_playlist_results(tiles(3, &shown.playlists, Pick::Playlist));
+        let songs = results
+            .found
+            .server
+            .as_ref()
+            .map_or(&[][..], |server| &server.song[..]);
+        let picks = songs
+            .iter()
+            .take(shown.tracks.len())
+            .map(|song| vec![Pick::song(song)])
+            .collect();
+        let works = shown
+            .compositions
+            .iter()
+            .map(|work| vec![Pick::Work(work.id.clone())])
+            .collect();
+        let (track_marks, work_marks) = {
+            let mut selection = ctx.selection.borrow_mut();
+            (
+                selection.marks(PickList::SearchTracks, 0, picks),
+                selection.marks(PickList::SearchCompositions, 0, works),
+            )
+        };
+        // A track the server's answer no longer holds is drawn, but not marked.
+        let track_marks = track_marks.into_iter().chain(std::iter::repeat(false));
+        page.set_tracks(model_of(shown.tracks.iter().zip(track_marks).map(
+            |(track, selected)| TrackResult {
+                selected,
+                title: track.title.as_str().into(),
+                artists: track.artists.as_str().into(),
+                length: track.length.as_str().into(),
+                cover: self.covers.image(track.cover.as_ref()),
+                loved: track.is_loved,
+            },
+        )));
+        page.set_compositions(model_of(shown.compositions.iter().zip(work_marks).map(
+            |(work, selected)| CompositionResult {
+                selected,
                 title: work.title.as_str().into(),
                 detail: work.detail.as_str().into(),
                 cover: self.covers.image(work.cover.as_ref()),
                 loved: work.is_loved,
-            }
-        })));
+            },
+        )));
         page.set_saved_stations(self.station_tiles(&results.saved));
         page.set_radio_directory(self.station_tiles(&results.directory));
-    }
-
-    fn tiles(&self, tiles: &[Tile]) -> ModelRc<TileSummary> {
-        model_of(tiles.iter().map(|tile| self.covers.summary(tile)))
     }
 
     fn station_tiles(&self, stations: &[ShownStation]) -> ModelRc<TileSummary> {

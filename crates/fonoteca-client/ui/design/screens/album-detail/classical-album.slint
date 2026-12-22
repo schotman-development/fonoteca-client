@@ -6,6 +6,7 @@ import { PageSurface, RecordHeader, RecordPicture } from "../../chrome.slint";
 import { Form } from "../../overlays.slint";
 import { PlayingTrack } from "../albums.slint";
 import { AlbumEntry, DetailPage, AlbumActions, EntryList } from "parts.slint";
+import { PickList, Selecting } from "../../selection.slint";
 
 export component ClassicalAlbumScreen inherits PageSurface {
     in property <Form> form;
@@ -81,6 +82,10 @@ export component ClassicalAlbumScreen inherits PageSurface {
             }
         }
         EntryList {
+            pickable: true;
+            entry-picked(index, range) => {
+                Selecting.picked(PickList.album-entries, 0, index, range);
+            }
             padding-left: root.is-phone ? 0px : Margins.table;
             padding-right: root.is-phone ? 0px : Margins.table;
             padding-bottom: Theme.spacing-24;

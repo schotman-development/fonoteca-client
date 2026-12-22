@@ -8,9 +8,11 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
+use crate::next::pages::shared::row_state;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::Place;
-use crate::next::ui::{AppWindow, DownloadedSong, DownloadsPage, Route, TileSummary};
+use crate::next::selection::Pick;
+use crate::next::ui::{AppWindow, DownloadedSong, DownloadsPage, PickList, Route, TileSummary};
 use crate::next::view::downloads::{self, Shelves};
 use crate::offline::Item;
 
@@ -118,12 +120,28 @@ impl Feature for Downloads {
         self.page.ask(ctx, None);
     }
 
+    fn redraw(&self, ctx: &Ctx) {
+        self.page.draw(ctx);
+    }
+
     fn close_overlay(&self, ctx: &Ctx, _route: Route) -> bool {
         let is_asking = self.page.asked.borrow().is_some();
         if is_asking {
             self.page.ask(ctx, None);
         }
         is_asking
+    }
+}
+
+/// What a kept tile stands for in the selection: its album or playlist.
+fn pick_of(place: &Place) -> Vec<Pick> {
+    let Some(id) = place.subject.clone() else {
+        return Vec::new();
+    };
+    match place.route {
+        Route::Album | Route::ClassicalAlbum => vec![Pick::Album(id)],
+        Route::Playlist => vec![Pick::Playlist(id)],
+        _ => Vec::new(),
     }
 }
 
@@ -141,21 +159,47 @@ impl Page {
                 return;
             }
             match answer {
-                Ok(items) => page.show(items),
+                Ok(items) => page.show(&ctx, items),
                 Err(error) => ctx.show_error(&error.to_string()),
             }
         })
         .expect("the event loop is running when downloads are asked for");
     }
 
-    fn show(&self, items: Vec<Item>) {
-        let shelves = downloads::build(&items);
+    fn show(&self, ctx: &Ctx, items: Vec<Item>) {
+        *self.shelves.borrow_mut() = downloads::build(&items);
+        *self.items.borrow_mut() = items;
+        self.draw(ctx);
+    }
+
+    fn draw(&self, ctx: &Ctx) {
+        let shelves = self.shelves.borrow();
+        let albums = shelves
+            .tiles
+            .iter()
+            .map(|tile| pick_of(&tile.place))
+            .collect();
+        let songs = shelves
+            .songs
+            .iter()
+            .map(|kept| vec![Pick::song(&kept.song)])
+            .collect();
+        let (album_marks, song_marks) = {
+            let mut selection = ctx.selection.borrow_mut();
+            (
+                selection.marks(PickList::DownloadsAlbums, 0, albums),
+                selection.marks(PickList::DownloadsSongs, 0, songs),
+            )
+        };
         self.tiles.set_vec(
             shelves
                 .tiles
                 .iter()
-                .map(|tile| {
-                    self.covers
+                .zip(album_marks)
+                .map(|(tile, selected)| TileSummary {
+                    selected,
+                    ..self
+                        .covers
                         .tile(&tile.title, &tile.detail, Path::new(&tile.cover))
                 })
                 .collect::<Vec<_>>(),
@@ -164,18 +208,17 @@ impl Page {
             shelves
                 .songs
                 .iter()
-                .map(|song| DownloadedSong {
+                .zip(song_marks)
+                .map(|(song, selected)| DownloadedSong {
+                    state: row_state(selected),
                     title: song.title.as_str().into(),
                     artist: song.artist.as_str().into(),
                     length: song.length.as_str().into(),
                     cover: self.covers.image(Path::new(&song.cover)),
                     loved: song.song.starred.is_some(),
-                    ..Default::default()
                 })
                 .collect::<Vec<_>>(),
         );
-        *self.items.borrow_mut() = items;
-        *self.shelves.borrow_mut() = shelves;
     }
 
     /// Plays the kept songs, starting with the one pressed.

@@ -10,6 +10,17 @@ pub mod tile;
 
 use slint::{Model, ModelRc, VecModel};
 
+use crate::next::ui::RowState;
+
+/// How a row shows whether it is picked.
+pub fn row_state(is_selected: bool) -> RowState {
+    if is_selected {
+        RowState::Selected
+    } else {
+        RowState::Default
+    }
+}
+
 /// A model of rows that are set once and never changed.
 pub fn model_of<Row: Clone + 'static>(rows: impl Iterator<Item = Row>) -> ModelRc<Row> {
     ModelRc::new(VecModel::from(rows.collect::<Vec<_>>()))

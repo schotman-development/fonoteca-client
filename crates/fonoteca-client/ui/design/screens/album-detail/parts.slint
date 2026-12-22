@@ -152,7 +152,11 @@ export component AlbumActions inherits HorizontalLayout {
 export component EntryList inherits VerticalLayout {
     in property <Form> form;
     in property <[AlbumEntry]> entries;
+    // Whether its songs and works can be picked into the selection.
+    in property <bool> pickable;
     callback entry-clicked(int);
+    // A song or work was picked; with true, a range up to it.
+    callback entry-picked(int, bool);
     callback heart-clicked(int);
     callback menu-clicked(int);
 
@@ -167,6 +171,10 @@ export component EntryList inherits VerticalLayout {
             credits: entry.credits;
             performed: entry.performed;
             length: entry.length;
+            pickable: root.pickable;
+            chosen(range) => {
+                root.entry-picked(index, range);
+            }
             clicked => {
                 root.entry-clicked(index);
             }
@@ -181,6 +189,10 @@ export component EntryList inherits VerticalLayout {
             length: entry.length;
             loved: entry.loved;
             striped: entry.striped;
+            pickable: root.pickable;
+            chosen(range) => {
+                root.entry-picked(index, range);
+            }
             clicked => {
                 root.entry-clicked(index);
             }
@@ -194,11 +206,16 @@ export component EntryList inherits VerticalLayout {
         if !entry.is-work && root.is-phone: PhoneListRow {
             lead: PhoneLead.number;
             playing: entry.state == RowState.playing;
+            selected: entry.state == RowState.selected;
             position: entry.position;
             title: entry.title;
             note: entry.length;
             loved: entry.loved;
             striped: entry.striped;
+            pickable: root.pickable;
+            chosen(range) => {
+                root.entry-picked(index, range);
+            }
             clicked => {
                 root.entry-clicked(index);
             }

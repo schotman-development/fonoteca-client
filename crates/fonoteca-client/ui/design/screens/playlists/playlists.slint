@@ -6,11 +6,12 @@ import { Margins } from "../../margins.slint";
 import { Theme } from "../../theme.slint";
 import { Exception } from "../../exceptions.slint";
 import { PageSurface, EmptyState, PlaylistTitleControls, ServerState } from "../../chrome.slint";
-import { Form, MenuEntry, MenuEntryKind, SelectionBar, SelectionOffer } from "../../overlays.slint";
+import { Form, MenuEntry, MenuEntryKind } from "../../overlays.slint";
 import { PageTitle, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
 import { TileGrid, TileSummary, TileForm } from "../../media.slint";
 import { PlaylistsPage, PlayingTrack, MenuItem, ActionLines, ChoiceLines, HangingActions, PlaylistDialog, PlaylistDialogLayer } from "parts.slint";
 import { Sheet } from "../../overlays.slint";
+import { PickList, Selecting } from "../../selection.slint";
 
 export { TileSummary, PlaylistDialog, PlayingTrack }
 
@@ -38,8 +39,6 @@ export component PlaylistsScreen inherits PageSurface {
     in property <string> title: @tr("Playlists");
     in property <[TileSummary]> entries;
     // Selection mode: set while anything is ticked, with how much is.
-    in property <bool> selecting;
-    in property <string> selected-count;
     in property <PlaylistsMenu> menu: PlaylistsMenu.none;
     // Where a desktop menu hangs: under the button or tile it was opened from.
     in property <length> menu-x;
@@ -62,8 +61,6 @@ export component PlaylistsScreen inherits PageSurface {
     callback filters-clicked();
     callback more-clicked();
     callback menu-dismissed();
-    callback selection-menu-clicked();
-    callback selection-cleared();
     callback new-playlist-clicked();
     callback new-smart-playlist-clicked();
     callback new-folder-clicked();
@@ -170,10 +167,13 @@ export component PlaylistsScreen inherits PageSurface {
                 message: @tr("No playlists yet.");
             }
             if !root.nothing-to-show: TileGrid {
+                pickable: true;
+                tile-picked(index, range) => {
+                    Selecting.picked(PickList.playlists, 0, index, range);
+                }
                 form: root.is-phone ? TileForm.phone-grid : TileForm.desktop;
                 tiles: root.entries;
                 wrap-titles: true;
-                selectable: root.selecting;
                 // A finger scrolls; only a mouse drags a playlist onto a folder.
                 movable: ServerState.has-playlist-folders && !root.is-phone;
                 tile-dropped(from, onto) => {
@@ -186,22 +186,6 @@ export component PlaylistsScreen inherits PageSurface {
                     root.entry-menu-clicked(index, x, y);
                 }
             }
-        }
-    }
-
-    // The bar sits above the player on a desktop and above the mini player on a phone.
-    if root.selecting: SelectionBar {
-        form: root.form;
-        offers: SelectionOffer.menu;
-        count: root.selected-count;
-        width: self.preferred-width;
-        x: (root.width - self.width) / 2 + (root.is-phone ? 0px : (Exception.size-240 + Theme.spacing-1) / 2);
-        y: root.height - self.height - (root.is-phone ? Theme.spacing-136 + Theme.spacing-16 : Exception.size-80 + Theme.spacing-24);
-        menu-clicked => {
-            root.selection-menu-clicked();
-        }
-        cleared => {
-            root.selection-cleared();
         }
     }
 

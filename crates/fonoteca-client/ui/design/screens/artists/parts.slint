@@ -23,6 +23,8 @@ export component ReleaseSection inherits VerticalLayout {
     in property <Form> form;
     in property <TileSection> section;
     callback tile-clicked(int);
+    // A tile was picked; with true, a range up to it.
+    callback tile-picked(int, bool);
     callback menu-clicked(int);
     callback see-all-clicked();
 
@@ -40,6 +42,10 @@ export component ReleaseSection inherits VerticalLayout {
         form: root.form == Form.phone ? TileForm.phone-grid : TileForm.desktop;
         artwork: root.section.artwork;
         tiles: root.section.tiles;
+        pickable: true;
+        tile-picked(index, range) => {
+            root.tile-picked(index, range);
+        }
         tile-clicked(index) => {
             root.tile-clicked(index);
         }

@@ -13,8 +13,9 @@ use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::player::QueuePlace;
 use crate::next::route::Place;
+use crate::next::selection::Pick;
 use crate::next::source::Album;
-use crate::next::ui::{AlbumsPage, AppWindow, ListChoice, Route, TileSummary};
+use crate::next::ui::{AlbumsPage, AppWindow, ListChoice, PickList, Route, TileSummary};
 use crate::next::view::albums::{self, Choice, Sort, State};
 
 pub struct Albums {
@@ -101,6 +102,10 @@ impl Feature for Albums {
         self.page.state.borrow_mut().close_overlay();
         self.page.filters.hide(ctx);
         self.page.close_tile_menu(ctx);
+        self.page.refresh(ctx);
+    }
+
+    fn redraw(&self, ctx: &Ctx) {
         self.page.refresh(ctx);
     }
 
@@ -254,10 +259,20 @@ impl Page {
         let page = ui.global::<AlbumsPage>();
 
         *self.shown_ids.borrow_mut() = view.tiles.iter().map(|tile| tile.id.clone()).collect();
+        let picks = view
+            .tiles
+            .iter()
+            .map(|tile| vec![Pick::Album(tile.id.clone())])
+            .collect();
+        let marks = ctx.selection.borrow_mut().marks(PickList::Albums, 0, picks);
         self.tiles.set_vec(
             view.tiles
                 .iter()
-                .map(|tile| self.covers.tile(&tile.title, &tile.detail, &tile.cover))
+                .zip(marks)
+                .map(|(tile, selected)| TileSummary {
+                    selected,
+                    ..self.covers.tile(&tile.title, &tile.detail, &tile.cover)
+                })
                 .collect::<Vec<_>>(),
         );
         page.set_album_count(view.count.into());

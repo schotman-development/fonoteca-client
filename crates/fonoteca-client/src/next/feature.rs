@@ -19,6 +19,9 @@ pub trait Feature {
     /// Puts the page global back as a first visit finds it, because a global outlives the screen.
     fn leave(&self, _ctx: &Ctx, _route: Route) {}
 
+    /// Draws the page again from what it holds, as after the selection changed.
+    fn redraw(&self, _ctx: &Ctx) {}
+
     /// Where the trail's step at `index` leads, for a route whose trail names what is inside it.
     fn crumb_place(&self, _index: usize) -> Option<Place> {
         None

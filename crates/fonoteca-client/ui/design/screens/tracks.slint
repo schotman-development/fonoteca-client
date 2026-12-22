@@ -7,7 +7,7 @@ import { Theme } from "../theme.slint";
 import { Exception } from "../exceptions.slint";
 import { Button, ButtonKind, ButtonSize, PlaySplitButton, StarRating } from "../actions.slint";
 import { PageSurface, EmptyState, ServerState } from "../chrome.slint";
-import { Form, SelectionBar, SelectionOffer, FilterField, ListControls, NarrowingLine, MenuEntry, MenuEntryKind, MenuTick, SheetHandle, SheetHeading } from "../overlays.slint";
+import { Form, FilterField, ListControls, NarrowingLine, MenuEntry, MenuEntryKind, MenuTick, SheetHandle, SheetHeading } from "../overlays.slint";
 import { RowState, SortDirection, ColumnAlign, TableHeader, ColumnHeading, TableRow, PageTitle, PhoneListRow, PhoneLead, PhoneEnd } from "../rows.slint";
 import { PhoneFiltersLine } from "../phone-filters.slint";
 import { PlayingTrack } from "albums.slint";
@@ -15,6 +15,7 @@ import { FloatingMenu, Panel, Sheet } from "../overlays.slint";
 import { TracksPage } from "tracks/page.slint";
 import { TrackDetails, TrackField, TrackDetailsLayer } from "tracks/details.slint";
 import { ChoiceLines } from "playlists/parts.slint";
+import { PickList, Selecting } from "../selection.slint";
 
 export { PlayingTrack, TrackDetails, TrackField }
 
@@ -75,10 +76,7 @@ export component TracksScreen inherits PageSurface {
     // Which of a row's cells is its rating; negative where the table has no Rating column.
     in property <int> rating-column: -1;
     // What the selection bar says; empty while nothing is selected.
-    in property <string> selected-count;
     callback rated(int, int);
-    callback selection-menu-clicked();
-    callback selection-cleared();
 
     in-out property <string> filter-text;
     // What the filters narrow the list to, one chip each.
@@ -228,6 +226,10 @@ export component TracksScreen inherits PageSurface {
                     loved: entry.loved;
                     title-column-width: root.columns[0].width;
                     striped: entry.striped;
+                    pickable: true;
+                    chosen(range) => {
+                        Selecting.picked(PickList.tracks, 0, index, range);
+                    }
                     clicked => {
                         root.track-clicked(index);
                     }
@@ -352,6 +354,10 @@ export component TracksScreen inherits PageSurface {
                 loved: entry.loved;
                 cover: entry.cover;
                 striped: entry.striped;
+                pickable: true;
+                chosen(range) => {
+                    Selecting.picked(PickList.tracks, 0, index, range);
+                }
                 clicked => {
                     root.track-clicked(index);
                 }
@@ -359,21 +365,6 @@ export component TracksScreen inherits PageSurface {
                     root.menu-clicked(index);
                 }
             }
-        }
-    }
-
-    if root.selected-count != "": SelectionBar {
-        form: root.form;
-        offers: SelectionOffer.menu;
-        count: root.selected-count;
-        width: self.preferred-width;
-        x: (root.width - self.width) / 2 + (root.phone ? 0px : (Exception.size-240 + Theme.spacing-1) / 2);
-        y: root.height - self.height - (root.phone ? Theme.spacing-136 + Theme.spacing-16 : Exception.size-80 + Theme.spacing-24);
-        menu-clicked => {
-            root.selection-menu-clicked();
-        }
-        cleared => {
-            root.selection-cleared();
         }
     }
 

@@ -8,6 +8,7 @@ import { Button, ButtonKind, ButtonSize, PlaySplitButton } from "../../actions.s
 import { Form } from "../../overlays.slint";
 import { ColumnsLine } from "../../rows.slint";
 import { PlaylistsPage, PlayingTrack, PlaylistColumn, PlaylistSong, SongList } from "parts.slint";
+import { PickList, Selecting } from "../../selection.slint";
 
 export { PlayingTrack, PlaylistColumn, PlaylistSong }
 
@@ -106,6 +107,10 @@ export component CreatedForYouScreen inherits PageSurface {
             form: root.form;
             columns: root.columns;
             songs: root.songs;
+            pickable: true;
+            song-picked(index, range) => {
+                Selecting.picked(PickList.playlist-songs, 0, index, range);
+            }
             column-sorted(index) => {
                 root.column-sorted(index);
             }

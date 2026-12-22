@@ -1,7 +1,5 @@
 //! The Tracks page without a window: what the person has chosen so far, and what that shows.
 
-use std::collections::BTreeSet;
-
 use opensubsonic::Child;
 
 use crate::browse::{
@@ -48,8 +46,6 @@ pub struct State {
     menu: Menu,
     /// The id of the song whose details are open.
     details_of: Option<String>,
-    /// The ids of the selected songs.
-    selected: BTreeSet<String>,
     /// How wide the page is, which decides how wide the columns are.
     page_width: f32,
     /// How many rows the page draws at most.
@@ -64,7 +60,6 @@ impl Default for State {
             allowed: None,
             menu: Menu::Nothing,
             details_of: None,
-            selected: BTreeSet::new(),
             page_width: DEFAULT_PAGE_WIDTH,
             rows_at_most: ROWS_AT_ONCE,
         }
@@ -197,16 +192,6 @@ impl State {
         }
     }
 
-    pub fn toggle_selected(&mut self, song: String) {
-        if !self.selected.remove(&song) {
-            self.selected.insert(song);
-        }
-    }
-
-    pub fn selected(&self) -> &BTreeSet<String> {
-        &self.selected
-    }
-
     pub fn menu(&self) -> &Menu {
         &self.menu
     }
@@ -232,8 +217,6 @@ impl State {
             self.close_details();
         } else if self.menu != Menu::Nothing {
             self.close_menu();
-        } else if !self.selected.is_empty() {
-            self.selected.clear();
         } else {
             return false;
         }
@@ -243,7 +226,6 @@ impl State {
     pub fn reset_overlays(&mut self) {
         self.details_of = None;
         self.menu = Menu::Nothing;
-        self.selected.clear();
         self.rows_at_most = ROWS_AT_ONCE;
     }
 
@@ -340,7 +322,8 @@ pub struct View {
     pub details: Option<Details>,
 }
 
-pub fn build(songs: &[Child], state: &State) -> View {
+/// `is_selected` says whether a song is picked.
+pub fn build(songs: &[Child], state: &State, is_selected: &dyn Fn(&Child) -> bool) -> View {
     let order = state.order(songs);
     let mut drawn = state.drawn_columns();
     let wanted: Vec<f32> = drawn.iter().map(|&column| width_of(column)).collect();
@@ -359,7 +342,7 @@ pub fn build(songs: &[Child], state: &State) -> View {
             .take(state.rows_at_most)
             .enumerate()
             .map(|(place, &song)| Row {
-                is_selected: state.selected.contains(&songs[song].id),
+                is_selected: is_selected(&songs[song]),
                 ..row(&songs[song], &drawn, place)
             })
             .collect(),
@@ -594,14 +577,14 @@ mod tests {
             .map(|at| song(&at.to_string(), &format!("Song {at:03}"), "Ines", 0))
             .collect();
         let mut state = State::default();
-        let view = build(&songs, &state);
+        let view = build(&songs, &state, &|_| false);
         assert_eq!((view.rows.len(), view.order.len()), (200, 450));
         assert!(state.show_more_rows(450));
         assert!(state.show_more_rows(450));
-        assert_eq!(build(&songs, &state).rows.len(), 450);
+        assert_eq!(build(&songs, &state, &|_| false).rows.len(), 450);
         assert!(!state.show_more_rows(450));
         state.set_filter_text("Song".into());
-        assert_eq!(build(&songs, &state).rows.len(), 200);
+        assert_eq!(build(&songs, &state, &|_| false).rows.len(), 200);
     }
 
     #[test]
@@ -619,7 +602,7 @@ mod tests {
     }
 
     fn titles(songs: &[Child], state: &State) -> Vec<String> {
-        build(songs, state)
+        build(songs, state, &|_| false)
             .rows
             .into_iter()
             .map(|row| row.title)
@@ -627,7 +610,7 @@ mod tests {
     }
 
     fn heading_of(state: &State, label: &str) -> usize {
-        let headings = build(&[], state).headings;
+        let headings = build(&[], state, &|_| false).headings;
         headings
             .iter()
             .position(|heading| heading.label == label)
@@ -657,7 +640,7 @@ mod tests {
             ["Undertow", "Mistral", "Aurora"]
         );
         assert_eq!(
-            build(&library(), &state).headings[0].sorted,
+            build(&library(), &state, &|_| false).headings[0].sorted,
             Sorted::Descending
         );
     }
@@ -684,7 +667,7 @@ mod tests {
         let mut state = State::default();
         state.set_filter_text("ines val".into());
         assert_eq!(titles(&library(), &state), ["Undertow", "Mistral"]);
-        let view = build(&library(), &state);
+        let view = build(&library(), &state, &|_| false);
         assert_eq!(view.count, "2");
         assert_eq!(view.order, [0, 2]);
     }
@@ -692,14 +675,14 @@ mod tests {
     #[test]
     fn a_column_of_the_menu_adds_a_heading_and_a_cell_to_every_row() {
         let mut state = State::default();
-        let before = build(&library(), &state);
+        let before = build(&library(), &state, &|_| false);
         let year = before
             .column_choices
             .iter()
             .position(|choice| choice.label == "Year")
             .unwrap();
         state.show_column(year, true);
-        let after = build(&library(), &state);
+        let after = build(&library(), &state, &|_| false);
         assert_eq!(after.headings.len(), before.headings.len() + 1);
         assert_eq!(after.rows[0].cells.len(), before.rows[0].cells.len() + 1);
         assert!(after.column_choices[year].is_shown);
@@ -708,7 +691,7 @@ mod tests {
     #[test]
     fn the_title_cover_and_heart_cannot_be_hidden() {
         let state = State::default();
-        let choices = build(&[], &state).column_choices;
+        let choices = build(&[], &state, &|_| false).column_choices;
         for always in [TITLE, COVER, LOVED] {
             assert!(choices.iter().all(|choice| choice.label != always));
         }
@@ -727,7 +710,7 @@ mod tests {
 
     #[test]
     fn every_other_row_is_striped_and_the_phone_line_names_artist_and_album() {
-        let view = build(&library(), &State::default());
+        let view = build(&library(), &State::default(), &|_| false);
         let striped: Vec<bool> = view.rows.iter().map(|row| row.is_striped).collect();
         assert_eq!(striped, [false, true, false]);
         assert_eq!(view.rows[0].detail, "Ines Valcourt · Salt");
@@ -750,7 +733,7 @@ mod tests {
         let mut state = State::default();
         state.open_song_menu("2".into());
         state.open_details();
-        let details = build(&library(), &state).details.unwrap();
+        let details = build(&library(), &state, &|_| false).details.unwrap();
         assert_eq!(details.title, "Aurora");
         let album = details
             .details
@@ -772,6 +755,6 @@ mod tests {
     fn a_menu_for_a_song_that_is_gone_shows_no_row() {
         let mut state = State::default();
         state.open_song_menu("missing".into());
-        assert!(build(&library(), &state).menu_row.is_none());
+        assert!(build(&library(), &state, &|_| false).menu_row.is_none());
     }
 }

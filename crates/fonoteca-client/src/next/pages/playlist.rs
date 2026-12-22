@@ -1,8 +1,7 @@
-//! One playlist's page: its songs as a table, their menu and selection, the playlist's own menus
+//! One playlist's page: its songs as a table, their menu, the playlist's own menus
 //! and dialogs. A playlist made for the person has the same page with a banner and a way to keep it.
 
 use std::cell::{Cell, RefCell};
-use std::collections::BTreeSet;
 use std::path::Path;
 use std::rc::Rc;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -18,12 +17,14 @@ use crate::next::pages::shared::songs::{Songs, column_align, sort_direction, tog
 use crate::next::pages::shared::tile::Covers;
 use crate::next::player::QueuePlace;
 use crate::next::route::{Place, title};
+use crate::next::selection::{Pick, Rows};
+use crate::next::selection_bar;
 use crate::next::song_menu::{self, About};
 use crate::next::source::playlists::Organization;
 use crate::next::source::{Reply, SourceError};
 use crate::next::ui::{
-    AppWindow, PlaylistColumn, PlaylistDialog, PlaylistMenu, PlaylistPage, PlaylistSong, Route,
-    RowState, SharedChrome,
+    AppWindow, PickList, PlaylistColumn, PlaylistDialog, PlaylistMenu, PlaylistPage, PlaylistSong,
+    Route, RowState, SharedChrome,
 };
 use crate::next::view::playlists::{self, Line};
 use crate::next::view::table::Heading;
@@ -69,7 +70,6 @@ enum Menu {
     More,
     /// The menu of the song in this row.
     Song(usize),
-    Selection,
 }
 
 #[derive(Clone, Copy, PartialEq, Default)]
@@ -89,8 +89,6 @@ struct Page {
     songs: Songs,
     /// The song row each line stands for: a work's heading stands for its first movement.
     lines: RefCell<Vec<usize>>,
-    /// The selected songs, as indexes into the playlist.
-    selected: RefCell<BTreeSet<usize>>,
     overlay: Cell<Overlay>,
     /// Where each choice of the open submenu leads.
     targets: RefCell<Vec<Option<String>>>,
@@ -148,7 +146,6 @@ impl Feature for PlaylistDetail {
         self.page.songs.table.borrow_mut().unsort();
         self.page.songs.set(Vec::new());
         self.page.playlist.take();
-        self.page.selected.borrow_mut().clear();
         self.page.show_overlay(ctx, Overlay::default());
         self.page.show(ctx);
     }
@@ -161,14 +158,15 @@ impl Feature for PlaylistDetail {
             overlay.submenu = None;
         } else if overlay.menu != Menu::Nothing {
             overlay.menu = Menu::Nothing;
-        } else if !self.page.selected.borrow().is_empty() {
-            self.page.selected.borrow_mut().clear();
-            self.page.show(ctx);
         } else {
             return false;
         }
         self.page.show_overlay(ctx, overlay);
         true
+    }
+
+    fn redraw(&self, ctx: &Ctx) {
+        self.page.show(ctx);
     }
 }
 
@@ -193,14 +191,7 @@ impl Page {
         });
         global.on_song_clicked({
             let (page, ctx) = (self.clone(), ctx.clone());
-            move |line| {
-                let row = page.song_row(line);
-                if page.selected.borrow().is_empty() {
-                    page.songs.play_from(&ctx, row);
-                } else {
-                    page.toggle_selected(&ctx, row);
-                }
-            }
+            move |line| page.songs.play_from(&ctx, page.song_row(line))
         });
         global.on_song_heart_clicked({
             let (page, ctx) = (self.clone(), ctx.clone());
@@ -451,20 +442,10 @@ impl Page {
             move || {
                 if let Menu::Song(row) = page.overlay.get().menu {
                     page.open_menu(&ctx, Menu::Nothing);
-                    page.toggle_selected(&ctx, row);
+                    if let Some(song) = page.songs.song_at(row) {
+                        selection_bar::toggle(&ctx, &[Pick::song(&song)]);
+                    }
                 }
-            }
-        });
-        global.on_selection_menu_clicked({
-            let (page, ctx) = (self.clone(), ctx.clone());
-            move || page.open_menu(&ctx, Menu::Selection)
-        });
-        global.on_selection_cleared({
-            let (page, ctx) = (self.clone(), ctx.clone());
-            move || {
-                page.selected.borrow_mut().clear();
-                page.open_menu(&ctx, Menu::Nothing);
-                page.show(&ctx);
             }
         });
     }
@@ -499,16 +480,6 @@ impl Page {
         );
     }
 
-    fn toggle_selected(&self, ctx: &Ctx, row: usize) {
-        if let Some(song) = self.songs.index_of(row) {
-            let mut selected = self.selected.borrow_mut();
-            if !selected.remove(&song) {
-                selected.insert(song);
-            }
-        }
-        self.show(ctx);
-    }
-
     /// The song row a pressed line stands for.
     fn song_row(&self, line: i32) -> usize {
         let line = row_of(line);
@@ -522,23 +493,12 @@ impl Page {
         }
     }
 
-    /// The songs the open menu is about: one song's, or the selected ones.
+    /// The songs the open menu is about: the playlist's, or one song's.
     fn chosen_songs(&self) -> Vec<Child> {
-        if self.overlay.get().menu != Menu::Selection {
-            return match self.overlay.get().menu {
-                Menu::Play => self.songs.listed(),
-                _ => self.menu_song().into_iter().collect(),
-            };
+        match self.overlay.get().menu {
+            Menu::Play => self.songs.listed(),
+            _ => self.menu_song().into_iter().collect(),
         }
-        let selected = self.selected.borrow();
-        let playlist = self.playlist.borrow();
-        let Some(playlist) = playlist.as_ref() else {
-            return Vec::new();
-        };
-        selected
-            .iter()
-            .filter_map(|&at| playlist.entry.get(at).cloned())
-            .collect()
     }
 
     /// Plays the songs in place of the queue, or puts them at `place` in it.
@@ -588,8 +548,6 @@ impl Page {
         let Some(at) = self.songs.index_of(row) else {
             return;
         };
-        // The places of the songs after it move up.
-        self.selected.borrow_mut().clear();
         self.change(ctx, move |ctx| {
             Box::pin(async move { ctx.source.remove_from_playlist(&id, at).await })
         });
@@ -731,7 +689,6 @@ impl Page {
         global.set_read_only(is_readonly && !is_smart);
         global.set_fixed(is_readonly || is_smart);
         global.set_columns(model_of(listed.headings.iter().map(column)));
-        let selected = self.selected.borrow();
         // Works are headed only while the songs stand in the playlist's own order.
         let lines = if self.songs.table.borrow().is_sorted() {
             (0..listed.rows.len())
@@ -750,7 +707,48 @@ impl Page {
                 Line::Song { row, .. } => *row,
             })
             .collect();
-        global.set_songs(model_of(lines.iter().map(|line| match line {
+        let picks = self.picks_of(&lines);
+        let selection = ctx.selection.borrow();
+        let songs_model = model_of(lines.iter().zip(&picks).map(|(line, picks)| {
+            let state = if selection.is_row_selected(picks) {
+                RowState::Selected
+            } else {
+                RowState::Default
+            };
+            self.song_line(line, &listed.rows, state)
+        }));
+        drop(selection);
+        ctx.selection
+            .borrow_mut()
+            .publish(PickList::PlaylistSongs, 0, picks);
+        global.set_songs(songs_model);
+    }
+
+    /// What each line stands for: a song its own, and a work's heading all its movements under it.
+    fn picks_of(&self, lines: &[Line]) -> Rows {
+        let song = |row: usize| self.songs.song_at(row).map(|song| Pick::song(&song));
+        lines
+            .iter()
+            .enumerate()
+            .map(|(at, line)| match line {
+                Line::Song { row, .. } => song(*row).into_iter().collect(),
+                Line::Work { .. } => lines[at + 1..]
+                    .iter()
+                    .map_while(|line| match line {
+                        Line::Song {
+                            row,
+                            movement: Some(_),
+                        } => Some(*row),
+                        _ => None,
+                    })
+                    .filter_map(song)
+                    .collect(),
+            })
+            .collect()
+    }
+
+    fn song_line(&self, line: &Line, rows: &[Row], state: RowState) -> PlaylistSong {
+        match line {
             Line::Work {
                 work,
                 years,
@@ -760,6 +758,7 @@ impl Page {
                 ..
             } => PlaylistSong {
                 is_work: true,
+                state,
                 work: work.as_str().into(),
                 years: years.as_str().into(),
                 credits: credits.as_str().into(),
@@ -768,28 +767,18 @@ impl Page {
                 ..Default::default()
             },
             Line::Song { row, movement } => {
-                let is_selected = self
-                    .songs
-                    .index_of(*row)
-                    .is_some_and(|at| selected.contains(&at));
-                let mut line = self.line(&listed.rows[*row], is_selected);
+                let mut line = self.line(&rows[*row], state);
                 if let Some(movement) = movement {
                     line.title = movement.as_str().into();
                 }
                 line
             }
-        })));
-        global.set_selecting(!selected.is_empty());
-        global.set_selected_count(format!("{} selected", selected.len()).into());
+        }
     }
 
-    fn line(&self, row: &Row, is_selected: bool) -> PlaylistSong {
+    fn line(&self, row: &Row, state: RowState) -> PlaylistSong {
         PlaylistSong {
-            state: if is_selected {
-                RowState::Selected
-            } else {
-                RowState::Default
-            },
+            state,
             striped: row.is_striped,
             title: row.title.as_str().into(),
             cover: self.covers.image(Path::new(&row.cover)),
@@ -814,7 +803,7 @@ impl Page {
         let Some(ui) = ctx.ui() else { return };
         let global = ui.global::<PlaylistPage>();
         if let Some(row) = menu_song {
-            global.set_menu_song(self.line(&row, false));
+            global.set_menu_song(self.line(&row, RowState::Default));
         }
         let organization = self.organization.borrow();
         let (targets, labels): (Vec<_>, Vec<_>) = match overlay.submenu {
@@ -840,7 +829,6 @@ impl Page {
             Menu::Play => PlaylistMenu::Play,
             Menu::More => PlaylistMenu::More,
             Menu::Song(_) => PlaylistMenu::Song,
-            Menu::Selection => PlaylistMenu::Selection,
         });
         global.set_dialog(overlay.dialog);
     }

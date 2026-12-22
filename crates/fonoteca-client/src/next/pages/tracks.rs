@@ -20,10 +20,12 @@ use crate::next::pages::shared::smart_start::SmartStart;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::player::QueuePlace;
 use crate::next::route::Place;
-use crate::next::song_menu::{self, About};
+use crate::next::selection::{Pick, Selection};
+use crate::next::selection_bar;
+use crate::next::song_menu;
 use crate::next::ui::{
-    AppWindow, ColumnAlign, ColumnChoice, Route, RowState, SortDirection, TrackColumn, TrackEntry,
-    TracksMenu, TracksPage,
+    AppWindow, ColumnAlign, ColumnChoice, PickList, Route, RowState, SortDirection, TrackColumn,
+    TrackEntry, TracksMenu, TracksPage,
 };
 use crate::next::view::tracks::{self, Menu, Row, Sorted, State, track_details};
 use crate::offline::Item;
@@ -109,6 +111,10 @@ impl Feature for Tracks {
         }
         closed
     }
+
+    fn redraw(&self, ctx: &Ctx) {
+        self.page.refresh(ctx);
+    }
 }
 
 fn row_of(index: i32) -> usize {
@@ -178,24 +184,18 @@ impl Page {
             move || page.offer_sorts(&ctx)
         });
         tracks.on_end_neared({
-            let page = self.clone();
+            let (page, ctx) = (self.clone(), ctx.clone());
             move || {
                 let listed = page.order.borrow().len();
                 let has_more = page.state.borrow_mut().show_more_rows(listed);
                 if has_more {
-                    page.append_rows();
+                    page.append_rows(&ctx);
                 }
             }
         });
         tracks.on_track_clicked({
             let (page, ctx) = (self.clone(), ctx.clone());
-            move |row| {
-                if page.state.borrow().selected().is_empty() {
-                    page.play_from(&ctx, row_of(row));
-                } else if let Some(id) = page.id_of_row(row_of(row)) {
-                    page.update(&ctx, |state| state.toggle_selected(id));
-                }
-            }
+            move |row| page.play_from(&ctx, row_of(row))
         });
         tracks.on_rated({
             let (page, ctx) = (self.clone(), ctx.clone());
@@ -204,18 +204,6 @@ impl Page {
                 if let Some(song) = song {
                     page.set_stars(&ctx, song, stars);
                 }
-            }
-        });
-        tracks.on_selection_menu_clicked({
-            let (page, ctx) = (self.clone(), ctx.clone());
-            move || page.open_selection_menu(&ctx)
-        });
-        tracks.on_selection_cleared({
-            let (page, ctx) = (self.clone(), ctx.clone());
-            move || {
-                page.update(&ctx, |state| {
-                    state.close_overlay();
-                })
             }
         });
         tracks.on_play_clicked({
@@ -378,10 +366,8 @@ impl Page {
             let (page, ctx) = (self.clone(), ctx.clone());
             move || {
                 if let Some(song) = page.menu_song() {
-                    page.update(&ctx, |state| {
-                        state.close_menu();
-                        state.toggle_selected(song.id);
-                    });
+                    page.update(&ctx, State::close_menu);
+                    selection_bar::toggle(&ctx, &[Pick::song(&song)]);
                 }
             }
         });
@@ -489,31 +475,6 @@ impl Page {
             .iter()
             .find(|song| song.id == id)
             .cloned()
-    }
-
-    fn open_selection_menu(self: &Rc<Self>, ctx: &Ctx) {
-        let songs: Vec<Child> = {
-            let state = self.state.borrow();
-            let all = self.songs.borrow();
-            // In the table's order, which is the order the person sees them in.
-            self.order
-                .borrow()
-                .iter()
-                .map(|&at| &all[at])
-                .filter(|song| state.selected().contains(&song.id))
-                .cloned()
-                .collect()
-        };
-        let page = self.clone();
-        song_menu::open(
-            ctx,
-            About {
-                songs,
-                offers_play: true,
-                changed: Some(Rc::new(move |ctx| page.load(ctx))),
-                ..About::default()
-            },
-        );
     }
 
     fn id_of_row(&self, row: usize) -> Option<String> {
@@ -659,7 +620,10 @@ impl Page {
             .borrow_mut()
             .set_allowed(self.filters.allowed(&self.songs.borrow()));
         let state = self.state.borrow();
-        let view = tracks::build(&self.songs.borrow(), &state);
+        let view = {
+            let selection = ctx.selection.borrow();
+            tracks::build(&self.songs.borrow(), &state, &is_picked(&selection))
+        };
         let page = ui.global::<TracksPage>();
         let shown = self.filters.show(ctx, &self.songs.borrow());
         page.set_filters(model_of(
@@ -674,6 +638,18 @@ impl Page {
                 .map(|row| self.entry(row))
                 .collect::<Vec<_>>(),
         );
+        // Every song listed, not only the rows drawn so far, so that rows added by scrolling on
+        // are known too.
+        let songs = self.songs.borrow();
+        ctx.selection.borrow_mut().publish(
+            PickList::Tracks,
+            0,
+            view.order
+                .iter()
+                .map(|&at| vec![Pick::song(&songs[at])])
+                .collect(),
+        );
+        drop(songs);
         *self.order.borrow_mut() = view.order;
         *self.field_places.borrow_mut() = view
             .details
@@ -692,15 +668,6 @@ impl Page {
             }
         })));
         page.set_rating_column(view.rating_column.map_or(-1, |column| column as i32));
-        let selected = state.selected().len();
-        page.set_selected_count(
-            if selected == 0 {
-                String::new()
-            } else {
-                format!("{selected} selected")
-            }
-            .into(),
-        );
         page.set_menu(match view.menu {
             Menu::Nothing => TracksMenu::None,
             Menu::Song(_) => TracksMenu::Track,
@@ -721,8 +688,13 @@ impl Page {
 
     /// Adds the rows after those drawn, which stay as they are: drawing them all anew at each
     /// step would make a long scroll slower and slower.
-    fn append_rows(&self) {
-        let view = tracks::build(&self.songs.borrow(), &self.state.borrow());
+    fn append_rows(&self, ctx: &Ctx) {
+        let selection = ctx.selection.borrow();
+        let view = tracks::build(
+            &self.songs.borrow(),
+            &self.state.borrow(),
+            &is_picked(&selection),
+        );
         for row in view.rows.iter().skip(self.rows.row_count()) {
             self.rows.push(self.entry(row));
         }
@@ -750,6 +722,10 @@ impl Page {
             length: row.length.as_str().into(),
         }
     }
+}
+
+fn is_picked(selection: &Selection) -> impl Fn(&Child) -> bool + '_ {
+    |song| selection.contains(&Pick::song(song))
 }
 
 fn column(heading: &tracks::Heading) -> TrackColumn {

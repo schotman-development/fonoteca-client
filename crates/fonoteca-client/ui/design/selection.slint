@@ -1,0 +1,164 @@
+// The one selection every page shares, and the gestures that pick a row or a tile into it: a
+// right-click, a long press, the Menu key or Shift+F10, a Shift-click for a range and a Ctrl-click
+// (Cmd on a Mac) to add or drop one. While anything is picked, a click picks too.
+import { Theme } from "theme.slint";
+import { Touch } from "touch.slint";
+import { SelectionOffer } from "overlays.slint";
+
+// Every list whose rows or tiles can be picked; the app knows what each row of each stands for.
+export enum PickList {
+    tracks,
+    playlist-songs,
+    playlists,
+    albums,
+    artists,
+    composers,
+    compositions,
+    composer-works,
+    composition-performances,
+    home-recently-added,
+    home-last-played,
+    home-last-listened,
+    home-top-albums,
+    home-top-artists,
+    genre-albums,
+    genre-artists,
+    search-tiles,
+    search-tracks,
+    search-compositions,
+    artist-top-tracks,
+    artist-overview,
+    artist-about,
+    artist-releases,
+    album-entries,
+    album-credits,
+    album-similar,
+    downloads-albums,
+    downloads-songs,
+    folders,
+    folder-tracks,
+    tag-tracks,
+    history,
+    queue,
+}
+
+export global Selecting {
+    // Whether anything is picked, how much the bar says, and whether it offers the queue's trash.
+    in-out property <bool> open;
+    in-out property <string> count;
+    in-out property <SelectionOffer> offers;
+    // A row or tile of a list's section was picked; with the last true, every one from the one
+    // picked before it.
+    callback picked(PickList, int, int, bool);
+    callback menu-clicked();
+    callback remove-clicked();
+    callback cleared();
+}
+
+// A finger held still on a row or tile for half a second, which a phone takes for a long press; a
+// mouse never makes one. The area hands on its presses and moves, and skips the click that ends a
+// long press: `done`.
+export component PickHold {
+    callback held();
+    out property <bool> done;
+
+    // `is-finger`: the press is a finger's, or the tile is drawn for a phone.
+    public function pointer(event: PointerEvent, is-finger: bool) {
+        if event.kind == PointerEventKind.down {
+            root.done = false;
+            timer.running = event.button == PointerEventButton.left && (is-finger || Touch.finger || event.touch-finger-id != 0);
+        } else if event.kind != PointerEventKind.move {
+            timer.running = false;
+        }
+    }
+
+    // The finger is this far from where it went down: a finger that slides scrolls instead.
+    public function moved(dx: length, dy: length) {
+        if (dx / Theme.spacing-8) * (dx / Theme.spacing-8) + (dy / Theme.spacing-8) * (dy / Theme.spacing-8) > 1 {
+            timer.running = false;
+        }
+    }
+
+    timer := Timer {
+        interval: 500ms;
+        running: false;
+        triggered => {
+            self.running = false;
+            root.done = true;
+            root.held();
+        }
+    }
+}
+
+// The keys that pick the row or tile with the focus, which Tab gives it.
+export component PickKeys inherits FocusScope {
+    callback picked();
+    focus-on-click: false;
+    key-pressed(event) => {
+        // A held key repeats: only its first press picks, or the row would flicker in and out.
+        if event.repeat {
+            return reject;
+        }
+        if event.text == Key.Menu || (event.modifiers.shift && event.text == Key.F10) {
+            root.picked();
+            return accept;
+        }
+        reject
+    }
+}
+
+// What a row or tile does with the presses that pick it. The row's own TouchArea hands it each
+// press, so that this logic is built once rather than into every row a screen lists.
+export component PickGesture {
+    // Whether the row or tile takes picks; one that does not gets `clicked` for every click.
+    in property <bool> pickable;
+    // The selection is open, so that a plain click picks.
+    in property <bool> selecting;
+    // A press counts as a finger's even from a mouse, as on a tile drawn for a phone.
+    in property <bool> is-finger;
+    callback chosen(bool);
+    callback clicked();
+    // Shift and Ctrl (Cmd on a Mac) as they were when the button went down: a click carries none.
+    private property <bool> shift;
+    private property <bool> command;
+
+    public function click() {
+        if hold.done {
+            // The long press that ended here has picked.
+        } else if root.pickable && (root.shift || root.command || root.selecting) {
+            root.chosen(root.shift);
+        } else {
+            root.clicked();
+        }
+    }
+
+    public function pointer(event: PointerEvent) {
+        if event.kind == PointerEventKind.down {
+            root.shift = event.modifiers.shift;
+            root.command = event.modifiers.control;
+            if root.pickable && event.button == PointerEventButton.right {
+                root.chosen(false);
+            }
+        }
+        if root.pickable {
+            hold.pointer(event, root.is-finger);
+        }
+    }
+
+    public function moved(dx: length, dy: length) {
+        hold.moved(dx, dy);
+    }
+
+    hold := PickHold {
+        held => {
+            root.chosen(false);
+        }
+    }
+    if root.pickable: PickKeys {
+        width: root.width;
+        height: root.height;
+        picked => {
+            root.chosen(false);
+        }
+    }
+}

@@ -6,9 +6,10 @@ import { Margins } from "../../margins.slint";
 import { Theme } from "../../theme.slint";
 import { Form } from "../../overlays.slint";
 import { EmptyState } from "../../chrome.slint";
-import { PageTitle, TrackRow, TrackLead, PhoneListRow, PhoneLead, PhoneEnd } from "../../rows.slint";
+import { PageTitle, TrackRow, TrackLead, PhoneListRow, PhoneLead, PhoneEnd, RowState } from "../../rows.slint";
 import { Paging } from "../../actions.slint";
 import { SmartHistoryFrame } from "frame.slint";
+import { PickList, Selecting } from "../../selection.slint";
 
 // One play. A song the library does not hold (yet) is drawn faded and cannot be opened.
 export struct HistoryEntry {
@@ -20,6 +21,7 @@ export struct HistoryEntry {
     cover: image,
     in-library: bool,
     loved: bool,
+    selected: bool,
 }
 
 export component HistoryScreen inherits SmartHistoryFrame {
@@ -79,6 +81,11 @@ export component HistoryScreen inherits SmartHistoryFrame {
                 loved: entry.loved;
                 cover: entry.cover;
                 opacity: entry.in-library && !root.looking ? 1 : root.not-in-library-opacity;
+                state: entry.selected ? RowState.selected : RowState.default;
+                pickable: true;
+                chosen(range) => {
+                    Selecting.picked(PickList.history, 0, index, range);
+                }
                 clicked => {
                     root.entry-clicked(index);
                 }
@@ -101,6 +108,11 @@ export component HistoryScreen inherits SmartHistoryFrame {
                 loved: entry.loved;
                 cover: entry.cover;
                 opacity: entry.in-library && !root.looking ? 1 : root.not-in-library-opacity;
+                selected: entry.selected;
+                pickable: true;
+                chosen(range) => {
+                    Selecting.picked(PickList.history, 0, index, range);
+                }
                 clicked => {
                     root.entry-clicked(index);
                 }

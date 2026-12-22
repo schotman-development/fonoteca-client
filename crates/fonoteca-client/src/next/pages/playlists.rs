@@ -9,18 +9,19 @@ use slint::{ComponentHandle, DataTransfer, SharedString};
 
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
-use crate::next::menu::{Line, Look, Menu, Question};
+use crate::next::menu::Question;
 use crate::next::pages::shared::filters::FilterPanel;
 use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::sidebar::Sidebar;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::player::QueuePlace;
 use crate::next::route::{Place, title};
-use crate::next::song_menu::{self, About};
+use crate::next::selection::Pick;
+use crate::next::selection_bar;
 use crate::next::source::playlists::Organization;
 use crate::next::source::{Reply, SourceError};
 use crate::next::ui::{
-    AppWindow, PlaylistDialog, PlaylistsMenu, PlaylistsPage, Route, ServerState, SharedChrome,
+    AppWindow, PickList, PlaylistDialog, PlaylistsMenu, PlaylistsPage, Route, SharedChrome,
     TileDrag, TileSummary,
 };
 use crate::next::view::playlists::{self, Entry};
@@ -45,7 +46,6 @@ impl Playlists {
                 menu: RefCell::default(),
                 targets: RefCell::default(),
                 covers: Covers::default(),
-                selected: RefCell::default(),
                 generation: Cell::default(),
             }),
         }
@@ -117,8 +117,6 @@ struct Page {
     /// Where each choice of the open submenu leads.
     targets: RefCell<Vec<Option<String>>>,
     covers: Covers,
-    /// The ids of the selected tiles, and whether each is a folder.
-    selected: RefCell<Vec<(String, bool)>>,
     /// Counts arrivals and departures, so an answer that comes after the person left is dropped.
     generation: Cell<u64>,
 }
@@ -156,7 +154,6 @@ impl Feature for Playlists {
 
     fn leave(&self, ctx: &Ctx, _route: Route) {
         self.page.generation.set(self.page.generation.get() + 1);
-        self.page.selected.borrow_mut().clear();
         self.page.filters.hide(ctx);
         self.page.show_overlay(ctx, Overlay::Nothing);
     }
@@ -178,14 +175,14 @@ impl Feature for Playlists {
         }
         let overlay = self.page.menu.borrow().clone();
         if overlay == Overlay::Nothing {
-            if self.page.selected.borrow().is_empty() {
-                return false;
-            }
-            self.page.clear_selection(ctx);
-            return true;
+            return false;
         }
         self.page.show_overlay(ctx, overlay.closed());
         true
+    }
+
+    fn redraw(&self, ctx: &Ctx) {
+        self.page.show(ctx);
     }
 }
 
@@ -213,9 +210,7 @@ impl Page {
                     };
                     Place::about(route, entry.id.clone())
                 });
-                if !page.selected.borrow().is_empty() {
-                    page.toggle_selected(&ctx, row_of(index));
-                } else if let Some(place) = entry {
+                if let Some(place) = entry {
                     ctx.nav.open(&ctx, place);
                 }
             }
@@ -300,16 +295,11 @@ impl Page {
                     return;
                 };
                 page.show_overlay(&ctx, Overlay::Nothing);
-                page.toggle_selected(&ctx, entry);
+                let pick = page.entries.borrow().get(entry).map(pick_of);
+                if let Some(pick) = pick {
+                    selection_bar::toggle(&ctx, &[pick]);
+                }
             }
-        });
-        global.on_selection_menu_clicked({
-            let (page, ctx) = (self.clone(), ctx.clone());
-            move || page.open_selection_menu(&ctx)
-        });
-        global.on_selection_cleared({
-            let (page, ctx) = (self.clone(), ctx.clone());
-            move || page.clear_selection(&ctx)
         });
         global.on_new_smart_playlist_clicked({
             let ctx = ctx.clone();
@@ -379,120 +369,6 @@ impl Page {
                 }),
             },
         );
-    }
-
-    fn toggle_selected(&self, ctx: &Ctx, at: usize) {
-        let Some(picked) = self
-            .entries
-            .borrow()
-            .get(at)
-            .map(|entry| (entry.id.clone(), entry.is_folder))
-        else {
-            return;
-        };
-        {
-            let mut selected = self.selected.borrow_mut();
-            match selected.iter().position(|other| *other == picked) {
-                Some(found) => {
-                    selected.remove(found);
-                }
-                None => selected.push(picked),
-            }
-        }
-        self.show(ctx);
-    }
-
-    fn clear_selection(&self, ctx: &Ctx) {
-        self.selected.borrow_mut().clear();
-        self.show(ctx);
-    }
-
-    /// The playlists a tile stands for: itself, or every one in its folder.
-    fn playlists_of(&self, id: &str, is_folder: bool) -> Vec<String> {
-        if !is_folder {
-            return vec![id.to_owned()];
-        }
-        let organization = self.organization.borrow();
-        organization
-            .playlists
-            .iter()
-            .filter(|p| playlists::is_below(p, &organization.folders, id))
-            .map(|p| p.id.clone())
-            .collect()
-    }
-
-    /// What all the selected tiles can do: their songs' menu, and moving them.
-    fn open_selection_menu(self: &Rc<Self>, ctx: &Ctx) {
-        let selected = self.selected.borrow().clone();
-        let ids: Vec<String> = selected
-            .iter()
-            .flat_map(|(id, is_folder)| self.playlists_of(id, *is_folder))
-            .collect();
-        let (page, ctx) = (self.clone(), ctx.clone());
-        slint::spawn_local(async move {
-            let songs = match songs_of(&ctx, &ids).await {
-                Ok(songs) => songs,
-                Err(error) => return ctx.show_error(&error.to_string()),
-            };
-            let mut extra = Vec::new();
-            if ctx
-                .ui()
-                .is_some_and(|ui| ui.global::<ServerState>().get_has_playlist_folders())
-            {
-                let page = page.clone();
-                extra.push(
-                    Line::new("Move to folder", move |ctx| page.offer_folders(ctx))
-                        .looking(Look::Submenu),
-                );
-            }
-            song_menu::open(
-                &ctx,
-                About {
-                    songs,
-                    title: format!("{} selected", selected.len()),
-                    offers_play: true,
-                    extra,
-                    ..About::default()
-                },
-            );
-        })
-        .expect("the event loop is running when the selection's menu is pressed");
-    }
-
-    fn offer_folders(self: &Rc<Self>, ctx: &Ctx) {
-        let folders = self.organization.borrow().folders.clone();
-        let lines = playlists::move_targets(&folders, None)
-            .into_iter()
-            .map(|(target, label)| {
-                let page = self.clone();
-                Line::new(label, move |ctx| page.move_selected(ctx, target.clone()))
-            })
-            .collect();
-        ctx.menus.show(
-            ctx,
-            Menu {
-                title: "Move to folder".into(),
-                lines,
-                ..Menu::default()
-            },
-        );
-    }
-
-    fn move_selected(self: &Rc<Self>, ctx: &Ctx, target: Option<String>) {
-        let selected = std::mem::take(&mut *self.selected.borrow_mut());
-        self.change(ctx, move |ctx| {
-            Box::pin(async move {
-                let target = target.as_deref();
-                for (id, is_folder) in selected {
-                    if !is_folder {
-                        ctx.source.move_playlist(&id, target).await?;
-                    } else if target != Some(id.as_str()) {
-                        ctx.source.move_playlist_folder(&id, target).await?;
-                    }
-                }
-                Ok(())
-            })
-        });
     }
 
     /// The entry whose menu is open.
@@ -646,13 +522,17 @@ impl Page {
             folder,
             allowed.as_deref(),
         );
-        let selected = self.selected.borrow();
+        let selection = ctx.selection.borrow();
         global.set_entries(model_of(entries.iter().map(|entry| TileSummary {
-            selected: selected.iter().any(|(id, _)| *id == entry.id),
+            selected: selection.contains(&pick_of(entry)),
             ..self.tile(entry)
         })));
-        global.set_selecting(!selected.is_empty());
-        global.set_selected_count(format!("{} selected", selected.len()).into());
+        drop(selection);
+        ctx.selection.borrow_mut().publish(
+            PickList::Playlists,
+            0,
+            entries.iter().map(|entry| vec![pick_of(entry)]).collect(),
+        );
         *self.entries.borrow_mut() = entries;
 
         let path = folder
@@ -745,6 +625,15 @@ impl Page {
 }
 
 /// The songs of the playlists, one after the other.
+/// What a tile stands for in the selection: a playlist, or a folder with all it holds.
+fn pick_of(entry: &Entry) -> Pick {
+    if entry.is_folder {
+        Pick::PlaylistFolder(entry.id.clone())
+    } else {
+        Pick::Playlist(entry.id.clone())
+    }
+}
+
 async fn songs_of(ctx: &Ctx, ids: &[String]) -> Result<Vec<Child>, SourceError> {
     let mut songs = Vec::new();
     for id in ids {

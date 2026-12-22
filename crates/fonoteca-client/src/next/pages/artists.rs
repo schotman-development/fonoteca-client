@@ -16,8 +16,9 @@ use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::people_sort;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::Place;
+use crate::next::selection::Pick;
 use crate::next::song_menu;
-use crate::next::ui::{AppWindow, ArtistsPage, Route, TileSummary};
+use crate::next::ui::{AppWindow, ArtistsPage, PickList, Route, TileSummary};
 use crate::next::view::artists;
 use crate::next::view::people_sort::PeopleSort;
 
@@ -129,6 +130,10 @@ impl Feature for Artists {
         self.page.filters.hide(ctx);
     }
 
+    fn redraw(&self, ctx: &Ctx) {
+        self.page.show(ctx);
+    }
+
     fn close_overlay(&self, ctx: &Ctx, _route: Route) -> bool {
         let closed = self.page.filters.close_overlay();
         if closed {
@@ -236,11 +241,24 @@ impl Page {
         );
         let editor = self.filters.show(ctx, &self.facts.borrow());
         *self.shown_ids.borrow_mut() = shown.tiles.iter().map(|tile| tile.id.clone()).collect();
+        let picks = shown
+            .tiles
+            .iter()
+            .map(|tile| vec![Pick::Artist(tile.id.clone())])
+            .collect();
+        let marks = ctx
+            .selection
+            .borrow_mut()
+            .marks(PickList::Artists, 0, picks);
         self.tiles.set_vec(
             shown
                 .tiles
                 .iter()
-                .map(|tile| self.covers.tile(&tile.name, &tile.detail, &tile.cover))
+                .zip(marks)
+                .map(|(tile, selected)| TileSummary {
+                    selected,
+                    ..self.covers.tile(&tile.name, &tile.detail, &tile.cover)
+                })
                 .collect::<Vec<_>>(),
         );
         let global = ui.global::<ArtistsPage>();

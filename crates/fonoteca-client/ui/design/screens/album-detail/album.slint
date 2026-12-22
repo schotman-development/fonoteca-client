@@ -15,6 +15,7 @@ import { HomeScreen, LibraryFigures } from "../home-browse-search/home.slint";
 import { BannerEntry, RankingEntry } from "../home-browse-search/shelves.slint";
 import { AlbumEntry, DetailPage, AlbumActions, EntryList } from "parts.slint";
 import { ChoiceLines } from "../playlists/parts.slint";
+import { PickList, Selecting } from "../../selection.slint";
 
 export enum AlbumMenu { none, play, more, playlists, booklets }
 
@@ -24,6 +25,7 @@ export struct AlbumCredit {
     role: string,
     initials: string,
     picture: image,
+    selected: bool,
 }
 
 // The ways Play offers to put an album in the queue.
@@ -306,6 +308,10 @@ export component AlbumScreen inherits PageSurface {
             }
         }
         EntryList {
+            pickable: true;
+            entry-picked(index, range) => {
+                Selecting.picked(PickList.album-entries, 0, index, range);
+            }
             padding-left: root.is-phone ? 0px : Margins.table;
             padding-right: root.is-phone ? 0px : Margins.table;
             form: root.form;
@@ -355,6 +361,11 @@ export component AlbumScreen inherits PageSurface {
                             detail: credit.role;
                             initials: credit.initials;
                             source: credit.picture;
+                            selected: credit.selected;
+                            pickable: true;
+                            chosen(range) => {
+                                Selecting.picked(PickList.album-credits, 0, index, range);
+                            }
                             clicked => {
                                 root.credit-clicked(index);
                             }
@@ -385,6 +396,11 @@ export component AlbumScreen inherits PageSurface {
                             title: album.title;
                             detail: album.detail;
                             source: album.cover;
+                            selected: album.selected;
+                            pickable: true;
+                            chosen(range) => {
+                                Selecting.picked(PickList.album-similar, 0, index, range);
+                            }
                             clicked => {
                                 root.similar-clicked(index);
                             }

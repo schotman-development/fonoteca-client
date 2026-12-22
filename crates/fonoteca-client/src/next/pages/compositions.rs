@@ -11,10 +11,12 @@ use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
 use crate::next::menu::{Line, Look, Menu};
 use crate::next::pages::shared::filters::FilterPanel;
+use crate::next::pages::shared::row_state;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::Place;
+use crate::next::selection::Pick;
 use crate::next::ui::{
-    AppWindow, ColumnAlign, CompositionColumn, CompositionEntry, CompositionsPage, Route, RowState,
+    AppWindow, ColumnAlign, CompositionColumn, CompositionEntry, CompositionsPage, PickList, Route,
     SortDirection,
 };
 use crate::next::view::compositions::{self, Row, State};
@@ -137,6 +139,10 @@ impl Feature for Compositions {
     fn leave(&self, ctx: &Ctx, _route: Route) {
         self.page.generation.set(self.page.generation.get() + 1);
         self.page.filters.hide(ctx);
+    }
+
+    fn redraw(&self, ctx: &Ctx) {
+        self.page.refresh(ctx);
     }
 
     fn close_overlay(&self, ctx: &Ctx, _route: Route) -> bool {
@@ -280,10 +286,22 @@ impl Page {
         let state = self.state.borrow();
         let view = compositions::build(&self.pieces.borrow(), &state);
         let editor = self.filters.show(ctx, &self.pieces.borrow());
+        let pieces = self.pieces.borrow();
+        let picks = view
+            .order
+            .iter()
+            .map(|&piece| vec![Pick::Work(pieces[piece].id.clone())])
+            .collect();
+        drop(pieces);
+        let marks = ctx
+            .selection
+            .borrow_mut()
+            .marks(PickList::Compositions, 0, picks);
         self.rows.set_vec(
             view.rows
                 .iter()
-                .map(|row| self.entry(row))
+                .zip(marks)
+                .map(|(row, selected)| self.entry(row, selected))
                 .collect::<Vec<_>>(),
         );
         *self.order.borrow_mut() = view.order;
@@ -297,11 +315,11 @@ impl Page {
         )));
     }
 
-    fn entry(&self, row: &Row) -> CompositionEntry {
+    fn entry(&self, row: &Row, is_selected: bool) -> CompositionEntry {
         CompositionEntry {
             title: row.title.as_str().into(),
             cover: self.covers.image(row.cover.as_ref()),
-            state: RowState::Default,
+            state: row_state(is_selected),
             striped: row.is_striped,
             loved: row.is_loved,
             cells: ModelRc::new(VecModel::from(

@@ -11,10 +11,13 @@ use crate::next::feature::Feature;
 use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::{Place, title};
+use crate::next::selection::Pick;
 use crate::next::song_menu;
 use crate::next::source::SourceError;
 use crate::next::source::genres::GenreEntry;
-use crate::next::ui::{AppWindow, GenreSummary, GenresPage, Route, SharedChrome, TileSummary};
+use crate::next::ui::{
+    AppWindow, GenreSummary, GenresPage, PickList, Route, SharedChrome, TileSummary,
+};
 use crate::next::view::genres::{self, GenrePage};
 use crate::next::view::home::album_tiles;
 use crate::next::view::tile::Tile;
@@ -183,6 +186,10 @@ impl Feature for Genres {
         }
     }
 
+    fn redraw(&self, ctx: &Ctx) {
+        self.page.show_tiles(ctx);
+    }
+
     fn leave(&self, _ctx: &Ctx, _route: Route) {
         self.page.generation.set(self.page.generation.get() + 1);
     }
@@ -249,9 +256,6 @@ impl Page {
             artists,
             stations,
         } = genre;
-        let tiles = |tiles: &[Tile]| {
-            model_of::<TileSummary>(tiles.iter().map(|tile| self.covers.summary(tile)))
-        };
         // A look again at the same genre keeps what was opened up.
         let is_same = self.shown.borrow().name == name;
         if !is_same {
@@ -279,8 +283,6 @@ impl Page {
         });
         global.set_source_url(page.source_url.into());
         global.set_source_name(page.source.into());
-        global.set_albums(tiles(&albums));
-        global.set_artists(tiles(&artists));
         global.set_stations(model_of(stations.iter().map(|station| TileSummary {
             title: station.name.as_str().into(),
             ..Default::default()
@@ -298,6 +300,26 @@ impl Page {
             name: name.into(),
             description: page.description,
         };
+        self.show_tiles(ctx);
+    }
+
+    fn show_tiles(&self, ctx: &Ctx) {
+        let Some(ui) = ctx.ui() else { return };
+        let global = ui.global::<GenresPage>();
+        let shown = self.shown.borrow();
+        let covers = &self.covers;
+        global.set_albums(covers.picked(
+            ctx,
+            (PickList::GenreAlbums, 0),
+            &shown.albums,
+            Pick::Album,
+        ));
+        global.set_artists(covers.picked(
+            ctx,
+            (PickList::GenreArtists, 0),
+            &shown.artists,
+            Pick::Artist,
+        ));
     }
 
     fn summary(&self, tile: &Tile) -> GenreSummary {

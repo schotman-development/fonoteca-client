@@ -4,6 +4,7 @@ import { Theme } from "theme.slint";
 import { Exception, Ink } from "exceptions.slint";
 import { Icon } from "icon.slint";
 import { Form } from "overlays.slint";
+import { PickGesture, Selecting } from "selection.slint";
 
 // The Icon family owns the drawn icons; these are the few media.slint needs, taken from the
 // same vectors, until that family exports them.
@@ -343,7 +344,10 @@ export component MediaTile inherits Rectangle {
     in property <bool> wrap-title;
     // The tile whose menu is open keeps its menu button and veil.
     in property <bool> menu-open;
-    in property <bool> selectable;
+    // A tile of something that can be picked: a right-click, a long press, the Menu key, Shift+F10,
+    // a Shift-click and a Ctrl-click pick it, and so does a click while it shows its mark.
+    in property <bool> pickable;
+    in property <bool> selectable: root.pickable && Selecting.open;
     in property <bool> selected;
     // Draws the hovered look without a pointer, for galleries and tests.
     in property <bool> show-hover;
@@ -351,6 +355,8 @@ export component MediaTile inherits Rectangle {
     in property <BadgeMeaning> badge;
     callback clicked();
     callback menu-clicked();
+    // With true, every tile from the one picked before it is picked too.
+    callback chosen(bool);
 
     private property <bool> is-phone: root.form != TileForm.desktop;
     private property <bool> pressed-long;
@@ -371,10 +377,10 @@ export component MediaTile inherits Rectangle {
     accessible-checked: root.selected;
     accessible-action-default => { root.clicked(); }
 
-    // A phone has no pointer over a tile, so holding it down opens the menu.
+    // A phone has no pointer over a tile, so holding down one that cannot be picked opens the menu.
     long-press := Timer {
         interval: 500ms;
-        running: root.is-phone && touch.pressed;
+        running: root.is-phone && !root.pickable && touch.pressed;
         triggered => {
             self.running = false;
             root.pressed-long = true;
@@ -390,8 +396,27 @@ export component MediaTile inherits Rectangle {
             if root.pressed-long {
                 root.pressed-long = false;
             } else {
-                root.clicked();
+                gesture.click();
             }
+        }
+        pointer-event(event) => {
+            gesture.pointer(event);
+        }
+        moved => {
+            gesture.moved(self.mouse-x - self.pressed-x, self.mouse-y - self.pressed-y);
+        }
+    }
+    gesture := PickGesture {
+        width: root.width;
+        height: root.height;
+        pickable: root.pickable;
+        selecting: root.selectable;
+        is-finger: root.is-phone;
+        chosen(range) => {
+            root.chosen(range);
+        }
+        clicked => {
+            root.clicked();
         }
     }
 
@@ -618,11 +643,13 @@ export component TileGrid inherits Rectangle {
     // Every tile is as tall as one whose name wraps to two lines, as a playlist's does.
     in property <bool> wrap-titles;
     in property <bool> loading;
-    // Selection mode: the tiles show their round marks.
-    in property <bool> selectable;
+    // Whether its tiles can be picked into the selection, and show their round marks while anything is.
+    in property <bool> pickable;
     // Whether a mouse can drag a tile that is not a folder onto one that is.
     in property <bool> movable;
     callback tile-clicked(int);
+    // A tile was picked; with true, a range up to it.
+    callback tile-picked(int, bool);
     // The tile dragged and the folder tile it was dropped on.
     callback tile-dropped(int, int);
     // The tile and where its menu button is on the window, so the glue can hang the menu from it.
@@ -662,7 +689,7 @@ export component TileGrid inherits Rectangle {
         if !root.loading: drag := DragArea {
             width: parent.width;
             height: parent.height;
-            enabled: root.movable && !root.selectable && !root.tiles[index].is-folder;
+            enabled: root.movable && !Selecting.open && !root.tiles[index].is-folder;
             allow-move: true;
             data: TileDrag.data;
             changed dragging => {
@@ -677,7 +704,7 @@ export component TileGrid inherits Rectangle {
                 opacity: drag.dragging ? 0.4 : 1;
                 form: root.form;
                 artwork: root.tiles[index].is-folder ? TileArtwork.folder : root.tiles[index].covers.length > 0 ? TileArtwork.mosaic : root.artwork;
-                selectable: root.selectable;
+                pickable: root.pickable;
                 selected: root.tiles[index].selected;
                 wrap-title: root.wrap-titles;
                 title: root.tiles[index].title;
@@ -689,6 +716,7 @@ export component TileGrid inherits Rectangle {
                 has-badge: root.tiles[index].has-badge;
                 badge: root.tiles[index].badge;
                 clicked => { root.tile-clicked(index); }
+                chosen(range) => { root.tile-picked(index, range); }
                 menu-clicked => {
                     root.menu-clicked(index, self.absolute-position.x + self.width - Theme.spacing-10 - Exception.menu-size, self.absolute-position.y + root.tile-width - Theme.spacing-10 + Theme.spacing-4);
                 }

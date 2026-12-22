@@ -11,18 +11,19 @@ use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
 use crate::next::motion::MotionCover;
-use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::playlist_targets::playlist_targets;
 use crate::next::pages::shared::tile::Covers;
+use crate::next::pages::shared::{model_of, row_state};
 use crate::next::player::QueuePlace;
 use crate::next::route::Place;
+use crate::next::selection::{Pick, Rows};
 use crate::next::song_menu::{self, About};
 use crate::next::source::Album;
 use crate::next::source::album::AlbumNotes;
 use crate::next::ui::{
-    AlbumCredit, AlbumEntry, AlbumMenu, AlbumPage, AppWindow, Chrome, Route, TileSummary,
+    AlbumCredit, AlbumEntry, AlbumMenu, AlbumPage, AppWindow, Chrome, PickList, Route, TileSummary,
 };
-use crate::next::view::album::{self, Shown};
+use crate::next::view::album::{self, Entry, Line, Shown};
 use crate::next::view::booklet;
 use crate::offline::Item;
 
@@ -100,6 +101,10 @@ impl Feature for AlbumDetail {
         self.page.show(ctx);
     }
 
+    fn redraw(&self, ctx: &Ctx) {
+        self.page.show(ctx);
+    }
+
     fn close_overlay(&self, ctx: &Ctx, _route: Route) -> bool {
         let is_open = self.page.menu.get() != AlbumMenu::None;
         if is_open {
@@ -107,6 +112,23 @@ impl Feature for AlbumDetail {
         }
         is_open
     }
+}
+
+/// What each line of the album stands for: its song, and a work's heading the movements under it.
+fn entry_picks(entries: &[Entry], songs: &[Child]) -> Rows {
+    let song = |entry: &Entry| songs.get(entry.song).map(Pick::song);
+    entries
+        .iter()
+        .enumerate()
+        .map(|(at, entry)| match entry.line {
+            Line::Heading => entries[at + 1..]
+                .iter()
+                .take_while(|entry| entry.line == Line::Movement)
+                .filter_map(song)
+                .collect(),
+            _ => song(entry).into_iter().collect(),
+        })
+        .collect()
 }
 
 fn show_motion(ui: &AppWindow, frame: slint::Image) {
@@ -474,11 +496,42 @@ impl Page {
                 None => album::build(&empty_album(), &AlbumNotes::default(), &[], false, false),
             }
         };
+        let songs = self.songs();
+        let similar = shown
+            .similar
+            .iter()
+            .map(|album| vec![Pick::Album(album.id.clone())])
+            .collect();
+        let credited = shown
+            .credits
+            .iter()
+            .map(|credit| {
+                let artist = credit.link.strip_prefix(ARTIST_LINK);
+                artist
+                    .map(|id| Pick::Artist(id.to_owned()))
+                    .into_iter()
+                    .collect()
+            })
+            .collect();
+        let (entry_marks, credit_marks, similar_marks) = {
+            let mut selection = ctx.selection.borrow_mut();
+            (
+                selection.marks(
+                    PickList::AlbumEntries,
+                    0,
+                    entry_picks(&shown.entries, &songs),
+                ),
+                selection.marks(PickList::AlbumCredits, 0, credited),
+                selection.marks(PickList::AlbumSimilar, 0, similar),
+            )
+        };
         self.entries.set_vec(
             shown
                 .entries
                 .iter()
-                .map(|entry| AlbumEntry {
+                .zip(entry_marks)
+                .map(|(entry, selected)| AlbumEntry {
+                    state: row_state(selected),
                     is_work: entry.line.is_work(),
                     striped: entry.is_striped,
                     position: entry.position.as_str().into(),
@@ -489,7 +542,6 @@ impl Page {
                     years: entry.years.as_str().into(),
                     credits: entry.credits.as_str().into(),
                     performed: entry.performed.as_str().into(),
-                    ..Default::default()
                 })
                 .collect::<Vec<_>>(),
         );
@@ -497,7 +549,9 @@ impl Page {
             shown
                 .credits
                 .iter()
-                .map(|credit| AlbumCredit {
+                .zip(credit_marks)
+                .map(|(credit, selected)| AlbumCredit {
+                    selected,
                     name: credit.name.as_str().into(),
                     role: credit.role.as_str().into(),
                     initials: credit.initials.as_str().into(),
@@ -509,7 +563,11 @@ impl Page {
             shown
                 .similar
                 .iter()
-                .map(|tile| self.covers.tile(&tile.title, &tile.detail, &tile.cover))
+                .zip(similar_marks)
+                .map(|(tile, selected)| TileSummary {
+                    selected,
+                    ..self.covers.tile(&tile.title, &tile.detail, &tile.cover)
+                })
                 .collect::<Vec<_>>(),
         );
         let global = ui.global::<AlbumPage>();

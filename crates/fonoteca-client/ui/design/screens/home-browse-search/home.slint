@@ -14,6 +14,7 @@ import { BannerEntry, RankingEntry, BannerShelf, RankingColumn } from "shelves.s
 import { TileSummary } from "../../media.slint";
 import { TileShelf } from "../../rows.slint";
 import { PageScroll, PageSwipe } from "../../scroll.slint";
+import { PickList, Selecting } from "../../selection.slint";
 
 export struct LibraryFigures {
     artists: string,
@@ -142,6 +143,10 @@ component HomeContent inherits PageScroll {
             }
         }
         TileShelf {
+            pickable: true;
+            tile-picked(index, range) => {
+                Selecting.picked(PickList.home-recently-added, 0, index, range);
+            }
             form: root.form;
             title: "Recently added";
             tiles: root.recently-added;
@@ -152,6 +157,10 @@ component HomeContent inherits PageScroll {
             menu-clicked(index) => { root.tile-menu-clicked(HomeShelf.recently-added, index); }
         }
         TileShelf {
+            pickable: true;
+            tile-picked(index, range) => {
+                Selecting.picked(PickList.home-last-played, 0, index, range);
+            }
             form: root.form;
             title: "Last played albums";
             tiles: root.last-played-albums;
@@ -162,6 +171,10 @@ component HomeContent inherits PageScroll {
             menu-clicked(index) => { root.tile-menu-clicked(HomeShelf.last-played-albums, index); }
         }
         TileShelf {
+            pickable: true;
+            tile-picked(index, range) => {
+                Selecting.picked(PickList.home-last-listened, 0, index, range);
+            }
             form: root.form;
             title: "Last listened artists";
             artwork: TileArtwork.person;
@@ -220,6 +233,8 @@ component HomeContent inherits PageScroll {
                         entries: root.top-albums;
                         picture: RankedPicture.square;
                         two-lines: true;
+                        pickable: true;
+                        entry-picked(index, range) => { Selecting.picked(PickList.home-top-albums, 0, index, range); }
                         entry-clicked(index) => { root.ranking-clicked(0, index); }
                     }
                     if !root.is-paged || root.ranking-page == 1: RankingColumn {
@@ -227,6 +242,8 @@ component HomeContent inherits PageScroll {
                         title: root.top-artists-title;
                         entries: root.top-artists;
                         picture: RankedPicture.round;
+                        pickable: true;
+                        entry-picked(index, range) => { Selecting.picked(PickList.home-top-artists, 0, index, range); }
                         entry-clicked(index) => { root.ranking-clicked(1, index); }
                     }
                     if !root.is-paged || root.ranking-page == 2: RankingColumn {

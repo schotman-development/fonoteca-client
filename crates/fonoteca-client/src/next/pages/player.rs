@@ -11,23 +11,23 @@ use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
 use crate::next::motion::MotionCover;
 use crate::next::pages::shared::tile::Covers;
-use crate::next::player::QueuePlace;
 use crate::next::player::{Now, clock};
 use crate::next::player_bar::{repeat_mode, signal_quality};
 use crate::next::route::Place;
-use crate::next::song_menu;
+use crate::next::selection::{Pick, Rows};
+use crate::next::selection_bar;
 use crate::next::transport::Repeat;
 use crate::next::ui::{
     AppWindow, Chrome, Form, LyricsContent, LyricsLineText, NowPlayingTrack, OutputDevice,
-    PlayerPage, PlayerSource, QueueEntry, QueueEntryKind, QueueMenuEntry, QueueRowState, Route,
-    SeekLook, ServerState, SharedChrome, SignalStep,
+    PickList, PlayerPage, PlayerSource, QueueEntry, QueueEntryKind, QueueMenuEntry, QueueRowState,
+    Route, SeekLook, ServerState, SharedChrome, SignalStep,
 };
 use crate::next::view::playback::{
     Action, Heading, Line, LineKind, LineState, Picked, QueueLines, SELECTION_ACTIONS, Words,
-    heading, line_at, queue_lines, row_actions, selection_label, words,
+    heading, line_at, queue_lines, row_actions, words,
 };
 use crate::play::quality_name;
-use crate::queue::Shape;
+use crate::queue::{Queue as Songs, Shape};
 
 /// Often enough for the line sung now to keep up with the song.
 const REFRESH_EVERY: Duration = Duration::from_millis(250);
@@ -85,7 +85,6 @@ struct Lyrics {
 struct Queue {
     shown: QueueLines,
     menu: Option<Menu>,
-    selection: Vec<Picked>,
     is_selection_menu_open: bool,
     drag: Option<Drag>,
 }
@@ -137,11 +136,20 @@ impl Page {
             current_song = current.and_then(|at| queue.get(at)).cloned();
             current_heading = current.and_then(|at| heading(queue, at));
             if self.queue.borrow().drag.is_none() {
-                let mut state = self.queue.borrow_mut();
-                state.selection.retain(|picked| picked.is_still_in(queue));
-                state.shown = queue_lines(queue, current, &state.selection, playing_left);
+                let picked = queue_picks(ctx, queue);
+                let mut shown = queue_lines(queue, current, &picked, playing_left);
+                if picked.is_empty() && !ctx.selection.borrow().is_empty() {
+                    mark_selectable(&mut shown);
+                }
+                ctx.selection
+                    .borrow_mut()
+                    .publish(PickList::Queue, 0, picks_of(&shown));
+                self.queue.borrow_mut().shown = shown;
             }
         });
+        if !ctx.selection.borrow().is_all_queue() {
+            self.queue.borrow_mut().is_selection_menu_open = false;
+        }
         let route = ui.global::<Chrome>().get_route();
         ui.global::<PlayerPage>().set_playing_song(
             current_song
@@ -209,8 +217,6 @@ impl Page {
                 .as_ref()
                 .map_or_else(Vec::new, |menu| menu_entries(&menu.actions)),
         );
-        state.is_selection_menu_open &= !state.selection.is_empty();
-        page.set_selection_label(selection_label(state.selection.len()).into());
         page.set_selection_menu_open(state.is_selection_menu_open);
         let dragged = state.drag.and_then(|drag| {
             state
@@ -412,17 +418,9 @@ impl Page {
     fn click_entry(&self, ctx: &Ctx, index: i32) {
         let Some(line) = self.line(index) else { return };
         let Some(picked) = line.picked else { return };
-        let mut state = self.queue.borrow_mut();
-        if state.selection.is_empty() {
-            drop(state);
+        // While picking, a row's click picks it, and a movement's does nothing.
+        if ctx.selection.borrow().is_empty() {
             ctx.player.jump_to(picked.songs.start);
-        } else if line.kind != LineKind::Movement && line.state != LineState::Playing {
-            match state.selection.iter().position(|other| *other == picked) {
-                Some(at) => {
-                    state.selection.remove(at);
-                }
-                None => state.selection.push(picked),
-            }
         }
     }
 
@@ -459,7 +457,7 @@ impl Page {
             Action::PlayNow => ctx.player.jump_to(songs.start),
             Action::PlayNext => ctx.player.play_next(vec![songs]),
             Action::Remove => ctx.player.remove(vec![songs]),
-            Action::Select => self.queue.borrow_mut().selection = vec![menu.picked],
+            Action::Select => selection_bar::toggle(ctx, &[Pick::QueueEntry(menu.picked)]),
             // Only a selection offers these.
             Action::MoveToEnd | Action::AddToPlaylist | Action::Tags => {}
             Action::GoToAlbum => {
@@ -467,27 +465,6 @@ impl Page {
                     ctx.nav.open(ctx, Place::about(Route::Album, album_id));
                 }
             }
-        }
-    }
-
-    fn act_on_selection(&self, ctx: &Ctx, action: Action) {
-        let selection = std::mem::take(&mut self.queue.borrow_mut().selection);
-        let ranges: Vec<_> = selection.into_iter().map(|picked| picked.songs).collect();
-        let mut songs = Vec::new();
-        ctx.player.read_queue(&mut |queue, _| {
-            let picked = ranges.iter().cloned().flatten();
-            songs = picked.filter_map(|at| queue.get(at).cloned()).collect();
-        });
-        match action {
-            Action::PlayNext => ctx.player.play_next(ranges),
-            Action::Remove => ctx.player.remove(ranges),
-            Action::MoveToEnd => {
-                ctx.player.remove(ranges);
-                ctx.player.add_songs(songs, QueuePlace::Last);
-            }
-            Action::AddToPlaylist => song_menu::add_to_playlist_of(ctx, songs),
-            Action::Tags => song_menu::tags(ctx, songs, false),
-            Action::PlayNow | Action::GoToAlbum | Action::Select => {}
         }
     }
 
@@ -543,10 +520,7 @@ impl Page {
         if state.menu.take().is_some() {
             return true;
         }
-        if std::mem::take(&mut state.is_selection_menu_open) {
-            return true;
-        }
-        !std::mem::take(&mut state.selection).is_empty()
+        std::mem::take(&mut state.is_selection_menu_open)
     }
 
     fn toggle_lyrics(&self, ctx: &Ctx) {
@@ -633,11 +607,16 @@ impl Page {
     }
 
     fn wire_selection(self: &Rc<Self>, ctx: &Ctx, player: &PlayerPage<'_>) {
-        let mut removes = self.acting(ctx, |page, ctx, ()| {
-            page.act_on_selection(ctx, Action::Remove);
+        let mut removes = self.acting(ctx, |_, ctx, ()| {
+            selection_bar::act_on_queue(ctx, Action::Remove);
         });
         player.on_selection_remove_clicked(move || removes(()));
         let mut opens = self.acting(ctx, |page, ctx, ()| {
+            // The queue's own menu acts on queue rows; with other things picked, theirs.
+            if !ctx.selection.borrow().is_all_queue() {
+                selection_bar::open_menu(ctx);
+                return;
+            }
             // Asked at each opening: what the server offers is known only once signed in.
             if let Some(ui) = ctx.ui() {
                 let has_tags = ui.global::<ServerState>().get_has_tags();
@@ -654,12 +633,54 @@ impl Page {
         player.on_selection_menu_picked(self.acting(ctx, |page, ctx, index| {
             page.queue.borrow_mut().is_selection_menu_open = false;
             if let Some(&action) = row_of(index).and_then(|at| SELECTION_ACTIONS.get(at)) {
-                page.act_on_selection(ctx, action);
+                selection_bar::act_on_queue(ctx, action);
             }
         }));
-        let mut clears = self.acting(ctx, |page, _, ()| page.queue.borrow_mut().selection.clear());
+        let mut clears = self.acting(ctx, |_, ctx, ()| {
+            selection_bar::clear(ctx);
+        });
         player.on_selection_cleared(move || clears(()));
     }
+}
+
+/// The queue rows picked that are still where they were, letting go of the others.
+fn queue_picks(ctx: &Ctx, queue: &Songs) -> Vec<Picked> {
+    let mut selection = ctx.selection.borrow_mut();
+    selection.retain(|pick| match pick {
+        Pick::QueueEntry(picked) => picked.is_still_in(queue),
+        _ => true,
+    });
+    selection
+        .picks()
+        .iter()
+        .filter_map(|pick| match pick {
+            Pick::QueueEntry(picked) => Some(picked.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+/// With only other pages' things picked, the queue's rows show they can be picked too.
+fn mark_selectable(shown: &mut QueueLines) {
+    for line in &mut shown.lines {
+        if line.picked.is_some() && line.state == LineState::Default {
+            line.state = LineState::Selectable;
+        }
+    }
+}
+
+/// What each line stands for: a song or work row, but not the playing one or a movement.
+fn picks_of(shown: &QueueLines) -> Rows {
+    shown
+        .lines
+        .iter()
+        .map(|line| match &line.picked {
+            Some(picked) if line.kind != LineKind::Movement && line.state != LineState::Playing => {
+                vec![Pick::QueueEntry(picked.clone())]
+            }
+            _ => Vec::new(),
+        })
+        .collect()
 }
 
 fn menu_entries(actions: &[Action]) -> Vec<QueueMenuEntry> {
@@ -716,6 +737,10 @@ impl Feature for Player {
         if let Some(ui) = ctx.ui() {
             self.page.show_queue(&ui);
         }
+    }
+
+    fn redraw(&self, ctx: &Ctx) {
+        self.page.refresh(ctx);
     }
 
     fn close_overlay(&self, ctx: &Ctx, route: Route) -> bool {

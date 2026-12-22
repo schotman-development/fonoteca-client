@@ -7,9 +7,10 @@ use opensubsonic::Child;
 use slint::SharedString;
 
 use crate::next::ctx::Ctx;
-use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::tile::Covers;
-use crate::next::ui::{ColumnAlign, RowState, SortDirection, TableColumn, TrackLine};
+use crate::next::pages::shared::{model_of, row_state};
+use crate::next::selection::Pick;
+use crate::next::ui::{ColumnAlign, PickList, SortDirection, TableColumn, TrackLine};
 use crate::next::view::songs::{Listed, SongTable};
 use crate::next::view::table::{Heading, Sorted};
 use crate::next::view::tracks::Row;
@@ -52,6 +53,18 @@ impl Songs {
     pub fn song_at(&self, row: usize) -> Option<Child> {
         let at = self.index_of(row)?;
         self.all.borrow().get(at).cloned()
+    }
+
+    /// Publishes the rows of `listed` as `list`, each standing for its song, and tells which are
+    /// picked.
+    pub fn marks(&self, ctx: &Ctx, list: PickList, listed: &Listed) -> Vec<bool> {
+        let all = self.all.borrow();
+        let picks = listed
+            .order
+            .iter()
+            .map(|&at| vec![Pick::song(&all[at])])
+            .collect();
+        ctx.selection.borrow_mut().marks(list, 0, picks)
     }
 
     /// Plays the rows as they are listed, starting with the one at `row`.
@@ -101,11 +114,11 @@ pub fn table_column(heading: &Heading) -> TableColumn {
     }
 }
 
-pub fn track_line(row: &Row, covers: &Covers) -> TrackLine {
+pub fn track_line(row: &Row, covers: &Covers, is_selected: bool) -> TrackLine {
     TrackLine {
         title: row.title.as_str().into(),
         cover: covers.image(Path::new(&row.cover)),
-        state: RowState::Default,
+        state: row_state(is_selected),
         striped: row.is_striped,
         loved: row.is_loved,
         cells: model_of(

@@ -11,11 +11,13 @@ use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::Place;
+use crate::next::selection::Pick;
 use crate::next::song_menu::{self, About};
 use crate::next::source::SourceError;
 use crate::next::source::artist::{ArtistNotes, Relations};
 use crate::next::ui::{
-    AppWindow, ArtistFact, ArtistPage, ArtistTab, Route, TileArtwork, TileSection, TopTrack,
+    AppWindow, ArtistFact, ArtistPage, ArtistTab, PickList, Route, TileArtwork, TileSection,
+    TileSummary, TopTrack,
 };
 use crate::next::view::album::rating_after;
 use crate::next::view::artist::{self, Artwork, Section, Shown};
@@ -94,6 +96,10 @@ impl Feature for ArtistDetail {
         self.page.is_more_open.set(false);
         self.page.is_top_expanded.set(false);
         *self.page.loaded.borrow_mut() = Loaded::default();
+        self.page.show(ctx);
+    }
+
+    fn redraw(&self, ctx: &Ctx) {
         self.page.show(ctx);
     }
 
@@ -336,11 +342,27 @@ impl Page {
             self.show_nothing(&global);
             return;
         };
+        let picks = self
+            .loaded
+            .borrow()
+            .top_songs
+            .iter()
+            .take(shown.top_songs.len())
+            .map(|song| vec![Pick::song(song)])
+            .collect();
+        let marks = ctx
+            .selection
+            .borrow_mut()
+            .marks(PickList::ArtistTopTracks, 0, picks);
+        // A song the answer no longer holds is drawn, but not marked.
+        let marks = marks.into_iter().chain(std::iter::repeat(false));
         self.top_tracks.set_vec(
             shown
                 .top_songs
                 .iter()
-                .map(|song| TopTrack {
+                .zip(marks)
+                .map(|(song, selected)| TopTrack {
+                    selected,
                     title: song.title.as_str().into(),
                     album: song.album.as_str().into(),
                     length: song.length.as_str().into(),
@@ -373,9 +395,24 @@ impl Page {
         global.set_rating(shown.rating);
         global.set_source_name(shown.source.as_str().into());
         global.set_source_url(self.loaded.borrow().notes.source_url.as_str().into());
-        global.set_overview_shelves(self.sections(&shown.overview));
-        global.set_about_shelves(self.sections(&shown.about));
-        global.set_release_sections(self.sections(&shown.releases));
+        global.set_overview_shelves(self.sections(
+            ctx,
+            &shown.overview,
+            PickList::ArtistOverview,
+            Pick::Album,
+        ));
+        global.set_about_shelves(self.sections(
+            ctx,
+            &shown.about,
+            PickList::ArtistAbout,
+            Pick::Artist,
+        ));
+        global.set_release_sections(self.sections(
+            ctx,
+            &shown.releases,
+            PickList::ArtistReleases,
+            Pick::Album,
+        ));
         self.loaded.borrow_mut().shown = Some(shown);
     }
 
@@ -405,11 +442,20 @@ impl Page {
             .into()
     }
 
-    fn sections(&self, sections: &[Section]) -> ModelRc<TileSection> {
+    /// The sections of `list`, each tile standing for `pick` of its id and marked when picked.
+    fn sections(
+        &self,
+        ctx: &Ctx,
+        sections: &[Section],
+        list: PickList,
+        pick: fn(String) -> Pick,
+    ) -> ModelRc<TileSection> {
+        let mut selection = ctx.selection.borrow_mut();
         ModelRc::new(VecModel::from(
             sections
                 .iter()
-                .map(|section| TileSection {
+                .enumerate()
+                .map(|(at, section)| TileSection {
                     title: section.title.as_ref().into(),
                     artwork: match section.artwork {
                         Artwork::Cover => TileArtwork::Cover,
@@ -417,13 +463,25 @@ impl Page {
                     },
                     has_see_all: section.has_see_all,
                     has_arrows: section.has_arrows,
-                    tiles: ModelRc::new(VecModel::from(
-                        section
+                    tiles: {
+                        let picks = section
                             .tiles
                             .iter()
-                            .map(|tile| self.covers.tile(&tile.title, &tile.detail, &tile.cover))
-                            .collect::<Vec<_>>(),
-                    )),
+                            .map(|tile| vec![pick(tile.id.clone())])
+                            .collect();
+                        let marks = selection.marks(list, at, picks);
+                        ModelRc::new(VecModel::from(
+                            section
+                                .tiles
+                                .iter()
+                                .zip(marks)
+                                .map(|(tile, selected)| TileSummary {
+                                    selected,
+                                    ..self.covers.tile(&tile.title, &tile.detail, &tile.cover)
+                                })
+                                .collect::<Vec<_>>(),
+                        ))
+                    },
                 })
                 .collect::<Vec<_>>(),
         ))

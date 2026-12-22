@@ -8,13 +8,14 @@ use slint::{ComponentHandle, SharedString};
 
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
-use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::songs::{Songs, table_column, toggle_loved, track_line};
 use crate::next::pages::shared::tile::Covers;
+use crate::next::pages::shared::{model_of, row_state};
 use crate::next::route::{Place, title};
+use crate::next::selection::Pick;
 use crate::next::song_menu::{self, About};
 use crate::next::source::folders::{Listing, MusicFolder};
-use crate::next::ui::{AppWindow, FolderLine, FoldersPage, Route, RowState, SharedChrome};
+use crate::next::ui::{AppWindow, FolderLine, FoldersPage, PickList, Route, SharedChrome};
 use crate::next::view::folders;
 
 pub struct Folders {
@@ -132,6 +133,10 @@ impl Feature for Folders {
         self.page.load(ctx);
     }
 
+    fn redraw(&self, ctx: &Ctx) {
+        self.page.show(ctx);
+    }
+
     fn leave(&self, ctx: &Ctx, _route: Route) {
         self.page.generation.set(self.page.generation.get() + 1);
         self.page.filter.borrow_mut().clear();
@@ -244,19 +249,32 @@ impl Page {
         let listing = self.listing.borrow();
         let filter = self.filter.borrow();
         let shown = folders::passing(&listing.folders, &filter);
-        global.set_folders(model_of(shown.iter().enumerate().map(|(place, folder)| {
-            FolderLine {
+        let picks = shown
+            .iter()
+            .map(|folder| vec![Pick::Folder(folder.id.clone())])
+            .collect();
+        let marks = ctx
+            .selection
+            .borrow_mut()
+            .marks(PickList::Folders, 0, picks);
+        global.set_folders(model_of(shown.iter().zip(marks).enumerate().map(
+            |(place, (folder, selected))| FolderLine {
                 name: folder.name.as_str().into(),
-                state: RowState::Default,
+                state: row_state(selected),
                 striped: place % 2 == 1,
-            }
-        })));
+            },
+        )));
         *self.shown.borrow_mut() = shown;
         let listed = self.songs.list(&filter);
+        let marks = self.songs.marks(ctx, PickList::FolderTracks, &listed);
         global.set_showing_tracks(!listing.songs.is_empty());
         global.set_columns(model_of(listed.headings.iter().map(table_column)));
         global.set_tracks(model_of(
-            listed.rows.iter().map(|row| track_line(row, &self.covers)),
+            listed
+                .rows
+                .iter()
+                .zip(marks)
+                .map(|(row, selected)| track_line(row, &self.covers, selected)),
         ));
         global.set_filter_text(filter.as_str().into());
         let names = listing.path.iter().map(|folder| folder.name.as_str());

@@ -15,7 +15,7 @@ use crate::next::pages::shared::tile::Covers;
 use crate::next::route::{Place, title};
 use crate::next::song_menu::{self, About};
 use crate::next::source::{Reply, SourceError};
-use crate::next::ui::{AppWindow, Route, SharedChrome, TagsMenu, TagsPage, TileSummary};
+use crate::next::ui::{AppWindow, PickList, Route, SharedChrome, TagsMenu, TagsPage, TileSummary};
 use crate::next::view::tags::{self, Overlay};
 
 pub struct Tags {
@@ -88,6 +88,10 @@ impl Feature for Tags {
             None => Place::of(Route::Tags),
             Some(at) => Place::about(Route::Tags, path.get(at)?.id.clone()),
         })
+    }
+
+    fn redraw(&self, ctx: &Ctx) {
+        self.page.show_songs(ctx);
     }
 
     fn close_overlay(&self, ctx: &Ctx, _route: Route) -> bool {
@@ -507,10 +511,15 @@ impl Page {
         let global = ui.global::<TagsPage>();
         let filter = self.filter.borrow();
         let listed = self.songs.list(&filter);
+        let marks = self.songs.marks(ctx, PickList::TagTracks, &listed);
         global.set_filter_text(filter.as_str().into());
         global.set_columns(model_of(listed.headings.iter().map(table_column)));
         global.set_tracks(model_of(
-            listed.rows.iter().map(|row| track_line(row, &self.covers)),
+            listed
+                .rows
+                .iter()
+                .zip(marks)
+                .map(|(row, selected)| track_line(row, &self.covers, selected)),
         ));
     }
 

@@ -17,6 +17,8 @@ mod player_bar;
 mod route;
 mod sample;
 mod search_box;
+mod selection;
+mod selection_bar;
 #[cfg(not(target_family = "wasm"))]
 mod server;
 mod song_menu;
@@ -108,6 +110,7 @@ fn wire(ui: &AppWindow, source: impl Source + 'static, player: impl Player + 'st
     menu::Menus::wire(&ctx, ui);
     keyboard::wire(ui);
     search_box::wire(&ctx, ui);
+    selection_bar::wire(&ctx, ui);
     for feature in &features {
         feature.wire(&ctx, ui);
     }

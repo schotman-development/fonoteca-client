@@ -7,8 +7,8 @@ use slint::{ComponentHandle, Model, PhysicalSize, Timer};
 
 use crate::next::ui::{
     ActionMenu, ActionShape, AppWindow, ArtistPage, ArtistsPage, Chrome, HistoryPage, HomePage,
-    HomeShelf, PlayerPage, PlaylistPage, PlaylistsPage, Route, SearchPage, SharedChrome,
-    SidebarPage, TagsPage, TracksMenu, TracksPage,
+    HomeShelf, PickList, PlayerPage, PlaylistPage, PlaylistsPage, Route, SearchPage, Selecting,
+    SharedChrome, SidebarPage, TagsPage, TracksMenu, TracksPage,
 };
 
 const DESKTOP: PhysicalSize = PhysicalSize {
@@ -111,12 +111,14 @@ fn tracks_are_rated_selected_tagged_and_marked_while_they_play() {
 
     tracks.invoke_menu_clicked(0);
     tracks.invoke_select_clicked();
-    assert_eq!(tracks.get_selected_count(), "1 selected");
+    let selecting = ui.global::<Selecting>();
+    assert_eq!(selecting.get_count(), "1 selected");
     assert_eq!(tracks.get_menu(), TracksMenu::None);
-    tracks.invoke_track_clicked(1);
-    assert_eq!(tracks.get_selected_count(), "2 selected");
+    selecting.invoke_picked(PickList::Tracks, 0, 1, false);
+    assert_eq!(selecting.get_count(), "2 selected");
     photograph(&ui, "tracks-selected");
-    tracks.invoke_selection_menu_clicked();
+    selecting.invoke_menu_clicked();
+    settle();
     assert_eq!(lines(&ui)[0], "Play now");
     photograph(&ui, "tracks-selection-menu");
 
@@ -134,7 +136,7 @@ fn tracks_are_rated_selected_tagged_and_marked_while_they_play() {
     pick(&ui, &tag);
     assert_ne!(ticked(), before, "the tick follows, and the menu stays up");
     assert_eq!(
-        tracks.get_selected_count(),
+        selecting.get_count(),
         "2 selected",
         "tagging keeps what is picked"
     );
@@ -144,13 +146,9 @@ fn tracks_are_rated_selected_tagged_and_marked_while_they_play() {
 
     tracks.invoke_menu_clicked(0);
     tracks.invoke_select_clicked();
-    assert_eq!(tracks.get_selected_count(), "1 selected");
+    assert_eq!(selecting.get_count(), "1 selected");
     ui.global::<Chrome>().invoke_escape();
-    assert_eq!(
-        tracks.get_selected_count(),
-        "",
-        "Escape lets the selection go"
-    );
+    assert_eq!(selecting.get_count(), "", "Escape lets the selection go");
     assert_eq!(ui.global::<Chrome>().get_route(), Route::Tracks);
 
     tracks.invoke_track_clicked(2);
@@ -237,16 +235,18 @@ fn playlists_are_selected_and_folders_are_made_and_renamed() {
     playlists.invoke_entry_menu_clicked(0, 300.0, 300.0);
     photograph(&ui, "playlist-tile-menu");
     playlists.invoke_select_clicked();
-    assert!(playlists.get_selecting());
-    playlists.invoke_entry_clicked(1);
-    assert_eq!(playlists.get_selected_count(), "2 selected");
+    let selecting = ui.global::<Selecting>();
+    assert!(selecting.get_open());
+    selecting.invoke_picked(PickList::Playlists, 0, 1, false);
+    assert_eq!(selecting.get_count(), "2 selected");
     photograph(&ui, "playlists-selected");
-    playlists.invoke_selection_menu_clicked();
+    selecting.invoke_menu_clicked();
     settle();
     assert!(lines(&ui).iter().any(|line| line == "Move to folder"));
     pick(&ui, "Move to folder");
     pick(&ui, "Playlists");
-    assert!(!playlists.get_selecting());
+    settle();
+    assert!(!selecting.get_open());
 }
 
 #[test]

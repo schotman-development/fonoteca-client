@@ -11,6 +11,7 @@ import { PlayingTrack } from "../albums.slint";
 import { CrumbPage } from "page.slint";
 import { TableColumn, TrackLine, TrackTable, TrackList } from "parts.slint";
 import { TagDialog } from "dialog.slint";
+import { PickList, Selecting } from "../../selection.slint";
 
 export { TableColumn, TrackLine }
 
@@ -111,6 +112,10 @@ export component TagScreen inherits PageSurface {
                 }
             }
             TrackTable {
+                pickable: true;
+                track-picked(index, range) => {
+                    Selecting.picked(PickList.tag-tracks, 0, index, range);
+                }
                 columns: root.columns;
                 tracks: root.tracks;
                 column-sorted(index) => {
@@ -176,6 +181,10 @@ export component TagScreen inherits PageSurface {
                 }
             }
             TrackList {
+                pickable: true;
+                track-picked(index, range) => {
+                    Selecting.picked(PickList.tag-tracks, 0, index, range);
+                }
                 tracks: root.tracks;
                 track-clicked(index) => {
                     root.track-clicked(index);

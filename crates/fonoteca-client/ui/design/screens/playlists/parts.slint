@@ -302,7 +302,11 @@ export component SongList inherits VerticalLayout {
     in property <[PlaylistColumn]> columns;
     in property <[PlaylistSong]> songs;
     callback column-sorted(int);
+    // Whether its songs and works can be picked into the selection.
+    in property <bool> pickable;
     callback song-clicked(int);
+    // A song or work was picked; with true, a range up to it.
+    callback song-picked(int, bool);
     callback song-heart-clicked(int);
     callback song-menu-clicked(int);
 
@@ -333,6 +337,10 @@ export component SongList inherits VerticalLayout {
             credits: song.credits;
             performed: song.performed;
             length: song.length;
+            pickable: root.pickable;
+            chosen(range) => {
+                root.song-picked(index, range);
+            }
             clicked => {
                 root.song-clicked(index);
             }
@@ -347,6 +355,10 @@ export component SongList inherits VerticalLayout {
             loved: song.loved;
             title-column-width: root.columns[0].width;
             striped: song.striped;
+            pickable: root.pickable;
+            chosen(range) => {
+                root.song-picked(index, range);
+            }
             clicked => {
                 root.song-clicked(index);
             }
@@ -379,6 +391,10 @@ export component SongList inherits VerticalLayout {
             loved: song.loved;
             selected: song.state == RowState.selected;
                 striped: song.striped;
+            pickable: root.pickable;
+            chosen(range) => {
+                root.song-picked(index, range);
+            }
             clicked => {
                 root.song-clicked(index);
             }

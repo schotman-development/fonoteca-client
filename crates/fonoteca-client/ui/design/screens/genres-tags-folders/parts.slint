@@ -37,7 +37,11 @@ export component TrackTable inherits VerticalLayout {
     in property <[TableColumn]> columns;
     in property <[TrackLine]> tracks;
     callback column-sorted(int);
+    // Whether its rows can be picked into the selection.
+    in property <bool> pickable;
     callback track-clicked(int);
+    // A row was picked; with true, a range up to it.
+    callback track-picked(int, bool);
     callback heart-clicked(int);
     callback menu-clicked(int);
 
@@ -62,6 +66,10 @@ export component TrackTable inherits VerticalLayout {
         loved: entry.loved;
         title-column-width: root.columns[0].width;
         striped: entry.striped;
+        pickable: root.pickable;
+        chosen(range) => {
+            root.track-picked(index, range);
+        }
         clicked => {
             root.track-clicked(index);
         }
@@ -87,19 +95,28 @@ export component TrackTable inherits VerticalLayout {
 
 export component TrackList inherits VerticalLayout {
     in property <[TrackLine]> tracks;
+    // Whether its rows can be picked into the selection.
+    in property <bool> pickable;
     callback track-clicked(int);
+    // A row was picked; with true, a range up to it.
+    callback track-picked(int, bool);
     callback menu-clicked(int);
 
     for entry[index] in root.tracks: PhoneListRow {
         lead: PhoneLead.square-cover;
         two-lines: true;
         playing: entry.state == RowState.playing;
+        selected: entry.state == RowState.selected;
         title: entry.title;
         detail: entry.detail;
         note: entry.length;
         loved: entry.loved;
         cover: entry.cover;
         striped: entry.striped;
+        pickable: root.pickable;
+        chosen(range) => {
+            root.track-picked(index, range);
+        }
         clicked => {
             root.track-clicked(index);
         }
@@ -111,7 +128,11 @@ export component TrackList inherits VerticalLayout {
 
 export component FolderTable inherits VerticalLayout {
     in property <[FolderLine]> folders;
+    // Whether its rows can be picked into the selection.
+    in property <bool> pickable;
     callback folder-clicked(int);
+    // A row was picked; with true, a range up to it.
+    callback folder-picked(int, bool);
     callback menu-clicked(int);
 
     padding-left: Margins.table;
@@ -128,6 +149,10 @@ export component FolderTable inherits VerticalLayout {
         label-text: folder.name;
         icon: "folder";
         striped: folder.striped;
+        pickable: root.pickable;
+        chosen(range) => {
+            root.folder-picked(index, range);
+        }
         clicked => {
             root.folder-clicked(index);
         }
@@ -139,7 +164,11 @@ export component FolderTable inherits VerticalLayout {
 
 export component FolderList inherits VerticalLayout {
     in property <[FolderLine]> folders;
+    // Whether its rows can be picked into the selection.
+    in property <bool> pickable;
     callback folder-clicked(int);
+    // A row was picked; with true, a range up to it.
+    callback folder-picked(int, bool);
     callback menu-clicked(int);
 
     for folder[index] in root.folders: PhoneListRow {
@@ -148,6 +177,11 @@ export component FolderList inherits VerticalLayout {
         end: PhoneEnd.menu;
         title: folder.name;
         striped: folder.striped;
+        selected: folder.state == RowState.selected;
+        pickable: root.pickable;
+        chosen(range) => {
+            root.folder-picked(index, range);
+        }
         clicked => {
             root.folder-clicked(index);
         }

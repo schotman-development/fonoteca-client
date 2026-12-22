@@ -3,7 +3,8 @@ import { Palette } from "std-widgets.slint";
 import { Theme } from "../design/theme.slint";
 import { Margins } from "../design/margins.slint";
 import { PageKey, PageKeys } from "../design/scroll.slint";
-import { Form } from "../design/overlays.slint";
+import { Form, SelectionBar } from "../design/overlays.slint";
+import { Selecting } from "../design/selection.slint";
 import { ToastLayer } from "../design/screens/downloads-dialogs-toast/toast.slint";
 import { Chrome } from "chrome.slint";
 import { SharedChrome } from "../design/frame.slint";
@@ -20,6 +21,8 @@ export { PageKey, PageKeys } from "../design/scroll.slint";
 export { SharedChrome } from "../design/frame.slint";
 export { Touch, Landing } from "../design/touch.slint";
 export { ServerState } from "../design/chrome.slint";
+export { Selecting, PickList } from "../design/selection.slint";
+export { SelectionOffer } from "../design/overlays.slint";
 export { Route, Step } from "route.slint";
 export { ActionMenu, ActionLine, ActionShape } from "menu.slint";
 export { AccountPage } from "pages/account.slint";
@@ -154,6 +157,25 @@ export component AppWindow inherits Window {
             y: root.inset-top;
             width: root.usable-width;
             height: root.usable-height;
+        }
+    }
+
+    // One bar for what is picked on any page; the queue draws it in its own panel.
+    if Chrome.step == Step.done && Selecting.count != "" && Chrome.route != Route.queue: SelectionBar {
+        form: Chrome.form;
+        offers: Selecting.offers;
+        count: Selecting.count;
+        width: self.preferred-width;
+        x: root.inset-left + (root.usable-width - self.width) / 2 + (Chrome.form == Form.phone ? 0px : (Exception.size-240 + Theme.spacing-1) / 2);
+        y: root.inset-top + root.usable-height - self.height - (Chrome.form == Form.phone ? Theme.spacing-136 + Theme.spacing-16 : Exception.size-80 + Theme.spacing-24);
+        remove-clicked => {
+            Selecting.remove-clicked();
+        }
+        menu-clicked => {
+            Selecting.menu-clicked();
+        }
+        cleared => {
+            Selecting.cleared();
         }
     }
 

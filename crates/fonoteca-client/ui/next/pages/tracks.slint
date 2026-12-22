@@ -11,10 +11,7 @@ export global TracksPage {
     in property <[TrackColumn]> columns;
     in property <[TrackEntry]> tracks;
     in property <int> rating-column: -1;
-    in property <string> selected-count;
     callback rated(int, int);
-    callback selection-menu-clicked();
-    callback selection-cleared();
     in-out property <string> filter-text;
     in property <[string]> filters;
     in property <string> smart-playlist-offer;
@@ -79,10 +76,7 @@ export component TracksRoute inherits TracksScreen {
     tracks: TracksPage.tracks;
     playing-id: Chrome.playing-id;
     rating-column: TracksPage.rating-column;
-    selected-count: TracksPage.selected-count;
     rated(row, stars) => { TracksPage.rated(row, stars); }
-    selection-menu-clicked => { TracksPage.selection-menu-clicked(); }
-    selection-cleared => { TracksPage.selection-cleared(); }
     filter-text <=> TracksPage.filter-text;
     filters: TracksPage.filters;
     smart-playlist-offer: TracksPage.smart-playlist-offer;

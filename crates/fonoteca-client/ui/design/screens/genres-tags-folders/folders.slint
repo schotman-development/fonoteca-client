@@ -11,6 +11,7 @@ import { PageTitle } from "../../rows.slint";
 import { PlayingTrack } from "../albums.slint";
 import { CrumbPage } from "page.slint";
 import { TableColumn, TrackLine, FolderLine, TrackTable, TrackList, FolderTable, FolderList } from "parts.slint";
+import { PickList, Selecting } from "../../selection.slint";
 
 export { TableColumn, TrackLine, FolderLine }
 
@@ -107,6 +108,10 @@ export component FoldersScreen inherits PageSurface {
                 message: @tr("This folder is empty.");
             }
             if !root.nothing-to-show && !root.showing-tracks: FolderTable {
+                pickable: true;
+                folder-picked(index, range) => {
+                    Selecting.picked(PickList.folders, 0, index, range);
+                }
                 folders: root.folders;
                 folder-clicked(index) => {
                     root.folder-clicked(index);
@@ -116,6 +121,10 @@ export component FoldersScreen inherits PageSurface {
                 }
             }
             if !root.nothing-to-show && root.showing-tracks: TrackTable {
+                pickable: true;
+                track-picked(index, range) => {
+                    Selecting.picked(PickList.folder-tracks, 0, index, range);
+                }
                 columns: root.columns;
                 tracks: root.tracks;
                 column-sorted(index) => {
@@ -183,6 +192,10 @@ export component FoldersScreen inherits PageSurface {
                 message: @tr("This folder is empty.");
             }
             if !root.nothing-to-show && !root.showing-tracks: FolderList {
+                pickable: true;
+                folder-picked(index, range) => {
+                    Selecting.picked(PickList.folders, 0, index, range);
+                }
                 folders: root.folders;
                 folder-clicked(index) => {
                     root.folder-clicked(index);
@@ -192,6 +205,10 @@ export component FoldersScreen inherits PageSurface {
                 }
             }
             if !root.nothing-to-show && root.showing-tracks: TrackList {
+                pickable: true;
+                track-picked(index, range) => {
+                    Selecting.picked(PickList.folder-tracks, 0, index, range);
+                }
                 tracks: root.tracks;
                 track-clicked(index) => {
                     root.track-clicked(index);

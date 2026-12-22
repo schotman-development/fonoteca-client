@@ -11,6 +11,7 @@ import { PhoneFiltersLine } from "../../phone-filters.slint";
 import { Shell } from "../home-browse-search/shell.slint";
 import { TileSummary, TileGrid, TileForm } from "../../media.slint";
 import { PageScroll } from "../../scroll.slint";
+import { PickList, Selecting } from "../../selection.slint";
 
 component ComposersContent inherits VerticalLayout {
     in property <Form> form;
@@ -88,6 +89,10 @@ component ComposersContent inherits VerticalLayout {
                 message: @tr("No composers match.");
             }
             if !root.nothing-to-show: TileGrid {
+                pickable: true;
+                tile-picked(index, range) => {
+                    Selecting.picked(PickList.composers, 0, index, range);
+                }
                 form: root.form == Form.phone ? TileForm.phone-grid : TileForm.desktop;
                 artwork: TileArtwork.person;
                 tiles: root.composers;

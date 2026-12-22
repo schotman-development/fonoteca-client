@@ -7,10 +7,12 @@ use slint::{ComponentHandle, ModelRc, VecModel};
 
 use crate::next::ctx::Ctx;
 use crate::next::feature::Feature;
+use crate::next::pages::shared::row_state;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::Place;
+use crate::next::selection::Pick;
 use crate::next::source::SourceError;
-use crate::next::ui::{AppWindow, ComposerPage, ComposerWork, Route, RowState};
+use crate::next::ui::{AppWindow, ComposerPage, ComposerWork, PickList, Route};
 use crate::next::view::composer::{self, Shown};
 
 pub struct ComposerDetail {
@@ -62,6 +64,10 @@ impl Feature for ComposerDetail {
         self.page.load(ctx, id);
     }
 
+    fn redraw(&self, ctx: &Ctx) {
+        self.page.show(ctx);
+    }
+
     fn leave(&self, ctx: &Ctx, _route: Route) {
         self.page.generation.set(self.page.generation.get() + 1);
         *self.page.shown.borrow_mut() = None;
@@ -111,17 +117,27 @@ impl Page {
             global.set_picture(Default::default());
             return;
         };
+        let picks = shown
+            .works
+            .iter()
+            .map(|work| vec![Pick::Work(work.id.clone())])
+            .collect();
+        let marks = ctx
+            .selection
+            .borrow_mut()
+            .marks(PickList::ComposerWorks, 0, picks);
         self.works.set_vec(
             shown
                 .works
                 .iter()
-                .map(|work| ComposerWork {
+                .zip(marks)
+                .map(|(work, selected)| ComposerWork {
                     title: work.title.as_str().into(),
                     years: work.years.as_str().into(),
                     albums: work.albums.as_str().into(),
                     detail: work.detail.as_str().into(),
                     cover: self.covers.image(&work.cover),
-                    state: RowState::Default,
+                    state: row_state(selected),
                     striped: work.is_striped,
                 })
                 .collect::<Vec<_>>(),

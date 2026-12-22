@@ -1,5 +1,6 @@
 //! What a callback needs to reach the rest of the app. Cheap to clone into every closure.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 
 use slint::{ComponentHandle, Weak};
@@ -7,6 +8,7 @@ use slint::{ComponentHandle, Weak};
 use crate::next::menu::Menus;
 use crate::next::nav::Nav;
 use crate::next::player::Player;
+use crate::next::selection::Selection;
 use crate::next::source::Source;
 use crate::next::ui::{AppWindow, Chrome, ToastMeaning};
 
@@ -17,6 +19,8 @@ pub struct Ctx {
     pub menus: Rc<Menus>,
     pub source: Rc<dyn Source>,
     pub player: Rc<dyn Player>,
+    /// What the person picked, on every page.
+    pub selection: Rc<RefCell<Selection>>,
 }
 
 impl Ctx {
@@ -32,6 +36,7 @@ impl Ctx {
             menus: Rc::default(),
             source: Rc::new(source),
             player: Rc::new(player),
+            selection: Rc::default(),
         }
     }
 

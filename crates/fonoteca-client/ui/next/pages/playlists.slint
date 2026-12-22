@@ -66,11 +66,7 @@ export global PlaylistsPage {
     callback new-smart-playlist-clicked();
     callback new-folder-clicked();
     callback rename-clicked();
-    in property <bool> selecting;
-    in property <string> selected-count;
     callback select-clicked();
-    callback selection-menu-clicked();
-    callback selection-cleared();
     callback delete-clicked();
     callback play-now-clicked();
     callback play-next-clicked();
@@ -93,8 +89,6 @@ export global PlaylistPage {
     in property <bool> fixed;
     in property <[PlaylistColumn]> columns;
     in property <[PlaylistSong]> songs;
-    in property <bool> selecting;
-    in property <string> selected-count;
     in property <PlaylistMenu> menu;
     in property <PlaylistSong> menu-song;
     in property <int> submenu-line: -1;
@@ -117,8 +111,6 @@ export global PlaylistPage {
     callback song-heart-clicked(int);
     callback song-menu-clicked(int);
     callback menu-dismissed();
-    callback selection-menu-clicked();
-    callback selection-cleared();
     callback play-next-clicked();
     callback add-to-queue-clicked();
     callback shuffle-now-clicked();
@@ -175,11 +167,7 @@ export component PlaylistsRoute inherits PlaylistsScreen {
     new-smart-playlist-clicked => { PlaylistsPage.new-smart-playlist-clicked(); }
     new-folder-clicked => { PlaylistsPage.new-folder-clicked(); }
     rename-clicked => { PlaylistsPage.rename-clicked(); }
-    selecting: PlaylistsPage.selecting;
-    selected-count: PlaylistsPage.selected-count;
     select-clicked => { PlaylistsPage.select-clicked(); }
-    selection-menu-clicked => { PlaylistsPage.selection-menu-clicked(); }
-    selection-cleared => { PlaylistsPage.selection-cleared(); }
     delete-clicked => { PlaylistsPage.delete-clicked(); }
     play-now-clicked => { PlaylistsPage.play-now-clicked(); }
     play-next-clicked => { PlaylistsPage.play-next-clicked(); }
@@ -206,10 +194,8 @@ export component PlaylistRoute inherits PlaylistScreen {
     fixed: PlaylistPage.fixed;
     columns: PlaylistPage.columns;
     songs: PlaylistPage.songs;
-    selecting: PlaylistPage.selecting;
-    selected-count: PlaylistPage.selected-count;
     menu: PlaylistPage.menu;
-    // Neither a song's button nor the selection bar says where it is.
+    // A song's button does not say where it is.
     menu-x: self.width - Exception.size-240 - Theme.spacing-80;
     menu-y: Theme.size-52 + Theme.size-112;
     menu-song: PlaylistPage.menu-song;
@@ -231,8 +217,6 @@ export component PlaylistRoute inherits PlaylistScreen {
     song-heart-clicked(index) => { PlaylistPage.song-heart-clicked(index); }
     song-menu-clicked(index) => { PlaylistPage.song-menu-clicked(index); }
     menu-dismissed => { PlaylistPage.menu-dismissed(); }
-    selection-menu-clicked => { PlaylistPage.selection-menu-clicked(); }
-    selection-cleared => { PlaylistPage.selection-cleared(); }
     play-next-clicked => { PlaylistPage.play-next-clicked(); }
     add-to-queue-clicked => { PlaylistPage.add-to-queue-clicked(); }
     shuffle-now-clicked => { PlaylistPage.shuffle-now-clicked(); }

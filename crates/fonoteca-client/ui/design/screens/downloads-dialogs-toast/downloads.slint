@@ -11,6 +11,7 @@ import { PlayerBar, PlayerSource, MiniPlayer } from "../../player.slint";
 import { PlayingTrack } from "../../player.slint";
 import { PageFrame } from "../../frame.slint";
 import { PageScroll } from "../../scroll.slint";
+import { PickList, Selecting } from "../../selection.slint";
 
 export { PlayingTrack }
 
@@ -78,6 +79,10 @@ export component DownloadsScreen inherits PageSurface {
                         message: "Nothing is downloaded yet.";
                     }
                     if root.albums.length > 0: TileGrid {
+                        pickable: true;
+                        tile-picked(index, range) => {
+                            Selecting.picked(PickList.downloads-albums, 0, index, range);
+                        }
                         // Or a page taller than the window squeezes the grid under the songs.
                         min-height: self.preferred-height;
                         tiles: root.albums;
@@ -107,6 +112,10 @@ export component DownloadsScreen inherits PageSurface {
                         cover: song.cover;
                         state: song.state;
                         loved: song.loved;
+                        pickable: true;
+                        chosen(range) => {
+                            Selecting.picked(PickList.downloads-songs, 0, index, range);
+                        }
                         clicked => {
                             root.song-clicked(index);
                         }
@@ -140,6 +149,10 @@ export component DownloadsScreen inherits PageSurface {
                         message: "Nothing is downloaded yet.";
                     }
                     if root.albums.length > 0: TileGrid {
+                        pickable: true;
+                        tile-picked(index, range) => {
+                            Selecting.picked(PickList.downloads-albums, 0, index, range);
+                        }
                         // Or a page taller than the window squeezes the grid under the songs.
                         min-height: self.preferred-height;
                         form: TileForm.phone-grid;
@@ -164,12 +177,17 @@ export component DownloadsScreen inherits PageSurface {
                         lead: PhoneLead.square-cover;
                         two-lines: true;
                         playing: song.state == RowState.playing;
+                        selected: song.state == RowState.selected;
                         title: song.title;
                         detail: song.artist;
                         note: song.length;
                         cover: song.cover;
                         striped: song.state == RowState.hovered;
                         loved: song.loved;
+                        pickable: true;
+                        chosen(range) => {
+                            Selecting.picked(PickList.downloads-songs, 0, index, range);
+                        }
                         clicked => {
                             root.song-clicked(index);
                         }

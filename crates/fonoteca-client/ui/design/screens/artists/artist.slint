@@ -13,6 +13,7 @@ import { PlayingTrack } from "../albums.slint";
 import { DetailPage } from "../album-detail/parts.slint";
 import { TileSection, ReleaseSection, ArtistActions } from "parts.slint";
 import { TileShelf } from "../../rows.slint";
+import { PickList, Selecting } from "../../selection.slint";
 
 export enum ArtistTab { overview, about, releases }
 
@@ -28,6 +29,7 @@ export struct TopTrack {
     length: string,
     loved: bool,
     cover: image,
+    selected: bool,
 }
 
 // The biography, its source and the facts beside it, in the order each form draws them.
@@ -158,6 +160,8 @@ component TopTracks inherits VerticalLayout {
     in property <[TopTrack]> tracks;
     in property <bool> expanded;
     callback track-clicked(int);
+    // A song was picked; with true, a range up to it.
+    callback track-picked(int, bool);
     callback heart-clicked(int);
     callback menu-clicked(int);
     callback show-more-clicked();
@@ -199,6 +203,11 @@ component TopTracks inherits VerticalLayout {
                     loved: track.loved;
                     cover: track.cover;
                     striped: mod(mod(index, root.column-length), 2) == 1;
+                    state: track.selected ? RowState.selected : RowState.default;
+                    pickable: true;
+                    chosen(range) => {
+                        root.track-picked(index, range);
+                    }
                     clicked => {
                         root.track-clicked(index);
                     }
@@ -227,6 +236,11 @@ component TopTracks inherits VerticalLayout {
                 loved: track.loved;
                 cover: track.cover;
                 striped: mod(index, 2) == 1;
+                selected: track.selected;
+                pickable: true;
+                chosen(range) => {
+                    root.track-picked(index, range);
+                }
                 clicked => {
                     root.track-clicked(index);
                 }
@@ -257,6 +271,8 @@ component Shelves inherits VerticalLayout {
     in property <Form> form;
     in property <[TileSection]> sections;
     callback tile-clicked(int, int);
+    // A tile of a section was picked; with true, a range up to it.
+    callback tile-picked(int, int, bool);
     callback see-all-clicked(int);
     callback menu-clicked(int, int);
 
@@ -277,6 +293,10 @@ component Shelves inherits VerticalLayout {
         has-see-all: section.has-see-all;
         has-refresh: false;
         has-arrows: !root.is-phone && section.has-arrows;
+        pickable: true;
+        tile-picked(index, range) => {
+            root.tile-picked(section-index, index, range);
+        }
         see-all-clicked => {
             root.see-all-clicked(section-index);
         }
@@ -294,6 +314,8 @@ component Releases inherits VerticalLayout {
     in property <Form> form;
     in property <[TileSection]> sections;
     callback tile-clicked(int, int);
+    // A tile of a section was picked; with true, a range up to it.
+    callback tile-picked(int, int, bool);
     callback menu-clicked(int, int);
     callback see-all-clicked(int);
 
@@ -309,6 +331,9 @@ component Releases inherits VerticalLayout {
     for section[section-index] in root.sections: ReleaseSection {
         form: root.form;
         section: section;
+        tile-picked(index, range) => {
+            root.tile-picked(section-index, index, range);
+        }
         tile-clicked(index) => {
             root.tile-clicked(section-index, index);
         }
@@ -489,6 +514,9 @@ export component ArtistScreen inherits PageSurface {
             form: root.form;
             tracks: root.top-tracks;
             expanded: root.top-tracks-expanded;
+            track-picked(index, range) => {
+                Selecting.picked(PickList.artist-top-tracks, 0, index, range);
+            }
             track-clicked(index) => {
                 root.track-clicked(index);
             }
@@ -505,6 +533,9 @@ export component ArtistScreen inherits PageSurface {
         if root.tab == ArtistTab.overview: Shelves {
             form: root.form;
             sections: root.overview-shelves;
+            tile-picked(section, index, range) => {
+                Selecting.picked(PickList.artist-overview, section, index, range);
+            }
             tile-clicked(section, index) => {
                 root.overview-tile-clicked(section, index);
             }
@@ -528,6 +559,9 @@ export component ArtistScreen inherits PageSurface {
         if root.tab == ArtistTab.about: Shelves {
             form: root.form;
             sections: root.about-shelves;
+            tile-picked(section, index, range) => {
+                Selecting.picked(PickList.artist-about, section, index, range);
+            }
             tile-clicked(section, index) => {
                 root.about-tile-clicked(section, index);
             }
@@ -541,6 +575,9 @@ export component ArtistScreen inherits PageSurface {
         if root.tab == ArtistTab.releases: Releases {
             form: root.form;
             sections: root.release-sections;
+            tile-picked(section, index, range) => {
+                Selecting.picked(PickList.artist-releases, section, index, range);
+            }
             tile-clicked(section, index) => {
                 root.release-clicked(section, index);
             }

@@ -10,8 +10,8 @@ use slint::{ComponentHandle, LogicalPosition, Model, PhysicalSize, Timer};
 
 use crate::next::ui::{
     ActionMenu, AppWindow, Chrome, FoldersPage, GenresPage, HistoryPage, HomePage, PlaylistDialog,
-    PlaylistMenu, PlaylistPage, PlaylistsMenu, PlaylistsPage, Route, SharedChrome, SidebarPage,
-    SortDirection, TagsMenu, TagsPage,
+    PlaylistMenu, PlaylistPage, PlaylistsMenu, PlaylistsPage, Route, Selecting, SharedChrome,
+    SidebarPage, SortDirection, TagsMenu, TagsPage,
 };
 
 const DESKTOP: (u32, u32) = (1440, 960);
@@ -312,11 +312,12 @@ fn a_playlist_plays_selects_and_changes_its_songs_and_name() {
     page.invoke_song_menu_clicked(0);
     settle();
     click_on(&ui, "Select");
-    assert!(page.get_selecting());
-    assert_eq!(page.get_selected_count(), "1 selected");
+    let selecting = ui.global::<Selecting>();
+    assert!(selecting.get_open());
+    assert_eq!(selecting.get_count(), "1 selected");
     photograph(&ui, "playlist-selected");
     press_escape(&ui);
-    assert!(!page.get_selecting());
+    assert!(!selecting.get_open());
 
     page.invoke_more_clicked();
     settle();

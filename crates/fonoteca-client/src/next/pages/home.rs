@@ -11,12 +11,13 @@ use crate::next::feature::Feature;
 use crate::next::pages::shared::model_of;
 use crate::next::pages::shared::tile::Covers;
 use crate::next::route::Place;
+use crate::next::selection::Pick;
 use crate::next::song_menu;
 use crate::next::source::SourceError;
 use crate::next::source::home::{CreatedPlaylist, Kind, Listening, Period, Ranked};
 use crate::next::ui::{
-    AppWindow, BannerEntry, BannerTint, HomePage, HomeShelf, LibraryFigures, RankingEntry, Route,
-    TileSummary,
+    AppWindow, BannerEntry, BannerTint, HomePage, HomeShelf, LibraryFigures, PickList,
+    RankingEntry, Route,
 };
 use crate::next::view::home::{self, PERIODS, grouped};
 use crate::next::view::radio::{ShownStation, own_stations};
@@ -152,6 +153,10 @@ impl Feature for Home {
         self.page.load(ctx);
     }
 
+    fn redraw(&self, ctx: &Ctx) {
+        self.page.show(ctx);
+    }
+
     fn leave(&self, ctx: &Ctx, _route: Route) {
         self.page.generation.set(self.page.generation.get() + 1);
         if let Some(ui) = ctx.ui() {
@@ -269,9 +274,25 @@ impl Page {
         let shown = self.shown.borrow();
         page.set_title(format!("Welcome, {}", shown.username).into());
         page.set_figures(shown.figures.clone());
-        page.set_recently_added(self.tiles(&shown.recently_added));
-        page.set_last_played_albums(self.tiles(&shown.played));
-        page.set_last_listened_artists(self.tiles(&shown.artists));
+        let covers = &self.covers;
+        page.set_recently_added(covers.picked(
+            ctx,
+            (PickList::HomeRecentlyAdded, 0),
+            &shown.recently_added,
+            Pick::Album,
+        ));
+        page.set_last_played_albums(covers.picked(
+            ctx,
+            (PickList::HomeLastPlayed, 0),
+            &shown.played,
+            Pick::Album,
+        ));
+        page.set_last_listened_artists(covers.picked(
+            ctx,
+            (PickList::HomeLastListened, 0),
+            &shown.artists,
+            Pick::Artist,
+        ));
         page.set_saved_stations(model_of(shown.stations.iter().map(|station| {
             self.covers
                 .tile(&station.name, &station.detail, station.cover.as_ref())
@@ -280,9 +301,19 @@ impl Page {
             .iter()
             .position(|&(period, _)| period == self.period.get());
         page.set_period_index(selected.map_or(-1, |index| index as i32));
-        page.set_top_albums(self.ranking(&shown.listening.albums));
-        page.set_top_artists(self.ranking(&shown.listening.artists));
-        page.set_top_genres(self.ranking(&shown.listening.genres));
+        let listening = &shown.listening;
+        let albums = ranked(ctx, PickList::HomeTopAlbums, &listening.albums, Pick::Album);
+        page.set_top_albums(self.ranking(&listening.albums, albums));
+        let artists = ranked(
+            ctx,
+            PickList::HomeTopArtists,
+            &listening.artists,
+            Pick::Artist,
+        );
+        page.set_top_artists(self.ranking(&listening.artists, artists));
+        // Genres are not picked.
+        let genres = vec![false; listening.genres.len()];
+        page.set_top_genres(self.ranking(&listening.genres, genres));
         page.set_created_for_you(model_of(shown.created.iter().map(|playlist| BannerEntry {
             title: playlist.title.as_str().into(),
             detail: playlist.detail.as_str().into(),
@@ -295,16 +326,27 @@ impl Page {
         })));
     }
 
-    fn tiles(&self, tiles: &[Tile]) -> ModelRc<TileSummary> {
-        model_of(tiles.iter().map(|tile| self.covers.summary(tile)))
+    fn ranking(&self, entries: &[Ranked], marks: Vec<bool>) -> ModelRc<RankingEntry> {
+        model_of(
+            entries
+                .iter()
+                .zip(marks)
+                .map(|(entry, selected)| RankingEntry {
+                    selected,
+                    title: entry.title.as_str().into(),
+                    detail: entry.detail.as_str().into(),
+                    plays: count(entry.plays as usize, "play", "plays").into(),
+                    cover: self.covers.image(&entry.cover),
+                }),
+        )
     }
+}
 
-    fn ranking(&self, entries: &[Ranked]) -> ModelRc<RankingEntry> {
-        model_of(entries.iter().map(|entry| RankingEntry {
-            title: entry.title.as_str().into(),
-            detail: entry.detail.as_str().into(),
-            plays: count(entry.plays as usize, "play", "plays").into(),
-            cover: self.covers.image(&entry.cover),
-        }))
-    }
+/// Publishes what each row of a ranking stands for, and tells which are picked.
+fn ranked(ctx: &Ctx, list: PickList, entries: &[Ranked], pick: fn(String) -> Pick) -> Vec<bool> {
+    let picks = entries
+        .iter()
+        .map(|entry| vec![pick(entry.id.clone())])
+        .collect();
+    ctx.selection.borrow_mut().marks(list, 0, picks)
 }

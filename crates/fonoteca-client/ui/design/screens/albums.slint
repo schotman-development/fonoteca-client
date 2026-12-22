@@ -17,6 +17,7 @@ import { FilterRule, FilterPicker, ListChoice, PickerValue, ChoiceList, FilterEd
 
 import { PageFrame } from "../frame.slint";
 import { PageScroll } from "../scroll.slint";
+import { PickList, Selecting } from "../selection.slint";
 export { FilterRule, FilterPicker, ListChoice, PickerValue, FilterEditor, PlayingTrack }
 
 export component AlbumsScreen inherits PageSurface {
@@ -143,6 +144,10 @@ export component AlbumsScreen inherits PageSurface {
                     message: "No albums match.";
                 }
                 if !root.nothing-to-show: TileGrid {
+                    pickable: true;
+                    tile-picked(index, range) => {
+                        Selecting.picked(PickList.albums, 0, index, range);
+                    }
                     tiles: root.albums;
                     tile-clicked(index) => {
                         root.album-clicked(index);
@@ -213,6 +218,10 @@ export component AlbumsScreen inherits PageSurface {
                     message: "No albums match.";
                 }
                 if !root.nothing-to-show: TileGrid {
+                    pickable: true;
+                    tile-picked(index, range) => {
+                        Selecting.picked(PickList.albums, 0, index, range);
+                    }
                     form: TileForm.phone-grid;
                     tiles: root.albums;
                     tile-clicked(index) => {
