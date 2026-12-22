@@ -105,19 +105,23 @@ fn the_queue_keeps_the_page_it_was_opened_from_under_it() {
     assert_eq!(chrome.get_route(), Route::NowPlaying);
     assert_eq!(chrome.get_page(), Route::NowPlaying);
 
-    // Output devices, then the queue over them, then back to them.
+    // Output devices, then the queue in their place, then back to them: now playing stays under.
     shared.invoke_output_clicked();
     settle();
     assert_eq!(chrome.get_route(), Route::OutputDevices);
+    assert_eq!(chrome.get_page(), Route::NowPlaying);
     shared.invoke_queue_clicked();
     settle();
-    assert_eq!(chrome.get_page(), Route::OutputDevices);
+    assert_eq!(chrome.get_route(), Route::Queue);
+    assert_eq!(chrome.get_page(), Route::NowPlaying);
     shared.invoke_back();
     settle();
     assert_eq!(chrome.get_route(), Route::OutputDevices);
+    assert_eq!(chrome.get_page(), Route::NowPlaying);
     shared.invoke_back();
     settle();
     assert_eq!(chrome.get_route(), Route::NowPlaying);
+    assert_eq!(chrome.get_page(), Route::NowPlaying);
 }
 
 #[test]

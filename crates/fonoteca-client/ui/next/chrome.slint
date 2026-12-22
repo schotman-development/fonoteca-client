@@ -8,10 +8,11 @@ import { Route, Step } from "route.slint";
 export global Chrome {
     in property <Step> step: Step.done;
     in property <Route> route: Route.home;
-    // The screen the queue was opened over, or the queue itself where there is none.
+    // The screen a panel was opened over, or the queue where there is none.
     in property <Route> under: Route.queue;
-    // The screen drawn: a desktop's queue is a panel over the one under it.
-    out property <Route> page: self.route == Route.queue && self.form == Form.desktop ? self.under : self.route;
+    // The screen drawn: a desktop's queue, output devices and signal path are panels over the one
+    // under them.
+    out property <Route> page: (self.route == Route.queue || self.route == Route.output-devices || self.route == Route.signal-path) && self.form == Form.desktop ? self.under : self.route;
     // What the route is about, such as the album that was opened; empty when it is about nothing.
     in property <string> subject;
     in-out property <Form> form: Form.desktop;

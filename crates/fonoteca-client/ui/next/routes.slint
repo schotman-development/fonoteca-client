@@ -120,14 +120,6 @@ export component Routes {
         width: root.width;
         height: root.height;
     }
-    if Chrome.page == Route.output-devices: OutputDevicesRoute {
-        width: root.width;
-        height: root.height;
-    }
-    if Chrome.page == Route.signal-path: SignalPathRoute {
-        width: root.width;
-        height: root.height;
-    }
     if Chrome.page == Route.playlists: PlaylistsRoute {
         width: root.width;
         height: root.height;
@@ -192,8 +184,16 @@ export component Routes {
         width: root.width;
         height: root.height;
     }
-    // Last, so that it lies over the page it was opened from.
+    // Last, so that they lie over the page they were opened from.
     if Chrome.route == Route.queue: QueueRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.output-devices: OutputDevicesRoute {
+        width: root.width;
+        height: root.height;
+    }
+    if Chrome.route == Route.signal-path: SignalPathRoute {
         width: root.width;
         height: root.height;
     }

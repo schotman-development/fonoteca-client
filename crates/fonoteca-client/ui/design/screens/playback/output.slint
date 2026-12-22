@@ -6,8 +6,6 @@ import { Theme } from "../../theme.slint";
 import { Exception } from "../../exceptions.slint";
 import { PageSurface } from "../../chrome.slint";
 import { Form } from "../../overlays.slint";
-import { Shell } from "../home-browse-search/shell.slint";
-import { PlayingTrack } from "../albums.slint";
 import { Panel, Scrim } from "../../overlays.slint";
 import { NowPlayingPage, NowPlayingTrack } from "now-playing.slint";
 import { OutputDevice, SignalStep, DeviceList, SignalSteps } from "parts.slint";
@@ -17,26 +15,16 @@ export { OutputDevice, SignalStep }
 
 export component OutputDevicesScreen inherits PageSurface {
     in property <Form> form: Form.desktop;
-    in property <[string]> playlists;
-    in property <PlayingTrack> playing-track;
     in property <NowPlayingTrack> track;
     in property <[OutputDevice]> devices;
     callback device-picked(int);
-    // What the desktop's page around the panel says.
-    in property <bool> can-go-back;
-    in property <bool> can-go-forward;
     // A phone's sheet was pulled down or the page behind it pressed.
     callback closed();
 
-    if root.form == Form.desktop: Shell {
-        width: root.width;
-        height: root.height;
-        playlists: root.playlists;
-        playing-track: root.playing-track;
-        can-go-back: root.can-go-back;
-        can-go-forward: root.can-go-forward;
-        Flickable { }
-    }
+    // A desktop's panel lies over the page it was opened from, which the host draws.
+    background: root.form == Form.desktop ? transparent : Theme.surface-page;
+
+    if root.form == Form.desktop: Scrim { background: transparent; dismissed => { root.closed(); } }
     if root.form == Form.desktop: Panel {
         floating: true;
         x: root.width - Exception.size-128 - self.width;
@@ -75,25 +63,14 @@ export component OutputDevicesScreen inherits PageSurface {
 
 export component SignalPathScreen inherits PageSurface {
     in property <Form> form: Form.desktop;
-    in property <[string]> playlists;
-    in property <PlayingTrack> playing-track;
     in property <NowPlayingTrack> track;
     in property <[SignalStep]> steps;
-    // What the desktop's page around the panel says.
-    in property <bool> can-go-back;
-    in property <bool> can-go-forward;
     // A phone's sheet was pulled down or the page behind it pressed.
     callback closed();
 
-    if root.form == Form.desktop: Shell {
-        width: root.width;
-        height: root.height;
-        playlists: root.playlists;
-        playing-track: root.playing-track;
-        can-go-back: root.can-go-back;
-        can-go-forward: root.can-go-forward;
-        Flickable { }
-    }
+    // A desktop's panel lies over the page it was opened from, which the host draws.
+    background: root.form == Form.desktop ? transparent : Theme.surface-page;
+
     if root.form == Form.desktop: Scrim { background: transparent; dismissed => { root.closed(); } }
     if root.form == Form.desktop: Panel {
         floating: true;

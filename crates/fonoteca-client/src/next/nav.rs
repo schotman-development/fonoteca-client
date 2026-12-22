@@ -15,7 +15,7 @@ use crate::next::ui::{AppWindow, Chrome, Form, OnboardingPage, Route, SharedChro
 pub struct Nav {
     history: RefCell<History<Place>>,
     features: Features,
-    /// The page a desktop's queue panel lies over, which is not left while it does.
+    /// The page a desktop's panel lies over, which is not left while it does.
     under: RefCell<Option<Place>>,
 }
 
@@ -138,7 +138,14 @@ impl Nav {
     fn switch(&self, ctx: &Ctx, from: &Place, to: &Place) {
         if self.covers(ctx, from, to) {
             ctx.menus.close(ctx);
-            *self.under.borrow_mut() = Some(from.clone());
+            if is_panel(from.route) {
+                // One panel takes the place of another over the same page.
+                if !self.is_one_feature(from.route, to.route) {
+                    self.leave(ctx, from);
+                }
+            } else {
+                *self.under.borrow_mut() = Some(from.clone());
+            }
             return self.arrive(ctx, to);
         }
         let under = self.under.take();
@@ -164,12 +171,13 @@ impl Nav {
         }
     }
 
-    /// Whether `to` is a panel over `from`.
+    /// Whether `to` is a panel over `from`, or over the page under the panel `from` is.
     fn covers(&self, ctx: &Ctx, from: &Place, to: &Place) -> bool {
         let is_desktop = ctx
             .ui()
             .is_some_and(|ui| ui.global::<Chrome>().get_form() == Form::Desktop);
-        to.route == Route::Queue && from.route != Route::Queue && is_desktop
+        let has_page_under = !is_panel(from.route) || self.under.borrow().is_some();
+        is_desktop && is_panel(to.route) && has_page_under
     }
 
     fn leave(&self, ctx: &Ctx, from: &Place) {
@@ -220,6 +228,14 @@ impl Nav {
             .iter()
             .find(|feature| feature.routes().contains(&route))
     }
+}
+
+/// Whether a desktop draws `route` as a panel over the page it was opened from.
+fn is_panel(route: Route) -> bool {
+    matches!(
+        route,
+        Route::Queue | Route::OutputDevices | Route::SignalPath
+    )
 }
 
 /// Connects the callbacks every screen shares through `Chrome` and `SharedChrome`.
@@ -393,6 +409,37 @@ mod tests {
         ctx.nav.back(&ctx);
         assert_eq!(chrome.get_route(), Route::NowPlaying);
         assert_eq!(chrome.get_page(), Route::NowPlaying);
+    }
+
+    #[test]
+    fn a_desktops_output_devices_and_signal_path_lie_over_the_page() {
+        init_no_event_loop();
+        let (ui, ctx) = started_on_genres_on_a_desktop();
+        let chrome = ui.global::<Chrome>();
+        let shared = ui.global::<SharedChrome>();
+
+        shared.invoke_output_clicked();
+        assert_eq!(chrome.get_route(), Route::OutputDevices);
+        assert_eq!(chrome.get_page(), Route::Genres);
+        ctx.nav.back(&ctx);
+        assert_eq!(chrome.get_route(), Route::Genres);
+
+        shared.invoke_signal_path_clicked();
+        assert_eq!(chrome.get_route(), Route::SignalPath);
+        assert_eq!(chrome.get_page(), Route::Genres);
+
+        // One panel opened from another keeps the page under both.
+        shared.invoke_queue_clicked();
+        shared.invoke_output_clicked();
+        assert_eq!(chrome.get_route(), Route::OutputDevices);
+        assert_eq!(chrome.get_page(), Route::Genres);
+        ctx.nav.back(&ctx);
+        ctx.nav.back(&ctx);
+        assert_eq!(chrome.get_route(), Route::SignalPath);
+        assert_eq!(chrome.get_page(), Route::Genres);
+        ctx.nav.back(&ctx);
+        assert_eq!(chrome.get_route(), Route::Genres);
+        assert_eq!(chrome.get_page(), Route::Genres);
     }
 
     #[test]
