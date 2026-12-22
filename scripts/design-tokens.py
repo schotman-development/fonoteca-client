@@ -253,6 +253,8 @@ MEASURED_LENGTHS = [
     ("band-number-column", "width", (BAND_HEADINGS, "Hz"), None),
     ("mini-title-size", "child-font-size", ("Components/Client/Mini player", "Source=Work", "bar", "words", "title line"), None),
     ("size-800", "width", ("Album · Desktop · Light", "page", "head", "about"), None),
+    # The player bar's middle at the design's 1440 px window: wider windows give the sides the rest.
+    ("size-559", "width", ("Components/Client/Player bar", "Source=Track", "zones", "transport"), None),
     ("text-area-height", "height", ("Settings · Sound processing · paste AutoEQ · Desktop · Light", "scrim", "window", "dialog/Paste AutoEQ settings", "AutoEQ settings"), None),
     ("glyph-stroke-ratio", "stroke-ratio", (*HOVERED_ARTWORK, "badge", "icon/download", "glyph"), None),
 ]

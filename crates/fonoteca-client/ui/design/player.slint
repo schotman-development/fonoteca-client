@@ -300,8 +300,12 @@ export component PlayerBar inherits Rectangle {
     property <length> transport-gap: root.compact ? 0px : Theme.spacing-12;
     // The signal light, the transport and the queue, which stay in the middle of the bar.
     property <length> middle-width: root.signal-width + 5 * Theme.size-32 + Theme.size-40 + 4 * root.transport-gap + 2 * root.group-gap;
-    // The two side blocks are equal, so the transport stays centred.
-    property <length> side-width: min(Exception.size-288, (root.width - root.middle-width - 4 * root.edge) / 2);
+    // The two side blocks are equal, so the transport stays centred. The design draws them 288 px wide
+    // at a 1440 px window; wider than that, they share what the design's transport does not need, so
+    // the title and artist get the room instead of the empty bar around the transport.
+    property <length> side-width: max(
+        min(Exception.size-288, (root.width - root.middle-width - 4 * root.edge) / 2),
+        (root.width - Exception.size-559 - 4 * root.edge) / 2);
 
     height: Exception.size-80;
     background: Theme.surface-sidebar;

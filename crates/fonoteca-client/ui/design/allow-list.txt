@@ -287,6 +287,7 @@ band-filter-column	202px	Components/Client/Settings/Band headings > Filter
 band-number-column	134px	Components/Client/Settings/Band headings > Hz
 mini-title-size	15px	Components/Client/Mini player > Source=Work > bar > words > title line
 size-800	800px	Album · Desktop · Light > page > head > about
+size-559	559px	Components/Client/Player bar > Source=Track > zones > transport
 text-area-height	226px	Settings · Sound processing · paste AutoEQ · Desktop · Light > scrim > window > dialog/Paste AutoEQ settings > AutoEQ settings
 glyph-stroke-ratio	0.0707	Components/Client/Tiles/Person tile > State=Hovered > artwork > badge > icon/download > glyph
 ink-on-artwork	#ffffff	Components/Client/Tiles/Person tile > State=Hovered > artwork > menu

@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use i_slint_backend_testing::ElementHandle;
+use i_slint_backend_testing::{AccessibleRole, ElementHandle};
 use slint::platform::{PointerEventButton, WindowEvent};
 use slint::{ComponentHandle, LogicalPosition, Model, PhysicalSize, SharedString, Timer};
 
@@ -343,5 +343,84 @@ fn the_player_bar_fits_every_width_from_the_phone_breakpoint() {
                 .save(PathBuf::from(directory).join(format!("player-bar-{width}.png")))
                 .unwrap();
         }
+    }
+}
+
+/// The width of the title and artist lines: the texts that start furthest left in the player bar.
+fn words_width(bar: &ElementHandle) -> f32 {
+    let texts: Vec<(f32, f32)> = bar
+        .query_descendants()
+        .match_accessible_role(AccessibleRole::Text)
+        .find_all()
+        .iter()
+        .map(|text| (text.absolute_position().x, text.size().width))
+        .collect();
+    let words_left = texts
+        .iter()
+        .map(|&(left, _)| left)
+        .fold(f32::INFINITY, f32::min);
+    texts
+        .iter()
+        .filter(|&&(left, _)| left == words_left)
+        .map(|&(_, width)| width)
+        .fold(0.0, f32::max)
+}
+
+/// The "words" frame of the design's player bar, drawn at a 1440 px window.
+const DESIGN_WORDS_WIDTH: f32 = 220.0;
+
+#[test]
+#[ignore = "needs a display"]
+fn the_player_bar_gives_wider_windows_room_to_the_title_and_artist() {
+    let ui = AppWindow::new().unwrap();
+    start(&ui);
+    ui.show().unwrap();
+    settle();
+    // The sample starts paused, so the player has nothing new to show over this.
+    let chrome = ui.global::<Chrome>();
+    let mut track = chrome.get_playing_track();
+    track.artist = "Ines Valcourt, Tomas Reyes Quartet, The Harbour Lights, Mara Eklund, Ferro & Vale, Oskar Brandt".into();
+    chrome.set_playing_track(track);
+    let words_width_at = |width: u32| {
+        ui.window()
+            .set_size(PhysicalSize::new(width, DESKTOP.height));
+        settle();
+        let bar = ElementHandle::find_by_element_type_name(&ui, "PlayerBar")
+            .next()
+            .expect("a desktop has a player bar");
+        let bar_middle = bar.absolute_position().x + bar.size().width / 2.0;
+        let play = bar
+            .query_descendants()
+            .match_inherits("PlayButton")
+            .find_first()
+            .expect("the bar has a play button");
+        let play_middle = play.absolute_position().x + play.size().width / 2.0;
+        assert!(
+            (play_middle - bar_middle).abs() < 1.0,
+            "the transport is centred at {width}"
+        );
+        if let Ok(directory) = std::env::var("SNAPSHOT_DIR") {
+            let pixels = ui.window().take_snapshot().unwrap();
+            image::RgbaImage::from_raw(width, DESKTOP.height, pixels.as_bytes().to_vec())
+                .unwrap()
+                .save(PathBuf::from(directory).join(format!("player-bar-wide-{width}.png")))
+                .unwrap();
+        }
+        words_width(&bar)
+    };
+    let design_width = words_width_at(DESKTOP.width);
+    assert!(
+        (design_width - DESIGN_WORDS_WIDTH).abs() < 1.0,
+        "at {} the title and artist get the design's {DESIGN_WORDS_WIDTH}, not {design_width}",
+        DESKTOP.width
+    );
+    for width in [1680, 1920, 2560] {
+        let words = words_width_at(width);
+        let grown = (width - DESKTOP.width) as f32 / 2.0;
+        assert!(
+            (words - design_width - grown).abs() < 1.0,
+            "at {width} the title and artist get {words}: {design_width} at {} plus half the extra width",
+            DESKTOP.width
+        );
     }
 }
