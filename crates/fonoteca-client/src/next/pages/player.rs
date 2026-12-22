@@ -16,6 +16,7 @@ use crate::next::player::{Now, clock};
 use crate::next::player_bar::{repeat_mode, signal_quality};
 use crate::next::route::Place;
 use crate::next::song_menu;
+use crate::next::transport::Repeat;
 use crate::next::ui::{
     AppWindow, Chrome, Form, LyricsContent, LyricsLineText, NowPlayingTrack, OutputDevice,
     PlayerPage, PlayerSource, QueueEntry, QueueEntryKind, QueueMenuEntry, QueueRowState, Route,
@@ -112,6 +113,15 @@ fn update<Row: Clone + PartialEq + 'static>(model: &VecModel<Row>, rows: Vec<Row
     }
 }
 
+/// What is left of the song playing, None when it repeats.
+fn playing_left(now: Option<&Now>) -> Option<Duration> {
+    match now {
+        Some(now) if now.repeat == Repeat::One => None,
+        Some(now) => Some(now.length.saturating_sub(now.elapsed)),
+        None => Some(Duration::ZERO),
+    }
+}
+
 fn row_of(index: i32) -> Option<usize> {
     usize::try_from(index).ok()
 }
@@ -121,19 +131,20 @@ impl Page {
         let Some(ui) = ctx.ui() else { return };
         let mut current_song = None;
         let mut current_heading = None;
+        let now = ctx.player.now();
+        let playing_left = playing_left(now.as_ref());
         ctx.player.read_queue(&mut |queue, current| {
             current_song = current.and_then(|at| queue.get(at)).cloned();
             current_heading = current.and_then(|at| heading(queue, at));
             if self.queue.borrow().drag.is_none() {
                 let mut state = self.queue.borrow_mut();
                 state.selection.retain(|picked| picked.is_still_in(queue));
-                state.shown = queue_lines(queue, current, &state.selection);
+                state.shown = queue_lines(queue, current, &state.selection, playing_left);
             }
         });
         let route = ui.global::<Chrome>().get_route();
         self.show_queue(&ui);
         self.show_sound(ctx, &ui);
-        let now = ctx.player.now();
         self.show_track(&ui, now.as_ref(), current_heading);
         self.show_motion(
             ctx,

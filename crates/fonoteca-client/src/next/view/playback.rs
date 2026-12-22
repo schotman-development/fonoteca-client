@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use opensubsonic::{Child, LyricsList};
 
-use crate::play::{PREVIOUS_SHOWN, QUEUE_SHOWN, queue_entry};
+use crate::play::{PREVIOUS_SHOWN, QUEUE_SHOWN, queue_entry, seconds_after};
 use crate::queue::{Queue, Row, Shape};
 use crate::{browse, lyrics, queue_drag};
 
@@ -129,8 +129,14 @@ impl QueueLines {
 }
 
 /// The queue as the page lists it: what has played, what plays and what is next.
-/// `selection` is empty unless the person is selecting.
-pub fn queue_lines(queue: &Queue, current: Option<usize>, selection: &[Picked]) -> QueueLines {
+/// `selection` is empty unless the person is selecting. `playing_left` is what is left of the song
+/// playing, None when it repeats, which gives the queue no end to count to.
+pub fn queue_lines(
+    queue: &Queue,
+    current: Option<usize>,
+    selection: &[Picked],
+    playing_left: Option<Duration>,
+) -> QueueLines {
     let listed = queue.rows(current, QUEUE_SHOWN);
     let (previous, earlier) = queue.previous_rows(current, PREVIOUS_SHOWN);
     let playing_rows = queue_drag::playing_rows(
@@ -155,8 +161,11 @@ pub fn queue_lines(queue: &Queue, current: Option<usize>, selection: &[Picked]) 
         lines.extend((0..playing_rows).map(|at| line(&listed[at], Some(at))));
     }
     if listed.len() > playing_rows {
-        let after = queue.len() - listed[playing_rows].songs.start;
-        lines.push(Line::note(LineKind::Heading, "Next", songs(after)));
+        let note = current
+            .zip(playing_left)
+            .and_then(|(playing, left)| time_left(queue, playing, left))
+            .unwrap_or_default();
+        lines.push(Line::note(LineKind::Heading, "Up next", note));
         lines.extend((playing_rows..listed.len()).map(|at| line(&listed[at], Some(at))));
     }
     let left_out = queue.len() - listed.last().map_or(queue.len(), |row| row.songs.end);
@@ -165,6 +174,19 @@ pub fn queue_lines(queue: &Queue, current: Option<usize>, selection: &[Picked]) 
         lines.push(Line::note(LineKind::More, &more, String::new()));
     }
     QueueLines { lines, listed }
+}
+
+/// "2:10:50 left": the rest of the song playing and every song after it, with a "+" when some of
+/// them have no length. None with nothing after it, where the seek bar's countdown says it all; a
+/// station plays alone, so it never counts down.
+fn time_left(queue: &Queue, playing: usize, playing_left: Duration) -> Option<String> {
+    let (after, is_least) = seconds_after(queue, playing);
+    if after == 0 && !is_least {
+        return None;
+    }
+    let seconds = playing_left.as_secs_f64().ceil() as i64 + i64::from(after);
+    let least = if is_least { "+" } else { "" };
+    Some(format!("{}{least} left", browse::duration(seconds)))
 }
 
 fn song_line(
@@ -402,6 +424,8 @@ mod tests {
         }
     }
 
+    const AT_SONG_END: Option<Duration> = Some(Duration::ZERO);
+
     fn titles(shown: &QueueLines) -> Vec<&str> {
         shown.lines.iter().map(|line| line.title.as_str()).collect()
     }
@@ -412,25 +436,76 @@ mod tests {
 
     #[test]
     fn the_queue_is_listed_as_played_playing_and_next() {
-        let shown = queue_lines(&plain_queue(), Some(1), &[]);
+        let left = Some(Duration::from_millis(24_100));
+        let shown = queue_lines(&plain_queue(), Some(1), &[], left);
         assert_eq!(
             titles(&shown),
-            ["Played", "a", "Now playing", "b", "Next", "c", "d"]
+            ["Played", "a", "Now playing", "b", "Up next", "c", "d"]
         );
         assert_eq!(shown.lines[3].state, LineState::Playing);
-        assert_eq!(shown.lines[4].details, "2 songs");
+        assert_eq!(
+            shown.lines[4].details, "2:25 left",
+            "25s of b, then c and d"
+        );
+    }
+
+    fn up_next_note(queue: &Queue, current: usize, playing_left: Option<Duration>) -> String {
+        let shown = queue_lines(queue, Some(current), &[], playing_left);
+        shown
+            .lines
+            .iter()
+            .find(|line| line.title == "Up next")
+            .map_or_else(|| "no heading".into(), |line| line.details.clone())
+    }
+
+    #[test]
+    fn the_time_left_counts_hours_and_is_a_least_when_lengths_are_missing() {
+        let long = |id: &str, seconds| Child {
+            duration: seconds,
+            ..song(id)
+        };
+        let queue = Queue::new(vec![long("a", Some(600)), long("b", Some(7250))]);
+        let left = Some(Duration::from_secs(600));
+        assert_eq!(up_next_note(&queue, 0, left), "2:10:50 left");
+        let queue = Queue::new(vec![song("a"), long("b", None), song("c")]);
+        assert_eq!(up_next_note(&queue, 0, AT_SONG_END), "1:00+ left");
+    }
+
+    #[test]
+    fn the_time_left_is_not_shown_where_the_queue_has_no_end_to_count_to() {
+        let queue = plain_queue();
+        assert_eq!(up_next_note(&queue, 1, None), "", "repeat one");
+        assert_eq!(
+            up_next_note(&queue, 3, AT_SONG_END),
+            "no heading",
+            "nothing follows"
+        );
+        let station = Child {
+            duration: None,
+            ..song("station")
+        };
+        let shown = queue_lines(&Queue::new(vec![station]), Some(0), &[], AT_SONG_END);
+        assert_eq!(
+            titles(&shown),
+            ["Now playing", "station"],
+            "a station plays alone"
+        );
     }
 
     #[test]
     fn a_long_queue_says_how_much_it_leaves_out() {
         let songs = (0..QUEUE_SHOWN + 3).map(|at| song(&at.to_string()));
-        let shown = queue_lines(&Queue::new(songs.collect()), Some(0), &[]);
+        let shown = queue_lines(&Queue::new(songs.collect()), Some(0), &[], AT_SONG_END);
         assert_eq!(shown.lines.last().unwrap().title, "3 songs more");
     }
 
     #[test]
     fn an_empty_queue_lists_nothing() {
-        assert!(queue_lines(&Queue::default(), None, &[]).lines.is_empty());
+        assert!(
+            queue_lines(&Queue::default(), None, &[], AT_SONG_END)
+                .lines
+                .is_empty()
+        );
     }
 
     #[test]
@@ -440,7 +515,7 @@ mod tests {
             panic!("the movements are one row");
         };
         queue.toggle_work(key);
-        let shown = queue_lines(&queue, Some(0), &[]);
+        let shown = queue_lines(&queue, Some(0), &[], AT_SONG_END);
         let kinds: Vec<_> = shown.lines.iter().map(|line| line.kind).collect();
         assert_eq!(
             kinds[2..],
@@ -463,7 +538,7 @@ mod tests {
             panic!("the movements are one row");
         };
         queue.toggle_work(key);
-        let shown = queue_lines(&queue, Some(0), &[]);
+        let shown = queue_lines(&queue, Some(0), &[], AT_SONG_END);
         assert_eq!(shown.drop_slot(1, 0.3), None);
         assert_eq!(shown.drop_slot(1, 1.0), Some(5));
         assert_eq!(shown.drop_move(1, 5), Some((1..3, 3..4)));
@@ -473,7 +548,7 @@ mod tests {
     fn selecting_marks_every_row_but_the_current_one() {
         let queue = plain_queue();
         let picked = Picked::at(&queue, 2..3);
-        let shown = queue_lines(&queue, Some(1), std::slice::from_ref(&picked));
+        let shown = queue_lines(&queue, Some(1), std::slice::from_ref(&picked), AT_SONG_END);
         let states: Vec<_> = [1, 3, 5, 6].map(|at: usize| shown.lines[at].state).to_vec();
         assert_eq!(
             states,
@@ -490,7 +565,7 @@ mod tests {
 
     #[test]
     fn a_dragged_row_lands_in_the_gap_it_was_carried_to() {
-        let shown = queue_lines(&plain_queue(), Some(0), &[]);
+        let shown = queue_lines(&plain_queue(), Some(0), &[], AT_SONG_END);
         assert_eq!(shown.drop_slot(1, 0.2), None);
         assert_eq!(shown.drop_slot(1, 1.0), Some(3), "one row down swaps");
         assert_eq!(shown.drop_slot(2, -1.0), Some(1), "one row up swaps");

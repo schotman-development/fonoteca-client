@@ -2064,7 +2064,7 @@ fn listed_songs(p: &Playing, row: i32) -> Option<Range<usize>> {
 /// whether the time left is a least: some of them have no length, or the
 /// one playing has none, so the rest of it is not known. With nothing after
 /// the song playing, the seek bar's countdown is all there is to say.
-fn seconds_after(queue: &Queue, playing: usize) -> (i32, bool) {
+pub(crate) fn seconds_after(queue: &Queue, playing: usize) -> (i32, bool) {
     let durations: Vec<Option<i64>> = queue
         .songs()
         .skip(playing + 1)
