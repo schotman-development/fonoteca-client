@@ -113,6 +113,15 @@ impl QueueLines {
             .unwrap_or(self.lines.len())
     }
 
+    /// The line of the Now playing heading, right above the current row; the lines over it have
+    /// played.
+    pub fn now_playing_line(&self) -> Option<usize> {
+        self.lines
+            .iter()
+            .position(|line| line.listed == Some(0))?
+            .checked_sub(1)
+    }
+
     /// The songs to move and the ones to move them onto, for the row `from` dropped in `slot`.
     pub fn drop_move(&self, from: usize, slot: usize) -> Option<(Range<usize>, Range<usize>)> {
         let onto = queue_drag::onto_row(from as i32, slot as i32);
@@ -489,6 +498,18 @@ mod tests {
             titles(&shown),
             ["Now playing", "station"],
             "a station plays alone"
+        );
+    }
+
+    #[test]
+    fn the_now_playing_heading_comes_after_the_songs_played() {
+        let line =
+            |current| queue_lines(&plain_queue(), current, &[], AT_SONG_END).now_playing_line();
+        assert_eq!(line(Some(2)), Some(3));
+        assert_eq!(line(Some(0)), Some(0));
+        assert_eq!(
+            queue_lines(&Queue::default(), None, &[], AT_SONG_END).now_playing_line(),
+            None
         );
     }
 

@@ -82,12 +82,84 @@ component QueueDragGhost inherits Panel {
     }
 }
 
+// One line of the queue, drawn only where `shown`: the list lays each line out twice, once among
+// the songs played and once among the rest, so that it knows how high the songs played are.
+component QueueLine inherits VerticalLayout {
+    in property <bool> shown;
+    in property <Form> form;
+    in property <QueueEntry> entry;
+    in property <bool> is-dragged;
+    in property <bool> is-dropped-before;
+    callback entry-clicked();
+    callback menu-clicked(length);
+    callback toggle-clicked();
+    callback grip-pressed();
+    callback grip-moved(length);
+    callback grip-released();
+
+    private property <Form> row-form: root.form;
+    private property <length> grip-origin;
+
+    if root.shown && root.is-dropped-before: QueueInsertionLine {
+        form: root.row-form;
+    }
+    if root.shown && root.entry.kind == QueueEntryKind.heading: QueueHeading {
+        form: root.row-form;
+        title: root.entry.title;
+        note: root.entry.details;
+    }
+    if root.shown && (root.entry.kind == QueueEntryKind.song || root.entry.kind == QueueEntryKind.work): QueueRow {
+        form: root.row-form;
+        kind: root.entry.kind == QueueEntryKind.song ? QueueRowKind.song : root.entry.open ? QueueRowKind.open-work : QueueRowKind.work;
+        state: root.is-dragged ? QueueRowState.lifted : root.entry.state;
+        title: root.entry.title;
+        details: root.entry.details;
+        cover: root.entry.cover;
+        clicked => {
+            root.entry-clicked();
+        }
+        menu-clicked => {
+            root.menu-clicked(self.absolute-position.y);
+        }
+        toggle-clicked => {
+            root.toggle-clicked();
+        }
+        grip-pressed => {
+            root.grip-origin = self.absolute-position.y;
+            root.grip-pressed();
+        }
+        grip-moved(distance) => {
+            root.grip-moved(distance + self.absolute-position.y - root.grip-origin);
+        }
+        grip-released => {
+            root.grip-released();
+        }
+    }
+    if root.shown && root.entry.kind == QueueEntryKind.more: QueueMoreNote {
+        text: root.entry.title;
+    }
+    if root.shown && root.entry.kind == QueueEntryKind.movement: QueueMovementRow {
+        form: root.row-form;
+        title: root.entry.title;
+        details: root.entry.details;
+        clicked => {
+            root.entry-clicked();
+        }
+    }
+}
+
 component QueueList inherits VerticalLayout {
     in property <Form> form;
     in property <[QueueEntry]> entries;
+    // The line of the Now playing heading; the lines above it have played. -1 is none.
+    in property <int> playing-line: -1;
+    // How high the view of the list is, which the room under the last row makes up.
+    in property <length> view-height;
     // The row lifted by its grip, and the row the line shows it would land before.
     in property <int> dragged: -1;
     in property <int> drop-before: -1;
+    // Where the list is scrolled to with Now playing at its top.
+    out property <length> playing-at: -played.height;
     callback entry-clicked(int);
     // With where the row is in the window, for the menu to open beside it.
     callback menu-clicked(int, length);
@@ -98,61 +170,110 @@ component QueueList inherits VerticalLayout {
     callback grip-released(int);
 
     private property <Form> row-form: root.form;
-    private property <length> grip-origin;
 
     alignment: start;
 
-    for entry[index] in root.entries: VerticalLayout {
-        if root.drop-before == index: QueueInsertionLine {
+    played := VerticalLayout {
+        for entry[index] in root.entries: QueueLine {
+            shown: index < root.playing-line;
             form: root.row-form;
-        }
-        if entry.kind == QueueEntryKind.heading: QueueHeading {
-            form: root.row-form;
-            title: entry.title;
-            note: entry.details;
-        }
-        if entry.kind == QueueEntryKind.song || entry.kind == QueueEntryKind.work: QueueRow {
-            form: root.row-form;
-            kind: entry.kind == QueueEntryKind.song ? QueueRowKind.song : entry.open ? QueueRowKind.open-work : QueueRowKind.work;
-            state: root.dragged == index ? QueueRowState.lifted : entry.state;
-            title: entry.title;
-            details: entry.details;
-            cover: entry.cover;
-            clicked => {
+            entry: entry;
+            is-dragged: root.dragged == index;
+            is-dropped-before: root.drop-before == index;
+            entry-clicked => {
                 root.entry-clicked(index);
             }
-            menu-clicked => {
-                root.menu-clicked(index, self.absolute-position.y);
+            menu-clicked(y) => {
+                root.menu-clicked(index, y);
             }
             toggle-clicked => {
                 root.toggle-clicked(index);
             }
             grip-pressed => {
-                root.grip-origin = self.absolute-position.y;
                 root.grip-pressed(index);
             }
             grip-moved(distance) => {
-                root.grip-moved(index, distance + self.absolute-position.y - root.grip-origin);
+                root.grip-moved(index, distance);
             }
             grip-released => {
                 root.grip-released(index);
             }
         }
-        if entry.kind == QueueEntryKind.more: QueueMoreNote {
-            text: entry.title;
-        }
-        if entry.kind == QueueEntryKind.movement: QueueMovementRow {
+    }
+    upcoming := VerticalLayout {
+        for entry[index] in root.entries: QueueLine {
+            shown: index >= root.playing-line;
             form: root.row-form;
-            title: entry.title;
-            details: entry.details;
-            clicked => {
+            entry: entry;
+            is-dragged: root.dragged == index;
+            is-dropped-before: root.drop-before == index;
+            entry-clicked => {
                 root.entry-clicked(index);
             }
+            menu-clicked(y) => {
+                root.menu-clicked(index, y);
+            }
+            toggle-clicked => {
+                root.toggle-clicked(index);
+            }
+            grip-pressed => {
+                root.grip-pressed(index);
+            }
+            grip-moved(distance) => {
+                root.grip-moved(index, distance);
+            }
+            grip-released => {
+                root.grip-released(index);
+            }
+        }
+        if root.drop-before == root.entries.length: QueueInsertionLine {
+            form: root.row-form;
         }
     }
-    if root.drop-before == root.entries.length: QueueInsertionLine {
-        form: root.row-form;
+    // Room under the last row for Now playing to scroll up to the top.
+    VerticalLayout {
+        height: max(0px, root.view-height - upcoming.preferred-height - root.padding-bottom);
     }
+}
+
+// The queue's list as it scrolls: it opens on what plays, with the songs played above it out of
+// view, and comes back to it when another song begins, unless a finger has the list or a row is
+// being dragged. Scrolling up, it stops at what plays before it goes on into the songs played.
+component QueueScroll inherits PageScroll {
+    // Where the list is with Now playing at its top.
+    in property <length> playing-at;
+    // Changes when another song begins.
+    in property <string> playing-song;
+
+    plain: true;
+    halts: true;
+    halt-at: root.playing-at;
+
+    // Where it last put the list for Now playing. While the list is still there it keeps Now
+    // playing at the top as the lines above it change, since they are laid out only after it
+    // opens.
+    private property <length> snapped-to;
+    private property <bool> is-held: root.busy || root.locked;
+
+    function snap() {
+        root.content-y = root.playing-at;
+        root.snapped-to = root.playing-at;
+    }
+    init => {
+        root.snap();
+    }
+    changed playing-at => {
+        if root.content-y == root.snapped-to && !root.is-held {
+            root.snap();
+        }
+    }
+    changed playing-song => {
+        if !root.is-held {
+            root.snap();
+        }
+    }
+
+    @children
 }
 
 component QueueActions inherits VerticalLayout {
@@ -178,6 +299,10 @@ export component QueueScreen inherits PageSurface {
     in property <[string]> playlists;
     in property <PlayingTrack> playing-track;
     in property <[QueueEntry]> entries;
+    // The entry that heads what plays, and what changes when another song begins: the queue opens
+    // on it, and comes back to it then.
+    in property <int> playing-line: -1;
+    in property <string> playing-song;
     in property <int> dragged: -1;
     in property <int> drop-before: -1;
     // The ghost follows the finger while rows are dragged: its label is empty when nothing is.
@@ -253,18 +378,21 @@ export component QueueScreen inherits PageSurface {
                         root.closed();
                     }
                 }
-                PageScroll {
+                desktop-scroll := QueueScroll {
                     vertical-stretch: 1;
-                    plain: true;
                     // Or a drag of a row's grip would scroll the list instead.
                     locked: root.dragged >= 0;
-                    QueueList {
+                    playing-at: desktop-list.playing-at;
+                    playing-song: root.playing-song;
+                    desktop-list := QueueList {
                         padding-top: Theme.spacing-8;
                         padding-bottom: Theme.spacing-9;
                         padding-left: Theme.spacing-9;
                         padding-right: Theme.spacing-8;
                         form: Form.desktop;
                         entries: root.entries;
+                        playing-line: root.playing-line;
+                        view-height: desktop-scroll.height;
                         dragged: root.dragged;
                         drop-before: root.drop-before;
                         entry-clicked(index) => {
@@ -303,14 +431,17 @@ export component QueueScreen inherits PageSurface {
                 root.cleared();
             }
         }
-        PageScroll {
+        phone-scroll := QueueScroll {
             vertical-stretch: 1;
-            plain: true;
             locked: root.dragged >= 0;
-            QueueList {
+            playing-at: phone-list.playing-at;
+            playing-song: root.playing-song;
+            phone-list := QueueList {
                 padding-bottom: Theme.spacing-96;
                 form: Form.phone;
                 entries: root.entries;
+                playing-line: root.playing-line;
+                view-height: phone-scroll.height;
                 dragged: root.dragged;
                 drop-before: root.drop-before;
                 entry-clicked(index) => {

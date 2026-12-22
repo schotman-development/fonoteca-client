@@ -143,6 +143,11 @@ impl Page {
             }
         });
         let route = ui.global::<Chrome>().get_route();
+        ui.global::<PlayerPage>().set_playing_song(
+            current_song
+                .as_ref()
+                .map_or_else(Default::default, |song| song.id.as_str().into()),
+        );
         self.show_queue(&ui);
         self.show_sound(ctx, &ui);
         self.show_track(&ui, now.as_ref(), current_heading);
@@ -196,6 +201,7 @@ impl Page {
             state.menu = None;
         }
         page.set_menu_index(menu_line.map_or(-1, |at| at as i32));
+        page.set_playing_line(state.shown.now_playing_line().map_or(-1, |at| at as i32));
         update(
             &self.models.menu_entries,
             state

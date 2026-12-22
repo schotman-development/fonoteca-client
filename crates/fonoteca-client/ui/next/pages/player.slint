@@ -13,6 +13,8 @@ export global PlayerPage {
     in property <string> lyrics-plain-text;
 
     in property <[QueueEntry]> entries;
+    in property <int> playing-line: -1;
+    in property <string> playing-song;
     in property <int> dragged: -1;
     in property <int> drop-before: -1;
     in property <int> menu-index: -1;
@@ -104,6 +106,8 @@ export component QueueRoute inherits QueueScreen {
 
     over-page: Chrome.page != Route.queue;
     entries: PlayerPage.entries;
+    playing-line: PlayerPage.playing-line;
+    playing-song: PlayerPage.playing-song;
     dragged: PlayerPage.dragged;
     drop-before: PlayerPage.drop-before;
     menu-index: PlayerPage.menu-index;

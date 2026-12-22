@@ -10,7 +10,7 @@ use slint::{ComponentHandle, LogicalPosition, Model, PhysicalSize, SharedString,
 use crate::next::start;
 use crate::next::ui::{
     AppWindow, Chrome, LyricsContent, PlayerPage, PlayerSource, QueueEntryKind, QueueRowState,
-    Route, SharedChrome,
+    Route, SharedChrome, Touch,
 };
 
 const DESKTOP: PhysicalSize = PhysicalSize {
@@ -422,5 +422,91 @@ fn the_player_bar_gives_wider_windows_room_to_the_title_and_artist() {
             "at {width} the title and artist get {words}: {design_width} at {} plus half the extra width",
             DESKTOP.width
         );
+    }
+}
+
+/// The queue's list, as `QueueScreen` names its scroll on each form.
+fn queue_scroll(ui: &AppWindow, form: &str) -> ElementHandle {
+    ElementHandle::find_by_element_id(ui, &format!("QueueScreen::{form}-scroll"))
+        .next()
+        .unwrap_or_else(|| panic!("the {form} queue is shown"))
+}
+
+/// How far below the top of the queue's list its heading `title` is, negative above it; None when
+/// it is out of sight.
+fn heading_below_top(list: &ElementHandle, title: &str) -> Option<f32> {
+    let title = title.to_owned();
+    list.query_descendants()
+        .match_predicate(move |element| element.accessible_label().is_some_and(|l| l == title))
+        .find_first()
+        .map(|heading| heading.absolute_position().y - list.absolute_position().y)
+}
+
+fn wheel(ui: &AppWindow, list: &ElementHandle, delta_y: f32) {
+    let (at, size) = (list.absolute_position(), list.size());
+    ui.window().dispatch_event(WindowEvent::PointerScrolled {
+        position: LogicalPosition::new(at.x + size.width / 2.0, at.y + size.height / 2.0),
+        delta_x: 0.0,
+        delta_y,
+    });
+    settle();
+}
+
+#[test]
+#[ignore = "needs a display"]
+fn the_queue_opens_on_what_plays_and_stops_there_on_the_way_up() {
+    /// Taller than a heading's text sits below the heading's top.
+    const NEAR_TOP: f32 = 40.0;
+    let ui = AppWindow::new().unwrap();
+    start(&ui);
+    ui.show().unwrap();
+    let shared = ui.global::<SharedChrome>();
+    for (form, size) in [("desktop", DESKTOP), ("phone", PHONE)] {
+        ui.window().set_size(size);
+        settle();
+        shared.invoke_play_pause();
+        for _ in 0..3 {
+            shared.invoke_next();
+        }
+        shared.invoke_queue_clicked();
+        settle();
+        assert_eq!(ui.global::<Chrome>().get_route(), Route::Queue);
+        let list = queue_scroll(&ui, form);
+        let now_playing = || heading_below_top(&list, "Now playing");
+        let played = || heading_below_top(&list, "Played");
+        let at_now_playing = |when: &str| {
+            let below = now_playing().unwrap_or_else(|| panic!("{form}: Now playing {when}"));
+            let scrolled = ui.global::<Touch>().get_page_at();
+            assert!(
+                (0.0..NEAR_TOP).contains(&below),
+                "{form}: Now playing {below} px down {when}, the last page scrolled to {scrolled}"
+            );
+            assert!(
+                played().is_none_or(|below| below < 0.0),
+                "{form}: Played in sight {when}"
+            );
+        };
+        at_now_playing("on opening");
+
+        wheel(&ui, &list, -150.0);
+        assert!(
+            now_playing().is_none_or(|below| below < 0.0),
+            "{form}: scrolled down"
+        );
+        wheel(&ui, &list, 100_000.0);
+        at_now_playing("scrolling up from below it");
+        wheel(&ui, &list, 100_000.0);
+        let played_below = played().unwrap_or_else(|| panic!("{form}: Played after the stop"));
+        assert!(
+            (0.0..NEAR_TOP).contains(&played_below),
+            "{form}: the next scroll goes on"
+        );
+
+        shared.invoke_next();
+        settle();
+        at_now_playing("once the next song begins");
+
+        ui.global::<PlayerPage>().invoke_closed();
+        settle();
     }
 }

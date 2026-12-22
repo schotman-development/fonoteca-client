@@ -55,12 +55,33 @@ export component PageScroll inherits Rectangle {
     in property <bool> plain;
     // Whether something on it is being dragged by its own grip, which the page then leaves be.
     in property <bool> locked;
+    // Whether the page comes to rest at `halt-at` on its way up from below it, as the queue does
+    // at what plays before the songs played before it.
+    in property <bool> halts;
+    in property <length> halt-at;
 
     horizontal-stretch: 1;
     vertical-stretch: 1;
     clip: true;
 
+    // Scrolled, dragged or flung up from below `halt-at`, the page stops there, and only the next
+    // scroll goes on past it. A finger that took the page below there holds it there until it
+    // lets go, and a scroll that comes within `halt-hold` of the stop is the one that stopped, as
+    // the wheel's ticks and a glide's frames are.
+    private property <duration> halt-hold: 300ms;
+    private property <duration> halted-at: -1s;
+    private property <length> last-y;
+    pure function halting() -> bool {
+        root.last-y < root.halt-at
+            || (root.taken && !root.across && root.taken-at < root.halt-at)
+            || animation-tick() - root.halted-at < root.halt-hold
+    }
     changed content-y => {
+        if root.halts && flick.content-y > root.halt-at && root.halting() {
+            root.halted-at = animation-tick();
+            flick.content-y = root.halt-at;
+        }
+        root.last-y = flick.content-y;
         Touch.page-at = flick.content-y;
     }
 
